@@ -63,6 +63,19 @@ const gameById = (id) => state.data.library.find((g) => g.id === id);
 const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
 const gameColor = (id) => hashColor(id, GAME_COLORS);
 const ownersOf = (game) => (game.owners ?? []).filter(playerById);
+const expansionsOf = (game) => game?.expansions ?? [];
+const rolesOf = (game) => game?.roles ?? [];
+const roleLabelOf = (game) => game?.roleLabel || 'Faction';
+const setupOf = (game) => game?.setup ?? []; // [{ label: 'Map', options: ['Autumn', …] }]
+function setupChips(setup) {
+  return Object.entries(setup ?? {})
+    .map(([label, value]) => `<span class="chip setup"><b>${esc(label)}:</b> ${esc(value)}</span>`)
+    .join('');
+}
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function expansionChips(names) {
+  return names.map((n) => `<span class="chip exp">${esc(n)}</span>`).join('');
+}
 
 function playerColor(id) {
   const i = state.data.players.findIndex((p) => p.id === id);
@@ -305,6 +318,9 @@ function newDraft(previous) {
     season: previous?.season ?? state.data.currentSeason,
     gameId: '',
     places: {}, // playerId → place (1..4)
+    expansions: null, // expansions used; null = all the expansions owned for the chosen game
+    roles: {}, // playerId → role (faction, character…) for games that have them
+    setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
     notes: '',
   };
 }
@@ -361,6 +377,9 @@ function renderRecord(root) {
         </label>
       </div>
 
+      <div id="setup-picker"></div>
+      <div id="expansion-picker"></div>
+
       <fieldset>
         <legend>Finishing places</legend>
         <div class="place-grid">${players
@@ -375,6 +394,7 @@ function renderRecord(root) {
                 )
                 .join('')}</div>
               <span class="row-pts"></span>
+              <div class="role-slot"></div>
             </div>`
           )
           .join('')}</div>
@@ -392,13 +412,38 @@ function renderRecord(root) {
     </form>`;
 
   updatePlaces();
+  renderSetupPicker();
+  renderExpansionPicker();
+  renderRolePickers();
   const form = $('#record-form', root);
   form.addEventListener('input', (e) => {
     const { name, value } = e.target;
     if (['date', 'gameId', 'season', 'notes'].includes(name)) draft[name] = value;
+    if (name === 'gameId') {
+      draft.expansions = null; // a different game: tick all of its expansions again
+      draft.roles = {};
+      draft.setup = {};
+      renderSetupPicker();
+      renderExpansionPicker();
+      renderRolePickers();
+    }
   });
   form.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.role === 'expansion') {
+      draft.expansions = [...form.querySelectorAll('[data-role="expansion"]:checked')].map((el) => el.value);
+      return;
+    }
+    if (t.dataset.role === 'setup') {
+      if (t.value) draft.setup[t.dataset.label] = t.value;
+      else delete draft.setup[t.dataset.label];
+      return;
+    }
+    if (t.dataset.role === 'player-role') {
+      if (t.value) draft.roles[t.dataset.player] = t.value;
+      else delete draft.roles[t.dataset.player];
+      return;
+    }
     if (t.type !== 'radio') return;
     draft.places[t.dataset.player] = Number(t.value);
     $('#record-error').textContent = '';
@@ -407,6 +452,68 @@ function renderRecord(root) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     saveRecord();
+  });
+}
+
+/** Expansions owned for the chosen game, all ticked unless unticked for this session. */
+function renderExpansionPicker() {
+  const box = $('#expansion-picker');
+  if (!box) return;
+  const owned = expansionsOf(gameById(draft.gameId));
+  if (!owned.length) {
+    box.innerHTML = '';
+    return;
+  }
+  const used = draft.expansions ?? owned;
+  box.innerHTML = `<fieldset class="plain exp-pick">
+    <legend>Expansions used</legend>
+    <div class="owner-options">${owned
+      .map(
+        (e) => `<label class="owner-opt"><input type="checkbox" data-role="expansion" value="${esc(e)}" ${used.includes(e) ? 'checked' : ''}><span>${esc(e)}</span></label>`
+      )
+      .join('')}</div>
+    <p class="muted small">Everything you own is ticked. Untick what you didn’t play with.</p>
+  </fieldset>`;
+}
+
+/** Choices made once for the whole game, e.g. Root's map. */
+function renderSetupPicker() {
+  const box = $('#setup-picker');
+  if (!box) return;
+  const choices = setupOf(gameById(draft.gameId));
+  box.innerHTML = choices.length
+    ? `<fieldset class="plain setup-pick">
+        <legend>Game setup</legend>
+        <div class="setup-grid">${choices
+          .map(
+            (c) => `<label class="field"><span>${esc(c.label)}</span>
+              <select data-role="setup" data-label="${esc(c.label)}">
+                <option value="">Choose…</option>
+                ${c.options.map((o) => `<option value="${esc(o)}" ${draft.setup[c.label] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+              </select></label>`
+          )
+          .join('')}</div>
+      </fieldset>`
+    : '';
+}
+
+/** For games with roles (e.g. Root's factions): a picker in each player's row. */
+function renderRolePickers() {
+  const game = gameById(draft.gameId);
+  const roles = rolesOf(game);
+  const label = roleLabelOf(game);
+  document.querySelectorAll('#record-form .place-row').forEach((row) => {
+    const pid = row.dataset.player;
+    const slot = row.querySelector('.role-slot');
+    if (!roles.length) {
+      slot.innerHTML = '';
+      return;
+    }
+    const current = draft.roles[pid] ?? '';
+    slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
+      <option value="">${esc(label)}…</option>
+      ${roles.map((r) => `<option value="${esc(r)}" ${r === current ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+    </select>`;
   });
 }
 
@@ -447,17 +554,29 @@ async function saveRecord() {
   errorEl.textContent = problem;
   if (problem) return;
 
+  const roles = rolesOf(gameById(draft.gameId));
   const record = {
     id: store.newId('r'),
     date: draft.date,
     season: draft.season,
     gameId: draft.gameId,
-    results: check.results,
+    results: check.results.map((r) => {
+      const role = draft.roles[r.playerId];
+      return role && roles.includes(role) ? { ...r, role } : r;
+    }),
   };
+  const owned = expansionsOf(gameById(draft.gameId));
+  const used = owned.filter((e) => (draft.expansions ?? owned).includes(e));
+  if (used.length) record.expansions = used;
+  const setup = {};
+  for (const c of setupOf(gameById(draft.gameId))) if (c.options.includes(draft.setup[c.label])) setup[c.label] = draft.setup[c.label];
+  if (Object.keys(setup).length) record.setup = setup;
   if (draft.notes.trim()) record.notes = draft.notes.trim();
 
   const name = gameName(record.gameId);
-  const saved = await persist(`Record ${name} on ${record.date}: ${winnersOf(record)} wins`, (data) => {
+  const extras = [...Object.entries(setup).map(([l, v]) => `${l}: ${v}`), ...(used.length ? [`with ${used.join(', ')}`] : [])];
+  const withExp = extras.length ? ` (${extras.join('; ')})` : '';
+  const saved = await persist(`Record ${name}${withExp} on ${record.date}: ${winnersOf(record)} wins`, (data) => {
     data.games.push(record);
   });
   if (!saved) return;
@@ -493,18 +612,21 @@ function historyCardHTML(game) {
   const index = seasonOrder.findIndex((g) => g.id === game.id);
   const snapshot = computeStandings(seasonOrder.slice(0, index + 1), state.data.players);
   const results = [...game.results].sort((a, b) => a.rank - b.rank);
+  // Choices for the whole game (map, deck…) and expansions used, shown at the top.
+  const choices = setupChips(game.setup) + expansionChips(game.expansions ?? []);
 
   return `<article class="card game-card" style="--accent:${gameColor(game.gameId)}">
     <header class="game-card-head">
       <div>
         <h2 class="game-title">${esc(gameName(game.gameId))}</h2>
         <p class="meta">${fmtDate(game.date, 'long')} · ${esc(game.season)}, game ${index + 1}</p>
+        ${choices ? `<div class="game-choices">${choices}</div>` : ''}
       </div>
       <button class="btn small ghost danger needs-edit" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>
     </header>
     <ol class="result-list">${results
       .map(
-        (r) => `<li>${placeBadge(r.rank)}${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span><span class="rl-pts">+${plural(r.points, 'pt')}</span></li>`
+        (r) => `<li>${placeBadge(r.rank)}${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`
       )
       .join('')}</ol>
     ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
@@ -547,6 +669,7 @@ function libraryStats() {
         plays: games.length,
         last: games.reduce((latest, g) => (!latest || g.date > latest ? g.date : latest), null),
         board: computeStandings(games, state.data.players),
+        games,
       },
     ])
   );
@@ -614,6 +737,66 @@ function gameBoardHTML(s) {
   </div>`;
 }
 
+/** How each faction/character has done in this game, if roles were recorded. */
+function roleStatsHTML(game, games) {
+  const stats = new Map();
+  for (const record of games) {
+    for (const r of record.results) {
+      if (!r.role) continue;
+      const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0, points: 0 };
+      s.played += 1;
+      s.points += r.points;
+      if (r.rank === 1) s.wins += 1;
+      stats.set(r.role, s);
+    }
+  }
+  if (!stats.size) return '';
+  const rows = [...stats.values()].sort((a, b) => a.points / a.played - b.points / b.played || b.played - a.played);
+  const label = roleLabelOf(game);
+  return `<details class="role-stats">
+    <summary>By ${esc(label.toLowerCase())}</summary>
+    <table class="mini">
+      <thead><tr><th>${esc(label)}</th><th class="c-num">Played</th><th class="c-num">Wins</th><th class="c-num">Avg</th></tr></thead>
+      <tbody>${rows
+        .map((s) => `<tr><td>${esc(s.role)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td><td class="c-num">${(s.points / s.played).toFixed(1)}</td></tr>`)
+        .join('')}</tbody>
+    </table>
+  </details>`;
+}
+
+/** Per setup choice (e.g. map): how often each option was played and who wins most on it. */
+function setupStatsHTML(games) {
+  const byLabel = new Map(); // label → Map(option → { option, played, wins: Map(playerId → n) })
+  for (const record of games) {
+    for (const [label, option] of Object.entries(record.setup ?? {})) {
+      if (!byLabel.has(label)) byLabel.set(label, new Map());
+      const options = byLabel.get(label);
+      if (!options.has(option)) options.set(option, { option, played: 0, wins: new Map() });
+      const s = options.get(option);
+      s.played += 1;
+      for (const r of record.results) if (r.rank === 1) s.wins.set(r.playerId, (s.wins.get(r.playerId) ?? 0) + 1);
+    }
+  }
+  return [...byLabel]
+    .map(([label, options]) => {
+      const rows = [...options.values()].sort((a, b) => b.played - a.played || a.option.localeCompare(b.option));
+      return `<details class="role-stats">
+        <summary>By ${esc(label.toLowerCase())}</summary>
+        <table class="mini">
+          <thead><tr><th>${esc(label)}</th><th class="c-num">Played</th><th>Most wins</th></tr></thead>
+          <tbody>${rows
+            .map((s) => {
+              const most = Math.max(0, ...s.wins.values());
+              const best = [...s.wins].filter(([, n]) => n === most && n > 0).map(([id]) => playerName(id));
+              return `<tr><td>${esc(s.option)}</td><td class="c-num">${s.played}</td><td>${best.length ? `${esc(joinNames(best))} (${most})` : '—'}</td></tr>`;
+            })
+            .join('')}</tbody>
+        </table>
+      </details>`;
+    })
+    .join('');
+}
+
 function renderLibraryGrid() {
   const grid = $('#lib-grid');
   const stats = libraryStats();
@@ -625,7 +808,10 @@ function renderLibraryGrid() {
     time: (a, b) => (a.playTime ?? Infinity) - (b.playTime ?? Infinity) || byName(a, b),
   };
   const matches = (g) =>
-    !q || g.name.toLowerCase().includes(q) || ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q));
+    !q ||
+    g.name.toLowerCase().includes(q) ||
+    ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
+    expansionsOf(g).some((e) => e.toLowerCase().includes(q));
   const games = state.data.library.filter(matches).sort(sorters[state.libSort]);
 
   if (!state.data.library.length) {
@@ -662,8 +848,11 @@ function renderLibraryGrid() {
               ${owners.length ? `<div class="owners"><span class="avatar-stack">${owners.map((id) => avatar(id, 'sm')).join('')}</span><span>Owned by ${esc(joinNames(owners.map(playerName)))}</span></div>` : ''}
             </div>
           </header>
+          ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
           ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
           ${gameBoardHTML(s)}
+          ${roleStatsHTML(g, s.games)}
+          ${setupStatsHTML(s.games)}
           <div class="lib-actions needs-edit">
             <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
             <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
@@ -834,6 +1023,109 @@ async function pastePicture() {
   }
 }
 
+/* ---------- Name lists in the dialog: expansions, player roles, setup options ---------- */
+const NAME_LISTS = {
+  expansion: { list: '#exp-list', input: '#exp-new', what: 'expansion' },
+  role: { list: '#role-list', input: '#role-new', what: 'role' },
+};
+const editorFor = (kind) => ({ list: $(NAME_LISTS[kind].list), input: $(NAME_LISTS[kind].input), what: NAME_LISTS[kind].what });
+
+/** The list and its "add" box, for any button or box inside an editor. */
+function editorOf(el) {
+  if (el.dataset.list) return editorFor(el.dataset.list);
+  const choice = el.closest('.setup-choice');
+  return { list: choice.querySelector('.setup-options'), input: choice.querySelector('.setup-new'), what: 'option' };
+}
+
+function addListRow(editor, name, original = '') {
+  const li = document.createElement('li');
+  li.innerHTML = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name">
+    <button type="button" class="icon-btn" data-action="remove-list-item" aria-label="Remove ${esc(name)}">✕</button>`;
+  editor.list.append(li);
+}
+
+function loadList(editor, names) {
+  editor.list.innerHTML = '';
+  editor.input.value = '';
+  for (const n of names) addListRow(editor, n, n);
+}
+
+function addFromInput(editor) {
+  const { input, list } = editor;
+  const name = input.value.trim();
+  if (!name) return input.focus();
+  const exists = [...list.querySelectorAll('input')].some((el) => sameName(el.value, name));
+  if (exists) {
+    input.value = ''; // it's already there, so nothing is lost
+    return toast(`${name} is already on the list.`, 'error');
+  }
+  addListRow(editor, name);
+  input.value = '';
+  input.focus();
+}
+
+/** A list's names, the first duplicate (if any), and which existing names were renamed. */
+function readList(editor) {
+  const rows = [...editor.list.querySelectorAll('input')].map((el) => ({ name: el.value.trim(), original: el.dataset.original }));
+  const pending = editor.input.value.trim(); // typed but "Add" not tapped yet
+  if (pending) rows.push({ name: pending, original: '' });
+  const kept = rows.filter((r) => r.name);
+  const names = kept.map((r) => r.name);
+  const duplicate = names.find((n, i) => names.findIndex((m) => sameName(m, n)) !== i);
+  const renamed = new Map(kept.filter((r) => r.original && r.original !== r.name).map((r) => [r.original, r.name]));
+  return { names, duplicate, renamed };
+}
+
+/* ---------- Game setup choices in the dialog (e.g. Root's map) ---------- */
+function addSetupChoice(label = '', options = []) {
+  const div = document.createElement('div');
+  div.className = 'setup-choice';
+  div.dataset.originalLabel = label;
+  div.innerHTML = `
+    <div class="setup-head">
+      <input class="setup-label" value="${esc(label)}" placeholder="Name it, e.g. Map" maxlength="30" autocomplete="off" aria-label="Setup choice name">
+      <button type="button" class="btn small ghost danger" data-action="remove-setup-choice">Remove</button>
+    </div>
+    <ul class="exp-list setup-options"></ul>
+    <div class="inline-add">
+      <input class="setup-new list-new" placeholder="Add an option, e.g. Autumn" maxlength="60" autocomplete="off" aria-label="New option">
+      <button type="button" class="btn small" data-action="add-to-list">Add</button>
+    </div>`;
+  $('#setup-list').append(div);
+  const editor = editorOf(div);
+  for (const o of options) addListRow(editor, o, o);
+  return div;
+}
+
+/** All setup choices in the dialog, checked, plus what was renamed (to update past results). */
+function readSetup() {
+  const choices = [];
+  const renamedLabels = new Map();
+  const renamedOptions = new Map(); // new label → Map(old option → new option)
+  let problem = '';
+  for (const div of document.querySelectorAll('#setup-list .setup-choice')) {
+    const label = div.querySelector('.setup-label').value.trim();
+    const { names, duplicate, renamed } = readList(editorOf(div));
+    if (!label && !names.length) continue; // an empty choice is simply dropped
+    if (!label) problem ||= 'Give each game setup choice a name, like “Map”.';
+    else if (!names.length) problem ||= `Add at least one option for “${label}”.`;
+    else if (duplicate) problem ||= `“${duplicate}” is listed twice under ${label}.`;
+    else if (choices.some((c) => sameName(c.label, label))) problem ||= `There are two setup choices called “${label}”.`;
+    else {
+      choices.push({ label, options: names });
+      const original = div.dataset.originalLabel;
+      if (original && original !== label) renamedLabels.set(original, label);
+      if (renamed.size) renamedOptions.set(label, renamed);
+    }
+  }
+  return { choices, renamedLabels, renamedOptions, problem };
+}
+
+function updateRolePlaceholder() {
+  const label = $('#role-label').value.trim() || 'Faction';
+  $('#role-new').placeholder = `Add a ${label.toLowerCase()}${label === 'Faction' ? ', e.g. Marquise de Cat' : ''}`;
+}
+
 function openGameDialog(id = null) {
   const form = $('#game-form');
   const game = id ? gameById(id) : null;
@@ -847,6 +1139,14 @@ function openGameDialog(id = null) {
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
   setDialogImage(image, game?.imageCredit ?? '');
   closePictureSearch();
+  loadList(editorFor('expansion'), expansionsOf(game));
+  loadList(editorFor('role'), rolesOf(game));
+  $('#setup-list').innerHTML = '';
+  for (const c of setupOf(game)) addSetupChoice(c.label, c.options);
+  $('#setup-section').open = setupOf(game).length > 0;
+  $('#role-label').value = game?.roleLabel ?? '';
+  updateRolePlaceholder();
+  $('#roles-section').open = rolesOf(game).length > 0;
   $('#owner-options').innerHTML = state.data.players
     .map(
       (p) => `<label class="owner-opt"><input type="checkbox" name="owners" value="${esc(p.id)}" ${owners.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
@@ -864,13 +1164,21 @@ async function saveGameFromDialog() {
   const maxPlayers = num(f.maxPlayers);
   const duplicate = state.data.library.some((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== state.editingGameId);
 
+  const expansions = readList(editorFor('expansion'));
+  const roles = readList(editorFor('role'));
+  const setup = readSetup();
+
   const problem = !name
     ? 'Give the game a name.'
     : duplicate
       ? `${name} is already in the library.`
       : minPlayers && maxPlayers && minPlayers > maxPlayers
         ? 'Min players can’t be more than max players.'
-        : '';
+        : expansions.duplicate
+          ? `The expansion “${expansions.duplicate}” is on the list twice.`
+          : roles.duplicate
+            ? `“${roles.duplicate}” is on the roles list twice.`
+            : setup.problem;
   $('#game-error').textContent = problem;
   if (problem) return;
 
@@ -880,6 +1188,10 @@ async function saveGameFromDialog() {
     image: typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: dialogCredit, // reset whenever the picture changes
     owners: [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value),
+    expansions: expansions.names,
+    roleLabel: roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
+    roles: roles.names,
+    setup: setup.choices,
     minPlayers,
     maxPlayers,
     playTime: num(f.playTime),
@@ -898,6 +1210,20 @@ async function saveGameFromDialog() {
       if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete game[key];
       else game[key] = value;
     }
+    // Renamed expansions and roles are renamed in past results too. Removed ones stay in history.
+    for (const record of data.games) {
+      if (record.gameId !== id) continue;
+      if (record.expansions && expansions.renamed.size) record.expansions = record.expansions.map((e) => expansions.renamed.get(e) ?? e);
+      if (roles.renamed.size) for (const r of record.results) if (r.role && roles.renamed.has(r.role)) r.role = roles.renamed.get(r.role);
+      if (record.setup && (setup.renamedLabels.size || setup.renamedOptions.size)) {
+        const next = {};
+        for (const [label, value] of Object.entries(record.setup)) {
+          const newLabel = setup.renamedLabels.get(label) ?? label;
+          next[newLabel] = setup.renamedOptions.get(newLabel)?.get(value) ?? value;
+        }
+        record.setup = next;
+      }
+    }
   });
   if (!saved) return; // the dialog stays open, so nothing typed is lost
 
@@ -906,6 +1232,9 @@ async function saveGameFromDialog() {
   toast(isNew ? `${name} added to the library.` : `${name} updated.`);
   if (backToRecord) {
     draft.gameId = id;
+    draft.expansions = null;
+    draft.roles = {};
+    draft.setup = {};
     location.hash = '#record';
   } else {
     render();
@@ -1256,6 +1585,18 @@ document.addEventListener('click', async (e) => {
     case 'remove-player':
       removePlayer(id);
       break;
+    case 'add-to-list':
+      addFromInput(editorOf(el));
+      break;
+    case 'add-setup-choice':
+      addSetupChoice().querySelector('.setup-label').focus();
+      break;
+    case 'remove-setup-choice':
+      el.closest('.setup-choice').remove();
+      break;
+    case 'remove-list-item':
+      el.closest('li').remove();
+      break;
     case 'clear-image':
       $('#image-url').value = '';
       setDialogImage('');
@@ -1305,6 +1646,18 @@ $('#image-url').addEventListener('paste', (e) => {
   e.preventDefault();
   useImageFile(file);
 });
+// Enter in an "add" box adds to its list; Enter in a setup choice's name moves on to its options.
+$('#game-form').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (e.target.matches('.list-new')) {
+    e.preventDefault(); // don't submit the game form
+    addFromInput(editorOf(e.target));
+  } else if (e.target.matches('.setup-label')) {
+    e.preventDefault();
+    e.target.closest('.setup-choice').querySelector('.setup-new').focus();
+  }
+});
+$('#role-label').addEventListener('input', updateRolePlaceholder);
 $('#picture-query').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   e.preventDefault(); // don't submit the game form

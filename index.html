@@ -83,6 +83,30 @@
         <legend>Owned by</legend>
         <div class="owner-options" id="owner-options"></div>
       </fieldset>
+      <fieldset class="plain">
+        <legend>Expansions owned <em>(optional)</em></legend>
+        <ul class="exp-list" id="exp-list"></ul>
+        <div class="inline-add">
+          <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
+          <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
+        </div>
+      </fieldset>
+      <details class="dialog-section" id="roles-section">
+        <summary>Player roles <em>(factions, characters… for asymmetric games)</em></summary>
+        <p class="muted small">What each player picks in this game, like the factions in Root. When you record the game, every player can choose theirs.</p>
+        <label class="field"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
+        <ul class="exp-list" id="role-list"></ul>
+        <div class="inline-add">
+          <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
+          <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
+        </div>
+      </details>
+      <details class="dialog-section" id="setup-section">
+        <summary>Game setup <em>(map, scenario… chosen once per game)</em></summary>
+        <p class="muted small">Choices made for the whole game, like the map in Root. When you record the game, you pick what was played.</p>
+        <div id="setup-list" class="setup-list"></div>
+        <button type="button" class="btn small" data-action="add-setup-choice">+ Add a choice</button>
+      </details>
       <div class="form-grid three">
         <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
         <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>
