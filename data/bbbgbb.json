@@ -183,34 +183,6 @@
         }
       ],
       "notes": "Season opener. Robbers everywhere."
-    },
-    {
-      "id": "r-002",
-      "date": "2026-10-03",
-      "season": "Season 1",
-      "gameId": "g-azul",
-      "results": [
-        {
-          "playerId": "p-robin",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-alex",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 4,
-          "points": 4
-        }
-      ]
     }
   ]
 }
