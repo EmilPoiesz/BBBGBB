@@ -296,34 +296,6 @@
         }
       ],
       "notes": "Dead tie for second."
-    },
-    {
-      "id": "r-006",
-      "date": "2026-11-14",
-      "season": "Season 1",
-      "gameId": "g-splendor",
-      "results": [
-        {
-          "playerId": "p-alex",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-robin",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 4,
-          "points": 4
-        }
-      ]
     }
   ]
 }
