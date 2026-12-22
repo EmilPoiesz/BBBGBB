@@ -81,16 +81,6 @@
       "notes": "Prelude expansion included"
     },
     {
-      "id": "g-7w",
-      "name": "7 Wonders",
-      "minPlayers": 3,
-      "maxPlayers": 7,
-      "playTime": 30,
-      "owners": [
-        "p-robin"
-      ]
-    },
-    {
       "id": "g-splendor",
       "name": "Splendor",
       "minPlayers": 2,
