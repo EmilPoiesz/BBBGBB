@@ -91,16 +91,6 @@
       ]
     },
     {
-      "id": "g-cascadia",
-      "name": "Cascadia",
-      "minPlayers": 1,
-      "maxPlayers": 4,
-      "playTime": 45,
-      "owners": [
-        "p-robin"
-      ]
-    },
-    {
       "id": "g-root",
       "name": "Root",
       "owners": [
