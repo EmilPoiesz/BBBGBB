@@ -7,19 +7,23 @@
   "players": [
     {
       "id": "p-alex",
-      "name": "Alex"
+      "name": "Ernesto",
+      "color": 0
     },
     {
       "id": "p-sam",
-      "name": "Sam"
+      "name": "Sam",
+      "color": 1
     },
     {
       "id": "p-jordan",
-      "name": "Jordan"
+      "name": "Jordan",
+      "color": 2
     },
     {
       "id": "p-robin",
-      "name": "Robin"
+      "name": "Robin",
+      "color": 3
     }
   ],
   "library": [
