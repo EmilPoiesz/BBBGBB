@@ -239,34 +239,6 @@
           "points": 4
         }
       ]
-    },
-    {
-      "id": "r-004",
-      "date": "2026-10-31",
-      "season": "Season 1",
-      "gameId": "g-wingspan",
-      "results": [
-        {
-          "playerId": "p-jordan",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-robin",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-alex",
-          "rank": 4,
-          "points": 4
-        }
-      ]
     }
   ]
 }
