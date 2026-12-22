@@ -64,6 +64,7 @@ main { flex: 1; padding-block: 1.75rem 3.5rem; outline: none; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 /* Visitors (not signed in as scorekeeper) only see the scores, not the editing controls. */
 body[data-mode="readonly"] .needs-edit { display: none !important; }
+body:not([data-mode="readonly"]) .readonly-only { display: none !important; }
 /* While a change is being saved, don't allow a second one. */
 body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: none; opacity: .6; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -223,7 +224,6 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
   letter-spacing: -.02em;
 }
 .avatar.sm { --size: 1.7rem; border-width: 2px; }
-.avatar.xl { --size: 4.25rem; border-width: 3px; box-shadow: var(--shadow-sm); }
 
 .place {
   flex: none;
@@ -244,41 +244,11 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
 .place.p3 { background: var(--bronze); }
 .place.unset { color: var(--muted); border-style: dashed; }
 
-/* ---------- Leaderboard: podium ---------- */
-.podium {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  align-items: end;
-  gap: 1rem;
-  max-width: 680px;
-  margin: 0 auto 2rem;
-}
-.podium-spot { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .3rem; min-width: 0; }
-.podium-name { font-weight: 800; font-size: 1.1rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.podium-pts { color: var(--muted); font-size: .9rem; }
-.podium-pts strong { font-family: var(--font-display); font-weight: 400; color: var(--ink); font-size: 1.5rem; }
-.podium-step {
-  width: 100%;
-  margin-top: .35rem;
-  display: grid;
-  place-items: center;
-  border: var(--border);
-  border-radius: 12px 12px 4px 4px;
-  box-shadow: var(--shadow);
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-}
-.spot-1 .podium-step { height: 132px; background: var(--gold); }
-.spot-2 .podium-step { height: 96px;  background: var(--silver); }
-.spot-3 .podium-step { height: 70px;  background: var(--bronze); }
-.crown { width: 46px; height: auto; margin-bottom: -6px; }
-
 /* ---------- Leaderboard: stat tiles ---------- */
 .stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 1rem;
-  margin-bottom: 1.75rem;
 }
 .stat { padding: .9rem 1.1rem; display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .stat-label { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
@@ -321,7 +291,7 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
 .mini td { padding: .4rem .7rem; border-bottom: 1px dashed var(--line-soft); }
 .mini tr:last-child td { border-bottom: 0; }
 
-.rule-note { margin-top: 1rem; font-size: .9rem; color: var(--muted); text-align: center; }
+.rule-note { margin: 1rem 0 1.75rem; font-size: .9rem; color: var(--muted); text-align: center; }
 
 /* ---------- Forms ---------- */
 .form { padding: 1.35rem; display: grid; gap: 1.35rem; }
@@ -542,6 +512,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .crew-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
 .crew-list li { display: flex; align-items: center; gap: .75rem; }
 .crew-list strong { display: block; }
+.crew-who { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+.crew-who input { min-height: 2.3rem; padding: .3rem .6rem; font-weight: 700; }
 .crew-list .muted { font-size: .88rem; }
 .small { font-size: .85rem; }
 .data-status { padding: .7rem .9rem; border-radius: 10px; border: 2px solid var(--ink); font-weight: 600; }
@@ -621,15 +593,10 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
     grid-template-areas: "player pts" "options options";
     row-gap: .5rem;
   }
-  .place-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .place-options { display: grid; grid-template-columns: repeat(var(--places, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; }
   .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }
-  .podium { gap: .5rem; }
-  .avatar.xl { --size: 3.25rem; }
-  .spot-1 .podium-step { height: 104px; }
-  .spot-2 .podium-step { height: 76px; }
-  .spot-3 .podium-step { height: 56px; }
   .form-grid.three { grid-template-columns: 1fr 1fr; }
 }
 

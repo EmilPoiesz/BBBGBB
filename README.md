@@ -4,15 +4,15 @@ Scores, standings and the game library for our board game crew.
 
 ## Scoring
 
-- The crew is a fixed group of four. A game is only recorded when all four played.
-- Each game, players score points equal to their finishing place: 1st = 1 pt, 2nd = 2, 3rd = 3, 4th = 4.
+- A game is only recorded when the whole crew played.
+- Each game, players score points equal to their finishing place: 1st = 1 pt, 2nd = 2, 3rd = 3, and so on.
 - Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
 - **Fewest points at the end of the season wins.**
 - Level on points? Most wins goes ahead, then most 2nd places, and so on.
 
 ## The crew
 
-Players are not edited on the site. To change the crew, edit the `players` list in [`data/bbbgbb.json`](data/bbbgbb.json). Each player needs a unique `id` (used in results) and a `name`.
+The scorekeeper adds, renames and removes players on the **Crew** page. Every recorded game needs a place for every player. Removing a player who has recorded games also deletes those games (each change is a commit, so it can be undone from the git history).
 
 ## Run it locally
 

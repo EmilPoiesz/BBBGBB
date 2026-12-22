@@ -62,7 +62,18 @@ const ownersOf = (game) => (game.owners ?? []).filter(playerById);
 
 function playerColor(id) {
   const i = state.data.players.findIndex((p) => p.id === id);
-  return AVATAR_COLORS[Math.max(i, 0) % AVATAR_COLORS.length];
+  return AVATAR_COLORS[(state.data.players[i]?.color ?? Math.max(i, 0)) % AVATAR_COLORS.length];
+}
+/** Give every player a fixed colour, so removing someone doesn't repaint the others. */
+function stampColors(data) {
+  data.players.forEach((p, i) => {
+    if (p.color == null) p.color = i % AVATAR_COLORS.length;
+  });
+}
+function unusedColor(data) {
+  const used = new Set(data.players.map((p) => p.color));
+  const free = AVATAR_COLORS.findIndex((_, i) => !used.has(i));
+  return free >= 0 ? free : data.players.length % AVATAR_COLORS.length;
 }
 function initials(name) {
   return name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -159,7 +170,7 @@ async function commitToGitHub(message, apply) {
 
 function localIsChanged() {
   if (state.mode !== 'local') return false;
-  return !store.sameData(state.data, { ...state.siteData, players: state.data.players });
+  return !store.sameData(state.data, state.siteData);
 }
 
 function updateBanner() {
@@ -204,7 +215,7 @@ function renderLeaderboard(root) {
     <div class="view-head">
       <div>
         <h1>Leaderboard</h1>
-        <p class="sub">Lowest score wins the season. 1st place scores 1 point, 2nd scores 2, 3rd scores 3 and 4th scores 4.</p>
+        <p class="sub">Lowest score wins the season. 1st place scores 1 point, 2nd scores 2, and so on.</p>
       </div>
       ${seasonPicker(season)}
     </div>`;
@@ -212,27 +223,11 @@ function renderLeaderboard(root) {
   if (!rows.length) {
     root.innerHTML = head + emptyState('No battles yet', `Nothing recorded in ${season} so far.`, canEdit() ? '#record' : '', 'Record a game');
   } else {
-    root.innerHTML = head + podiumHTML(rows) + statsHTML(games, rows) + standingsHTML(rows) +
-      `<p class="rule-note">Level on points? Most wins goes ahead, then most 2nd places, and so on.</p>`;
+    root.innerHTML = head + standingsHTML(rows) +
+      `<p class="rule-note">Level on points? Most wins goes ahead, then most 2nd places, and so on.</p>` +
+      statsHTML(games, rows);
   }
   bindSeasonPicker(root);
-}
-
-function podiumHTML(rows) {
-  const top = rows.slice(0, 3);
-  const order = [1, 0, 2].filter((i) => top[i]);
-  return `<section class="podium" aria-label="Top three">${order
-    .map((i) => {
-      const r = top[i];
-      return `<div class="podium-spot spot-${i + 1}">
-        ${r.position === 1 ? crown() : ''}
-        ${avatar(r.playerId, 'xl')}
-        <div class="podium-name">${esc(r.name)}</div>
-        <div class="podium-pts"><strong>${r.points}</strong> pts</div>
-        <div class="podium-step">${ordinal(r.position)}</div>
-      </div>`;
-    })
-    .join('')}</section>`;
 }
 
 function statsHTML(games, rows) {
@@ -327,6 +322,10 @@ function renderRecord(root) {
     root.innerHTML = emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Crew page.', '#crew', 'Go to sign-in');
     return;
   }
+  if (state.data.players.length < 2) {
+    root.innerHTML = emptyState('Not enough players', 'A battle needs at least two players. Add the crew on the Crew page.', '#crew', 'Go to the crew');
+    return;
+  }
   if (!draft) draft = newDraft();
   if (!state.data.seasons.includes(draft.season)) draft.season = state.data.currentSeason;
   const library = [...state.data.library].sort(byName);
@@ -364,7 +363,7 @@ function renderRecord(root) {
           .map(
             (p) => `<div class="place-row" data-player="${esc(p.id)}">
               <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
-              <div class="place-options" role="radiogroup" aria-label="${esc(p.name)}’s place">${places
+              <div class="place-options" style="--places:${places.length}" role="radiogroup" aria-label="${esc(p.name)}’s place">${places
                 .map(
                   (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
                     draft.places[p.id] === r ? 'checked' : ''
@@ -873,12 +872,23 @@ function renderCrew(root) {
         <ul class="crew-list">${state.data.players
           .map((p) => {
             const r = seasonRows.get(p.id);
-            return `<li>${avatar(p.id)}<div><strong>${esc(p.name)}</strong><span class="muted">${
-              r ? `${esc(current)}: ${r.points} pts · ${plural(r.wins, 'win')} in ${plural(r.played, 'game')}` : `No games in ${esc(current)} yet`
-            }</span></div></li>`;
+            const stats = r ? `${esc(current)}: ${r.points} pts · ${plural(r.wins, 'win')} in ${plural(r.played, 'game')}` : `No games in ${esc(current)} yet`;
+            return `<li>
+              ${avatar(p.id)}
+              <div class="crew-who">
+                <strong class="readonly-only">${esc(p.name)}</strong>
+                <input class="needs-edit" value="${esc(p.name)}" data-role="rename" data-id="${esc(p.id)}" maxlength="40" aria-label="Name of ${esc(p.name)}" autocomplete="off">
+                <span class="muted">${stats}</span>
+              </div>
+              <button class="btn small ghost danger needs-edit" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>
+            </li>`;
           })
           .join('')}</ul>
-        <p class="muted small">The crew is fixed. To change it, edit the <code>players</code> list in <code>data/bbbgbb.json</code>.</p>
+        <form class="inline-add needs-edit" id="add-player-form">
+          <input name="name" placeholder="New player’s name" maxlength="40" aria-label="New player’s name" autocomplete="off">
+          <button class="btn small">Add player</button>
+        </form>
+        <p class="muted small needs-edit">Every recorded game needs a place for every player in the crew. Edit a name and tap away to rename.</p>
       </section>
 
       <section class="card pad">
@@ -900,6 +910,10 @@ function renderCrew(root) {
     </div>`;
 
   root.addEventListener('change', onCrewChange);
+  $('#add-player-form', root).addEventListener('submit', (e) => {
+    e.preventDefault();
+    addPlayer(e.target.elements.name.value);
+  });
   $('#sign-in-form', root)?.addEventListener('submit', (e) => {
     e.preventDefault();
     signIn(e.target.elements.token.value);
@@ -924,7 +938,9 @@ function renderCrew(root) {
 
 async function onCrewChange(e) {
   const t = e.target;
-  if (t.id === 'current-season') {
+  if (t.dataset.role === 'rename') {
+    renamePlayer(t.dataset.id, t.value, t);
+  } else if (t.id === 'current-season') {
     const season = t.value;
     const saved = await persist(`Make ${season} the current season`, (data) => {
       data.currentSeason = season;
@@ -950,6 +966,66 @@ async function onCrewChange(e) {
       render();
     }
   }
+}
+
+function nameTaken(name, exceptId) {
+  return state.data.players.some((p) => p.id !== exceptId && p.name.toLowerCase() === name.toLowerCase());
+}
+
+async function addPlayer(rawName) {
+  const name = rawName.trim();
+  if (!name) return toast('Type the new player’s name first.', 'error');
+  if (nameTaken(name)) return toast(`There’s already a player called ${name}.`, 'error');
+  const saved = await persist(`Add player ${name}`, (data) => {
+    stampColors(data);
+    data.players.push({ id: store.newId('p'), name, color: unusedColor(data) });
+  });
+  if (!saved) return;
+  toast(`Welcome to the bonanza, ${name}!`);
+  render();
+}
+
+async function renamePlayer(id, rawName, input) {
+  const player = playerById(id);
+  const name = rawName.trim();
+  if (!player || name === player.name) return;
+  if (!name || nameTaken(name, id)) {
+    toast(name ? `There’s already a player called ${name}.` : 'A name can’t be empty.', 'error');
+    input.value = player.name;
+    return;
+  }
+  const oldName = player.name;
+  const saved = await persist(`Rename ${oldName} to ${name}`, (data) => {
+    stampColors(data);
+    const p = data.players.find((x) => x.id === id);
+    if (p) p.name = name;
+  });
+  if (saved) toast(`${oldName} is now ${name}.`);
+  render();
+}
+
+async function removePlayer(id) {
+  const player = playerById(id);
+  if (!player) return;
+  const games = state.data.games.filter((g) => g.results.some((r) => r.playerId === id)).length;
+  const question = games
+    ? `${player.name} played in ${plural(games, 'recorded game')}. Removing ${player.name} also deletes ${games === 1 ? 'that game' : 'those games'} from the history and leaderboards, for everyone.\n\nRemove ${player.name} and ${games === 1 ? 'the game' : `all ${games} games`}?`
+    : `Remove ${player.name} from the crew?`;
+  if (!confirm(question)) return;
+  const saved = await persist(`Remove player ${player.name}${games ? ` and their ${plural(games, 'game')}` : ''}`, (data) => {
+    stampColors(data);
+    data.players = data.players.filter((p) => p.id !== id);
+    data.games = data.games.filter((g) => !g.results.some((r) => r.playerId === id));
+    for (const g of data.library) {
+      if (!g.owners) continue;
+      g.owners = g.owners.filter((o) => o !== id);
+      if (!g.owners.length) delete g.owners;
+    }
+  });
+  if (!saved) return;
+  if (draft) delete draft.places[id];
+  toast(`${player.name} has left the crew.`);
+  render();
 }
 
 async function signIn(rawToken) {
@@ -1054,6 +1130,9 @@ document.addEventListener('click', async (e) => {
     case 'delete-result':
       deleteResult(id);
       break;
+    case 'remove-player':
+      removePlayer(id);
+      break;
     case 'clear-image':
       $('#image-url').value = '';
       setDialogImage('');
@@ -1112,7 +1191,6 @@ async function init() {
     if (store.isLocalhost) {
       state.mode = 'local';
       state.data = store.loadLocal() ?? structuredClone(state.siteData);
-      state.data.players = structuredClone(state.siteData.players); // the crew comes from the data file
     } else {
       state.mode = 'readonly';
       state.data = state.siteData;
