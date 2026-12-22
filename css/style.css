@@ -486,6 +486,67 @@ legend { padding: 0 .4rem; }
 .image-preview:has(img) { padding: 0; border-style: solid; }
 .image-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .image-controls { display: grid; gap: .5rem; justify-items: start; }
+.btn-row.tight { gap: .4rem; }
+.image-credit { margin: .35rem 0 0; font-size: .7rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
+.image-credit:empty { display: none; }
+
+/* Picture search inside the add/edit game dialog */
+.picture-search {
+  display: grid;
+  gap: .6rem;
+  margin-top: .75rem;
+  padding: .75rem;
+  background: var(--paper-2);
+  border: 2px dashed var(--ink);
+  border-radius: 12px;
+}
+.picture-search[hidden] { display: none; }
+.ps-bar { display: flex; gap: .5rem; }
+.ps-bar input { min-height: 2.4rem; padding: .35rem .6rem; }
+.ps-status { margin: 0; font-size: .88rem; color: var(--muted); }
+.ps-group { margin: .35rem 0 .45rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.ps-group:first-child { margin-top: 0; }
+.ps-status:empty { display: none; }
+.ps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: .55rem; }
+.ps-item {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform .08s, box-shadow .08s;
+}
+.ps-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ps-item span {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: .1rem .35rem;
+  font-size: .6rem;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff;
+  background: rgba(34, 28, 53, .78);
+}
+.ps-item:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+.ps-item.chosen { outline: 3px solid var(--yellow); outline-offset: 2px; }
+.ps-item.loading::after {
+  content: 'Copying…';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: .72rem;
+  font-weight: 800;
+  background: rgba(255, 250, 240, .8);
+}
+.ps-foot { margin: 0; font-size: .82rem; color: var(--muted); }
+.ps-foot a { color: var(--blue); font-weight: 700; }
 .image-controls input[type="url"] { min-height: 2.4rem; padding: .35rem .6rem; }
 fieldset.plain { border: 0; padding: 0; }
 fieldset.plain legend { padding: 0; margin-bottom: .4rem; }

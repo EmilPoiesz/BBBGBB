@@ -26,7 +26,7 @@ Then open <http://localhost:8123>.
 
 ## Where the data lives
 
-All data is in [`data/bbbgbb.json`](data/bbbgbb.json): players, seasons, the game library and every recorded game. Game pictures uploaded on the site are shrunk to about 20 KB and stored inside that file. A picture can also be a link to an image elsewhere.
+All data is in [`data/bbbgbb.json`](data/bbbgbb.json): players, seasons, the game library and every recorded game. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB and stored inside the data file.
 
 Who can change it:
 
@@ -55,6 +55,7 @@ css/style.css       all styling; theme colours and fonts are variables at the to
 js/app.js           views: leaderboard, record game, history, library, crew
 js/scoring.js       scoring rules and leaderboard calculations
 js/store.js         loading and saving: GitHub API, local test mode, backups
+js/pictures.js      picture search for library games (Wikipedia, Openverse)
 data/bbbgbb.json    all the data
 manifest.webmanifest, icons/   home-screen app icon
 ```

@@ -1,9 +1,10 @@
 import * as store from './store.js';
+import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
 import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces } from './scoring.js';
 
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
-const IMAGE_MAX_PX = 480; // uploaded pictures are shrunk so their longest side is at most this
+const IMAGE_MAX_PX = 320; // pictures are shrunk so their longest side is at most this (plenty for the thumbnails)
 
 const state = {
   mode: 'readonly',  // 'github' (scorekeeper), 'local' (testing on localhost) or 'readonly' (visitors)
@@ -22,6 +23,9 @@ const state = {
 
 let draft = null;       // the "Record game" form, kept between tab switches
 let dialogImage = '';   // picture currently shown in the add/edit game dialog
+let dialogCredit = '';  // who made that picture, when it came from the picture search
+let pictureResults = [];
+let pictureSearch = null; // AbortController of the search in progress
 
 const canEdit = () => state.mode !== 'readonly';
 
@@ -269,8 +273,8 @@ function standingsHTML(rows) {
         <th class="c-pos" scope="col">#</th>
         <th scope="col">Player</th>
         <th class="c-num" scope="col">Points</th>
-        <th class="c-num" scope="col">Behind</th>
-        <th class="c-num" scope="col">Wins</th>
+        <th class="c-num hide-sm" scope="col">Behind</th>
+        <th class="c-num hide-sm" scope="col">Wins</th>
         <th class="c-num hide-sm" scope="col">Avg place</th>
         <th class="hide-sm" scope="col">Last 5</th>
       </tr></thead>
@@ -281,8 +285,8 @@ function standingsHTML(rows) {
             <td class="c-pos"><span class="pos">${r.position}</span>${movementHTML(r.movement)}</td>
             <td><span class="player-cell">${avatar(r.playerId)}<span>${esc(r.name)}</span></span></td>
             <td class="c-num"><span class="pts-big">${r.points}</span></td>
-            <td class="c-num muted">${behind ? behind : '—'}</td>
-            <td class="c-num">${r.wins}</td>
+            <td class="c-num muted hide-sm">${behind ? behind : '—'}</td>
+            <td class="c-num hide-sm">${r.wins}</td>
             <td class="c-num hide-sm">${r.avg.toFixed(2)}</td>
             <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map(ordinal).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
           </tr>`;
@@ -646,7 +650,7 @@ function renderLibraryGrid() {
           <header class="lib-head">
             <div class="lib-thumb">${
               g.image
-                ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy">`
+                ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
                 : thumbFallback(g.name)
             }</div>
             <div class="lib-info">
@@ -689,7 +693,7 @@ document.addEventListener(
   true
 );
 
-/** Shrink an uploaded photo to a small JPEG data URL so it fits in the data file. */
+/** Shrink a photo or downloaded picture to a small JPEG data URL so it fits in the data file. */
 async function shrinkImage(file) {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, IMAGE_MAX_PX / Math.max(bitmap.width, bitmap.height));
@@ -704,13 +708,130 @@ async function shrinkImage(file) {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
-function setDialogImage(src) {
+function setDialogImage(src, credit = '') {
   dialogImage = src;
+  dialogCredit = src ? credit : '';
+  $('#image-credit').textContent = dialogCredit;
   const box = $('#image-preview');
   box.innerHTML = src ? `<img src="${esc(src)}" alt="Picture preview">` : '<span>No picture yet</span>';
   const img = box.querySelector('img');
   if (img) img.onerror = () => (box.innerHTML = '<span>Couldn’t load that picture</span>');
   $('[data-action="clear-image"]').disabled = !src;
+}
+
+/* ---------- Finding a picture ---------- */
+function closePictureSearch() {
+  pictureSearch?.abort();
+  pictureResults = [];
+  $('#picture-search').hidden = true;
+  $('#picture-results').innerHTML = '';
+  $('#picture-status').textContent = '';
+}
+
+function openPictureSearch() {
+  const name = $('#game-form').elements.name.value.trim();
+  if (!name) {
+    toast('Type the game’s name first.', 'error');
+    $('#game-form').elements.name.focus();
+    return;
+  }
+  $('#picture-search').hidden = false;
+  $('#picture-query').value = name;
+  runPictureSearch(name);
+}
+
+async function runPictureSearch(rawQuery) {
+  const query = rawQuery.trim();
+  if (!query) return;
+  pictureSearch?.abort();
+  const controller = (pictureSearch = new AbortController());
+  const status = $('#picture-status');
+  const grid = $('#picture-results');
+  $('#web-search-link').href = webSearchUrl(query);
+  status.textContent = `Looking for pictures of “${query}”…`;
+  grid.innerHTML = '';
+  try {
+    pictureResults = await findPictures(query, controller.signal);
+  } catch (err) {
+    if (!controller.signal.aborted) status.textContent = err.message;
+    return;
+  }
+  if (controller.signal.aborted) return;
+  status.textContent = pictureResults.length
+    ? 'Tap a picture to use it.'
+    : `No pictures found for “${query}”. Try another spelling, or search the web below.`;
+  const groups = [
+    ['Box art from Wikipedia', (p) => p.source !== 'Photo'],
+    ['Photos (may be less relevant)', (p) => p.source === 'Photo'],
+  ];
+  grid.innerHTML = groups
+    .map(([label, belongs]) => {
+      const items = pictureResults.map((p, i) => [p, i]).filter(([p]) => belongs(p));
+      if (!items.length) return '';
+      return `<p class="ps-group">${label}</p><div class="ps-grid">${items
+        .map(
+          ([p, i]) => `<button type="button" class="ps-item" data-action="choose-picture" data-index="${i}" title="${esc(p.credit)}" aria-label="Use ${esc(p.title)} (${esc(p.source)})">
+            <img src="${esc(p.url)}" alt=""><span>${esc(p.title)}</span>
+          </button>`
+        )
+        .join('')}</div>`;
+    })
+    .join('');
+}
+
+async function choosePicture(button) {
+  const picture = pictureResults[Number(button.dataset.index)];
+  if (!picture) return;
+  document.querySelectorAll('.ps-item').forEach((b) => b.classList.toggle('chosen', b === button));
+  button.classList.add('loading');
+  try {
+    // Keep our own small copy, so the picture can't disappear from the site later.
+    setDialogImage(await shrinkImage(await downloadPicture(picture.url)), picture.credit);
+    $('#image-url').value = '';
+  } catch {
+    // Couldn't copy it: fall back to linking to it.
+    $('#image-url').value = picture.url;
+    setDialogImage(picture.url, picture.credit);
+  } finally {
+    button.classList.remove('loading');
+  }
+}
+
+async function useImageFile(file) {
+  try {
+    setDialogImage(await shrinkImage(file));
+    $('#image-url').value = '';
+    return true;
+  } catch {
+    toast('Couldn’t read that picture. Try a JPG or PNG.', 'error');
+    return false;
+  }
+}
+
+/** Paste a picture copied from anywhere (e.g. long-press → Copy in a web image search). */
+async function pastePicture() {
+  if (!navigator.clipboard?.read) {
+    toast('This browser can’t paste pictures from a button. Long-press the link box and choose Paste.', 'error');
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (type) return void (await useImageFile(await item.getType(type)));
+    }
+    for (const item of items) {
+      if (!item.types.includes('text/plain')) continue;
+      const text = (await (await item.getType('text/plain')).text()).trim();
+      if (/^https?:\/\//.test(text)) {
+        $('#image-url').value = text;
+        return setDialogImage(text);
+      }
+    }
+    toast('There’s no picture on the clipboard. Long-press a picture and choose Copy first.', 'error');
+  } catch {
+    toast('Pasting was blocked. Long-press the link box and choose Paste instead.', 'error');
+  }
 }
 
 function openGameDialog(id = null) {
@@ -724,7 +845,8 @@ function openGameDialog(id = null) {
   for (const key of ['name', 'minPlayers', 'maxPlayers', 'playTime', 'notes']) form.elements[key].value = game?.[key] ?? '';
   const image = game?.image ?? '';
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
-  setDialogImage(image);
+  setDialogImage(image, game?.imageCredit ?? '');
+  closePictureSearch();
   $('#owner-options').innerHTML = state.data.players
     .map(
       (p) => `<label class="owner-opt"><input type="checkbox" name="owners" value="${esc(p.id)}" ${owners.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
@@ -756,6 +878,7 @@ async function saveGameFromDialog() {
   const fields = {
     name,
     image: typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
+    imageCredit: dialogCredit, // reset whenever the picture changes
     owners: [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value),
     minPlayers,
     maxPlayers,
@@ -1137,6 +1260,18 @@ document.addEventListener('click', async (e) => {
       $('#image-url').value = '';
       setDialogImage('');
       break;
+    case 'find-pictures':
+      openPictureSearch();
+      break;
+    case 'search-pictures':
+      runPictureSearch($('#picture-query').value);
+      break;
+    case 'choose-picture':
+      choosePicture(el);
+      break;
+    case 'paste-picture':
+      pastePicture();
+      break;
     case 'close-dialog':
       el.closest('dialog').close();
       break;
@@ -1154,18 +1289,28 @@ $('#image-url').addEventListener('change', (e) => {
   const link = e.target.value.trim();
   setDialogImage(link || (dialogImage.startsWith('data:') ? dialogImage : ''));
 });
-$('#image-file').addEventListener('change', async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  try {
-    setDialogImage(await shrinkImage(file));
-    $('#image-url').value = '';
-  } catch {
-    toast('Couldn’t read that picture. Try a JPG or PNG.', 'error');
-  } finally {
+for (const input of [$('#image-file'), $('#image-camera')]) {
+  input.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (file) await useImageFile(file);
     e.target.value = '';
-  }
+  });
+}
+$('#image-url').addEventListener('paste', (e) => {
+  const data = e.clipboardData;
+  const file =
+    [...(data?.files ?? [])].find((f) => f.type.startsWith('image/')) ??
+    [...(data?.items ?? [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile();
+  if (!file) return; // a pasted link is handled as usual
+  e.preventDefault();
+  useImageFile(file);
 });
+$('#picture-query').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault(); // don't submit the game form
+  runPictureSearch(e.target.value);
+});
+$('#game-dialog').addEventListener('close', closePictureSearch);
 window.addEventListener('hashchange', route);
 
 async function init() {

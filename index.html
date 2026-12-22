@@ -54,12 +54,29 @@
       <div class="field">
         <span>Picture <em>(optional)</em></span>
         <div class="image-picker">
-          <div class="image-preview" id="image-preview"></div>
-          <div class="image-controls">
-            <label class="btn small">Upload a photo<input type="file" id="image-file" class="visually-hidden" accept="image/*"></label>
-            <input type="url" name="imageUrl" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
-            <button type="button" class="btn small ghost danger" data-action="clear-image">Remove picture</button>
+          <div>
+            <div class="image-preview" id="image-preview"></div>
+            <p class="image-credit" id="image-credit"></p>
           </div>
+          <div class="image-controls">
+            <button type="button" class="btn small primary" data-action="find-pictures">Find a picture</button>
+            <div class="btn-row tight">
+              <label class="btn small">Take photo<input type="file" id="image-camera" class="visually-hidden" accept="image/*" capture="environment"></label>
+              <label class="btn small">Upload<input type="file" id="image-file" class="visually-hidden" accept="image/*"></label>
+              <button type="button" class="btn small" data-action="paste-picture">Paste</button>
+              <button type="button" class="btn small ghost danger" data-action="clear-image">Remove</button>
+            </div>
+            <input type="url" name="imageUrl" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
+          </div>
+        </div>
+        <div class="picture-search" id="picture-search" hidden>
+          <div class="ps-bar">
+            <input type="search" id="picture-query" placeholder="Game name" autocomplete="off" aria-label="Search for a picture">
+            <button type="button" class="btn small" data-action="search-pictures">Search</button>
+          </div>
+          <p class="ps-status" id="picture-status" aria-live="polite"></p>
+          <div id="picture-results"></div>
+          <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
         </div>
       </div>
       <fieldset class="plain">
