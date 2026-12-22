@@ -105,6 +105,49 @@
       "owners": [
         "p-robin"
       ]
+    },
+    {
+      "id": "g-root",
+      "name": "Root",
+      "owners": [
+        "p-robin"
+      ],
+      "expansions": [
+        "Riverfolk",
+        "Underworld"
+      ],
+      "roleLabel": "Faction",
+      "roles": [
+        "Marquise de Cat",
+        "Eyrie Dynasties",
+        "Woodland Alliance",
+        "Vagabond",
+        "Riverfolk Company",
+        "Lizard Cult",
+        "Underground Duchy",
+        "Corvid Conspiracy"
+      ],
+      "setup": [
+        {
+          "label": "Map",
+          "options": [
+            "Autumn",
+            "Winter",
+            "Lake",
+            "Mountain"
+          ]
+        },
+        {
+          "label": "Deck",
+          "options": [
+            "Standard",
+            "Exiles & Partisans"
+          ]
+        }
+      ],
+      "minPlayers": 2,
+      "maxPlayers": 4,
+      "playTime": 90
     }
   ],
   "games": [
@@ -361,6 +404,46 @@
           "points": 4
         }
       ]
+    },
+    {
+      "id": "r-010",
+      "date": "2026-12-19",
+      "season": "Season 1",
+      "gameId": "g-root",
+      "results": [
+        {
+          "playerId": "p-robin",
+          "rank": 1,
+          "points": 1,
+          "role": "Woodland Alliance"
+        },
+        {
+          "playerId": "p-jordan",
+          "rank": 2,
+          "points": 2,
+          "role": "Vagabond"
+        },
+        {
+          "playerId": "p-alex",
+          "rank": 3,
+          "points": 3,
+          "role": "Marquise de Cat"
+        },
+        {
+          "playerId": "p-sam",
+          "rank": 4,
+          "points": 4,
+          "role": "Riverfolk Company"
+        }
+      ],
+      "expansions": [
+        "Riverfolk"
+      ],
+      "setup": {
+        "Map": "Lake",
+        "Deck": "Exiles & Partisans"
+      },
+      "notes": "The Alliance sparked revolts in every corner of the Lake."
     }
   ]
 }
