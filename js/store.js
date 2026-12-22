@@ -1,0 +1,176 @@
+// Where the data lives.
+//
+// The scores are one file in the repo: data/bbbgbb.json. How the site uses it depends on who's looking:
+//
+//   Scorekeeper  Signed in on this device with a GitHub key. Reads the file from GitHub and saves every
+//                change as a commit, so GitHub Pages shows it to everyone a minute later.
+//   Visitor      Reads the file the site serves. Read-only.
+//   Local test   Running on localhost without a key. Changes stay in this browser (for trying things out).
+
+export const GITHUB = { owner: 'EmilPoiesz', repo: 'BBBGBB', branch: 'main', path: 'data/bbbgbb.json' };
+
+const SITE_FILE = 'data/bbbgbb.json';
+const LOCAL_KEY = 'bbbgbb:data:v2';
+const TOKEN_KEY = 'bbbgbb:github-token';
+
+export const isLocalhost = ['localhost', '127.0.0.1', ''].includes(location.hostname);
+// Only for testing on localhost: lets a fake GitHub API stand in for the real one.
+const API = (isLocalhost && localStorage.getItem('bbbgbb:github-api')) || 'https://api.github.com';
+
+export function normalize(raw = {}) {
+  const currentSeason = raw.currentSeason || 'Season 1';
+  const seasons = Array.isArray(raw.seasons) && raw.seasons.length ? [...raw.seasons] : [currentSeason];
+  if (!seasons.includes(currentSeason)) seasons.push(currentSeason);
+  return {
+    version: 1,
+    currentSeason,
+    seasons,
+    players: raw.players ?? [],
+    library: raw.library ?? [],
+    games: raw.games ?? [],
+  };
+}
+
+export function serialize(data) {
+  return JSON.stringify(data, null, 2) + '\n';
+}
+
+export function sameData(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/* ---------- The file this site serves (visitors, local test mode) ---------- */
+export async function fetchSiteFile() {
+  const res = await fetch(SITE_FILE, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Could not load ${SITE_FILE} (HTTP ${res.status}).`);
+  return normalize(await res.json());
+}
+
+/* ---------- Local test mode ---------- */
+export function loadLocal() {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    return raw ? normalize(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns false when the browser refuses (storage full, e.g. too many large pictures). */
+export function saveLocal(data) {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearLocal() {
+  localStorage.removeItem(LOCAL_KEY);
+}
+
+/* ---------- Scorekeeper: GitHub ---------- */
+export const getToken = () => localStorage.getItem(TOKEN_KEY);
+export const setToken = (token) => localStorage.setItem(TOKEN_KEY, token);
+export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+
+export class GitHubError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function explain(res, reading) {
+  const repo = `${GITHUB.owner}/${GITHUB.repo}`;
+  switch (res.status) {
+    case 401:
+      return 'GitHub didn’t accept your key. It may have expired: make a new one and sign in again.';
+    case 403:
+      return res.headers.get('x-ratelimit-remaining') === '0'
+        ? 'GitHub is limiting requests right now. Try again in a few minutes.'
+        : `Your key isn’t allowed to ${reading ? 'read' : 'change'} ${repo}. It needs “Contents: Read and write”.`;
+    case 404:
+      return reading
+        ? `Couldn’t find ${GITHUB.path} in ${repo}. Is the site pushed to GitHub, and does your key include that repository?`
+        : `Your key can’t write to ${repo}. Check that it includes that repository with “Contents: Read and write”.`;
+    case 409:
+      return 'The scores changed on GitHub while you were saving. Reload the page and try again.';
+    default:
+      return `GitHub said no (HTTP ${res.status}).`;
+  }
+}
+
+async function github(path, token, { method = 'GET', body, accept = 'application/vnd.github+json' } = {}) {
+  try {
+    return await fetch(`${API}/repos/${GITHUB.owner}/${GITHUB.repo}${path}`, {
+      method,
+      cache: 'no-store',
+      headers: { Accept: accept, Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new GitHubError('Couldn’t reach GitHub. Check your connection and try again.', 0);
+  }
+}
+
+// GitHub sends file contents as base64; these keep non-English characters intact.
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+function fromBase64(b64) {
+  const binary = atob(b64.replace(/\s/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+}
+
+/** Latest data from the repo, plus its sha (GitHub's version id, needed to save). */
+export async function loadFromGitHub(token) {
+  const path = `/contents/${GITHUB.path}?ref=${encodeURIComponent(GITHUB.branch)}`;
+  const res = await github(path, token);
+  if (!res.ok) throw new GitHubError(explain(res, true), res.status);
+  const meta = await res.json();
+  let text;
+  if (meta.encoding === 'base64' && meta.content) {
+    text = fromBase64(meta.content);
+  } else {
+    // Files over 1 MB come without content; ask for the raw file instead.
+    const raw = await github(path, token, { accept: 'application/vnd.github.raw+json' });
+    if (!raw.ok) throw new GitHubError(explain(raw, true), raw.status);
+    text = await raw.text();
+  }
+  return { data: normalize(JSON.parse(text)), sha: meta.sha };
+}
+
+/** Commit the data file. Returns the new sha. Throws GitHubError (status 409 if the file moved on). */
+export async function saveToGitHub(token, data, sha, message) {
+  const res = await github(`/contents/${GITHUB.path}`, token, {
+    method: 'PUT',
+    body: { message, content: toBase64(serialize(data)), sha, branch: GITHUB.branch },
+  });
+  if (!res.ok) throw new GitHubError(explain(res, false), res.status);
+  return (await res.json()).content.sha;
+}
+
+/* ---------- Backups ---------- */
+export function downloadJSON(data, filename = 'bbbgbb.json') {
+  const blob = new Blob([serialize(data)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function readJSONFile(file) {
+  return normalize(JSON.parse(await file.text()));
+}
+
+export function newId(prefix) {
+  const rand = globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${rand}`;
+}

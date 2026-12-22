@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "currentSeason": "Season 1",
+  "seasons": ["Season 1"],
+  "players": [
+    { "id": "p-alex", "name": "Alex" },
+    { "id": "p-sam", "name": "Sam" },
+    { "id": "p-jordan", "name": "Jordan" },
+    { "id": "p-robin", "name": "Robin" }
+  ],
+  "library": [
+    { "id": "g-catan", "name": "Catan", "minPlayers": 3, "maxPlayers": 4, "playTime": 90, "owners": ["p-alex", "p-sam"] },
+    { "id": "g-ttr", "name": "Ticket to Ride", "minPlayers": 2, "maxPlayers": 5, "playTime": 60, "owners": ["p-sam"] },
+    { "id": "g-wingspan", "name": "Wingspan", "minPlayers": 1, "maxPlayers": 5, "playTime": 70, "owners": ["p-jordan"] },
+    { "id": "g-azul", "name": "Azul", "minPlayers": 2, "maxPlayers": 4, "playTime": 40, "owners": ["p-robin", "p-jordan"] },
+    { "id": "g-tm", "name": "Terraforming Mars", "minPlayers": 1, "maxPlayers": 5, "playTime": 120, "owners": ["p-alex"], "notes": "Prelude expansion included" },
+    { "id": "g-7w", "name": "7 Wonders", "minPlayers": 3, "maxPlayers": 7, "playTime": 30, "owners": ["p-robin"] },
+    { "id": "g-splendor", "name": "Splendor", "minPlayers": 2, "maxPlayers": 4, "playTime": 30, "owners": ["p-sam"] },
+    { "id": "g-cascadia", "name": "Cascadia", "minPlayers": 1, "maxPlayers": 4, "playTime": 45, "owners": ["p-robin"] }
+  ],
+  "games": [
+    {
+      "id": "r-001", "date": "2026-10-03", "season": "Season 1", "gameId": "g-catan",
+      "results": [
+        { "playerId": "p-alex", "rank": 1, "points": 1 },
+        { "playerId": "p-sam", "rank": 2, "points": 2 },
+        { "playerId": "p-jordan", "rank": 3, "points": 3 },
+        { "playerId": "p-robin", "rank": 4, "points": 4 }
+      ],
+      "notes": "Season opener. Robbers everywhere."
+    },
+    {
+      "id": "r-002", "date": "2026-10-03", "season": "Season 1", "gameId": "g-azul",
+      "results": [
+        { "playerId": "p-robin", "rank": 1, "points": 1 },
+        { "playerId": "p-jordan", "rank": 2, "points": 2 },
+        { "playerId": "p-alex", "rank": 3, "points": 3 },
+        { "playerId": "p-sam", "rank": 4, "points": 4 }
+      ]
+    },
+    {
+      "id": "r-003", "date": "2026-10-17", "season": "Season 1", "gameId": "g-ttr",
+      "results": [
+        { "playerId": "p-sam", "rank": 1, "points": 1 },
+        { "playerId": "p-alex", "rank": 2, "points": 2 },
+        { "playerId": "p-jordan", "rank": 3, "points": 3 },
+        { "playerId": "p-robin", "rank": 4, "points": 4 }
+      ]
+    },
+    {
+      "id": "r-004", "date": "2026-10-31", "season": "Season 1", "gameId": "g-wingspan",
+      "results": [
+        { "playerId": "p-jordan", "rank": 1, "points": 1 },
+        { "playerId": "p-robin", "rank": 2, "points": 2 },
+        { "playerId": "p-sam", "rank": 3, "points": 3 },
+        { "playerId": "p-alex", "rank": 4, "points": 4 }
+      ]
+    },
+    {
+      "id": "r-005", "date": "2026-11-14", "season": "Season 1", "gameId": "g-7w",
+      "results": [
+        { "playerId": "p-robin", "rank": 1, "points": 1 },
+        { "playerId": "p-alex", "rank": 2, "points": 2 },
+        { "playerId": "p-jordan", "rank": 2, "points": 2 },
+        { "playerId": "p-sam", "rank": 4, "points": 4 }
+      ],
+      "notes": "Dead tie for second."
+    },
+    {
+      "id": "r-006", "date": "2026-11-14", "season": "Season 1", "gameId": "g-splendor",
+      "results": [
+        { "playerId": "p-alex", "rank": 1, "points": 1 },
+        { "playerId": "p-robin", "rank": 2, "points": 2 },
+        { "playerId": "p-sam", "rank": 3, "points": 3 },
+        { "playerId": "p-jordan", "rank": 4, "points": 4 }
+      ]
+    },
+    {
+      "id": "r-007", "date": "2026-11-28", "season": "Season 1", "gameId": "g-tm",
+      "results": [
+        { "playerId": "p-sam", "rank": 1, "points": 1 },
+        { "playerId": "p-alex", "rank": 2, "points": 2 },
+        { "playerId": "p-jordan", "rank": 3, "points": 3 },
+        { "playerId": "p-robin", "rank": 4, "points": 4 }
+      ]
+    },
+    {
+      "id": "r-008", "date": "2026-12-12", "season": "Season 1", "gameId": "g-catan",
+      "results": [
+        { "playerId": "p-jordan", "rank": 1, "points": 1 },
+        { "playerId": "p-sam", "rank": 2, "points": 2 },
+        { "playerId": "p-alex", "rank": 3, "points": 3 },
+        { "playerId": "p-robin", "rank": 4, "points": 4 }
+      ]
+    },
+    {
+      "id": "r-009", "date": "2026-12-12", "season": "Season 1", "gameId": "g-azul",
+      "results": [
+        { "playerId": "p-alex", "rank": 1, "points": 1 },
+        { "playerId": "p-robin", "rank": 2, "points": 2 },
+        { "playerId": "p-jordan", "rank": 3, "points": 3 },
+        { "playerId": "p-sam", "rank": 4, "points": 4 }
+      ]
+    }
+  ]
+}
