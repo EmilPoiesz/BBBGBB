@@ -111,7 +111,9 @@
         "Riverfolk Company",
         "Lizard Cult",
         "Underground Duchy",
-        "Corvid Conspiracy"
+        "Corvid Conspiracy",
+        "Keepers in Iron",
+        "Lord of the Hundreds"
       ],
       "setup": [
         {
@@ -120,14 +122,17 @@
             "Autumn",
             "Winter",
             "Lake",
-            "Mountain"
+            "Mountain",
+            "Marsh",
+            "Gorge"
           ]
         },
         {
           "label": "Deck",
           "options": [
             "Standard",
-            "Exiles & Partisans"
+            "Exiles & Partisans",
+            "Squires and Diciples"
           ]
         }
       ],
