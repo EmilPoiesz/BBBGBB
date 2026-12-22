@@ -154,35 +154,5 @@
       "playTime": 90
     }
   ],
-  "games": [
-    {
-      "id": "r-001",
-      "date": "2026-10-03",
-      "season": "Season 1",
-      "gameId": "g-catan",
-      "results": [
-        {
-          "playerId": "p-alex",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-robin",
-          "rank": 4,
-          "points": 4
-        }
-      ],
-      "notes": "Season opener. Robbers everywhere."
-    }
-  ]
+  "games": []
 }
