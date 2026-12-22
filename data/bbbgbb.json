@@ -408,46 +408,6 @@
           "points": 4
         }
       ]
-    },
-    {
-      "id": "r-010",
-      "date": "2026-12-19",
-      "season": "Season 1",
-      "gameId": "g-root",
-      "results": [
-        {
-          "playerId": "p-robin",
-          "rank": 1,
-          "points": 1,
-          "role": "Woodland Alliance"
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 2,
-          "points": 2,
-          "role": "Vagabond"
-        },
-        {
-          "playerId": "p-alex",
-          "rank": 3,
-          "points": 3,
-          "role": "Marquise de Cat"
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 4,
-          "points": 4,
-          "role": "Riverfolk Company"
-        }
-      ],
-      "expansions": [
-        "Riverfolk"
-      ],
-      "setup": {
-        "Map": "Lake",
-        "Deck": "Exiles & Partisans"
-      },
-      "notes": "The Alliance sparked revolts in every corner of the Lake."
     }
   ]
 }
