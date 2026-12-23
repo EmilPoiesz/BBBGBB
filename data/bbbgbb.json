@@ -183,34 +183,6 @@
         "Map": "Lake",
         "Deck": "Exiles & Partisans"
       }
-    },
-    {
-      "id": "r-1b153049",
-      "date": "2026-12-22",
-      "season": "Season 1",
-      "gameId": "g-azul",
-      "results": [
-        {
-          "playerId": "p-robin",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-alex",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 4,
-          "points": 4
-        }
-      ]
     }
   ]
 }
