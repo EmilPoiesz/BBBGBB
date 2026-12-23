@@ -145,44 +145,5 @@
       "image": "https://www.boardgamequest.com/wp-content/uploads/2018/09/Root.jpg"
     }
   ],
-  "games": [
-    {
-      "id": "r-03417e4c",
-      "date": "2026-12-22",
-      "season": "Season 1",
-      "gameId": "g-root",
-      "results": [
-        {
-          "playerId": "p-alex",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-robin",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 4,
-          "points": 4
-        }
-      ],
-      "expansions": [
-        "Riverfolk",
-        "Underworld",
-        "Homeland",
-        "Maurauder"
-      ],
-      "setup": {
-        "Map": "Lake",
-        "Deck": "Exiles & Partisans"
-      }
-    }
-  ]
+  "games": []
 }
