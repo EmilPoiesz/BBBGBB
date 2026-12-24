@@ -246,6 +246,46 @@
       "tournaments": [
         "s-season-1"
       ]
+    },
+    {
+      "id": "r-bb6f37ac",
+      "date": "2026-12-22",
+      "gameId": "g-6bd9875d",
+      "tournaments": [
+        "t-3507b043"
+      ],
+      "results": [
+        {
+          "playerId": "p-11579f94",
+          "rank": 1,
+          "points": 1
+        },
+        {
+          "playerId": "p-066ee793",
+          "rank": 2,
+          "points": 2
+        },
+        {
+          "playerId": "p-02f979d1",
+          "rank": 3,
+          "points": 3
+        },
+        {
+          "playerId": "p-robin",
+          "rank": 4,
+          "points": 4
+        },
+        {
+          "playerId": "p-aa778702",
+          "rank": 5,
+          "points": 5
+        },
+        {
+          "playerId": "p-03e36b71",
+          "rank": 5,
+          "points": 5
+        }
+      ]
     }
   ]
 }
