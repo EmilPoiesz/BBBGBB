@@ -1,9 +1,5 @@
 {
-  "version": 1,
-  "currentSeason": "Season 1",
-  "seasons": [
-    "Season 1"
-  ],
+  "version": 2,
   "players": [
     {
       "id": "p-alex",
@@ -24,6 +20,45 @@
       "id": "p-robin",
       "name": "Emil",
       "color": 3
+    },
+    {
+      "id": "p-aa778702",
+      "name": "Ida",
+      "color": 4
+    },
+    {
+      "id": "p-03e36b71",
+      "name": "Ken-Jøran",
+      "color": 5
+    },
+    {
+      "id": "p-066ee793",
+      "name": "Ernesto",
+      "color": 6
+    },
+    {
+      "id": "p-02f979d1",
+      "name": "Inger",
+      "color": 7
+    },
+    {
+      "id": "p-11579f94",
+      "name": "Angel",
+      "color": 0
+    }
+  ],
+  "tournaments": [
+    {
+      "id": "s-season-1",
+      "name": "Season 1",
+      "kind": "season",
+      "players": [
+        "p-alex",
+        "p-sam",
+        "p-jordan",
+        "p-robin"
+      ],
+      "open": true
     }
   ],
   "library": [
@@ -81,16 +116,6 @@
       "notes": "Prelude expansion included"
     },
     {
-      "id": "g-splendor",
-      "name": "Splendor",
-      "minPlayers": 2,
-      "maxPlayers": 4,
-      "playTime": 30,
-      "owners": [
-        "p-sam"
-      ]
-    },
-    {
       "id": "g-root",
       "name": "Root",
       "owners": [
@@ -143,13 +168,28 @@
       "maxPlayers": 4,
       "playTime": 90,
       "image": "https://www.boardgamequest.com/wp-content/uploads/2018/09/Root.jpg"
+    },
+    {
+      "id": "g-ad63b83c",
+      "name": "Magical Athlete",
+      "owners": [
+        "p-aa778702",
+        "p-03e36b71"
+      ]
+    },
+    {
+      "id": "g-9be6d00e",
+      "name": "Bomb Busters",
+      "owners": [
+        "p-02f979d1",
+        "p-066ee793"
+      ]
     }
   ],
   "games": [
     {
       "id": "r-98e4307d",
       "date": "2026-12-23",
-      "season": "Season 1",
       "gameId": "g-ttr",
       "results": [
         {
@@ -172,6 +212,9 @@
           "rank": 4,
           "points": 4
         }
+      ],
+      "tournaments": [
+        "s-season-1"
       ]
     }
   ]
