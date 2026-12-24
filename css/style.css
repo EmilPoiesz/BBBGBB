@@ -339,12 +339,44 @@ legend { padding: 0 .4rem; }
 .place-row > .place-options { grid-area: options; }
 .place-row > .sat-out { grid-area: out; }
 .place-row > .role-slot { grid-area: role; }
-.role-slot { display: flex; gap: .5rem; }
 .role-slot select { width: 13rem; min-height: 2.6rem; padding: .35rem .6rem; }
-.role-slot .turn-pick { width: 7.5rem; flex: none; }
 .turn-toggle { display: inline-flex; align-items: center; gap: .45rem; margin-bottom: .75rem; font-weight: 700; font-size: .92rem; cursor: pointer; }
 .turn-toggle input { margin: 0; }
 .turn-toggle em { font-style: normal; font-weight: 400; color: var(--muted); }
+/* Turn order: small cards dragged into order */
+.turn-box { margin-bottom: 1rem; }
+.turn-hint { margin: 0 0 .45rem; }
+.turn-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; max-width: 20rem; }
+.turn-card {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .3rem .6rem .3rem .35rem;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  font-weight: 700;
+  font-size: .92rem;
+  cursor: grab;
+  touch-action: none; /* a finger drags the card instead of scrolling the page */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.turn-card.dragging { cursor: grabbing; background: var(--leader-tint); box-shadow: var(--shadow-sm); position: relative; z-index: 1; }
+.turn-num {
+  flex: none;
+  width: 1.45rem;
+  height: 1.45rem;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: .72rem;
+  font-weight: 800;
+}
+.turn-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.turn-grip { flex: none; width: .9rem; height: .7rem; background: repeating-linear-gradient(var(--muted) 0 2px, transparent 2px 4.5px); border-radius: 1px; opacity: .7; }
 .role-slot:empty { display: none; }
 .place-options { display: flex; gap: .45rem; }
 .place-opt { position: relative; cursor: pointer; }
@@ -429,6 +461,23 @@ legend { padding: 0 .4rem; }
 }
 .result-list li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; font-weight: 600; }
 .result-list .rl-role { justify-self: start; margin-left: .35rem; }
+.place-wrap { position: relative; display: inline-grid; margin-right: .25rem; }
+.turn-dot {
+  position: absolute;
+  top: -.45rem;
+  right: -.5rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 .2rem;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: .62rem;
+  font-weight: 800;
+  line-height: 1;
+}
 .result-list .rl-role { font-size: .78rem; font-weight: 600; color: var(--muted); background: var(--paper-2); border-radius: 6px; padding: .05rem .4rem; }
 .notes { margin: .9rem 0 0; font-style: italic; color: var(--muted); }
 .snapshot { margin-top: .9rem; }
@@ -810,7 +859,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
   .role-slot select { width: 100%; }
-  .role-slot .turn-pick { width: 6.4rem; padding-inline: .5rem; }
   .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }
   .form-grid.three { grid-template-columns: 1fr 1fr; }

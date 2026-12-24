@@ -386,7 +386,7 @@ function newDraft(previous) {
     expansions: null, // expansions used; null = all the expansions owned for the chosen game
     roles: {}, // playerId → role (faction, character…) for games that have them
     turnsOn: false, // note turn order for this game?
-    turns: {}, // playerId → turn position (1 = went first)
+    turnOrder: [], // players in the order they took their turns (first to play first)
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
     notes: '',
   };
@@ -456,18 +456,8 @@ function checkPlaces() {
   const missing = playing.filter((p) => !draft.places[p.id]);
   if (missing.length) return { waiting: true, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
   const entries = playing.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
-  const problem = placesProblem(entries, playerName) || turnProblem(playing);
+  const problem = placesProblem(entries, playerName);
   return { problem, results: problem ? null : resultsFromPlaces(entries) };
-}
-/** Turn order is optional per player, but two players can't have taken the same turn. */
-function turnProblem(playing) {
-  if (!draft.turnsOn) return '';
-  for (const p of playing) {
-    const n = draft.turns[p.id];
-    const same = playing.filter((q) => n && draft.turns[q.id] === n);
-    if (same.length > 1) return `${joinNames(same.map((q) => q.name))} can’t ${same.length === 2 ? 'both' : 'all'} have gone ${ordinal(n)}.`;
-  }
-  return '';
 }
 
 function renderRecord(root) {
@@ -514,6 +504,10 @@ function renderRecord(root) {
       <fieldset>
         <legend>Finishing places</legend>
         <label class="turn-toggle"><input type="checkbox" data-role="turns-on" ${draft.turnsOn ? 'checked' : ''}><span>Turn order <em>note who went 1st, 2nd…</em></span></label>
+        <div class="turn-box" id="turn-box" hidden>
+          <p class="muted small turn-hint">Drag the players into the order they played, first at the top.</p>
+          <ol class="turn-list" id="turn-list" aria-label="Turn order"></ol>
+        </div>
         <div class="place-grid" id="place-grid"></div>
         <p class="place-status" id="place-status" aria-live="polite"></p>
       </fieldset>
@@ -543,7 +537,7 @@ function renderRecord(root) {
       draft.expansions = null; // a different game: tick all of its expansions again
       draft.roles = {};
       draft.setup = {};
-      draft.turns = {};
+      draft.turnOrder = [];
       draft.turnsOn = usedTurnOrder(value);
       $('[data-role="turns-on"]').checked = draft.turnsOn;
       renderSetupPicker();
@@ -561,15 +555,7 @@ function renderRecord(root) {
     }
     if (t.dataset.role === 'turns-on') {
       draft.turnsOn = t.checked;
-      renderRolePickers();
-      updatePlaces();
-      return;
-    }
-    if (t.dataset.role === 'turn') {
-      if (t.value) draft.turns[t.dataset.player] = Number(t.value);
-      else delete draft.turns[t.dataset.player];
-      $('#record-error').textContent = '';
-      updatePlaces();
+      renderTurnList();
       return;
     }
     if (t.dataset.role === 'sat-out') {
@@ -601,6 +587,7 @@ function renderRecord(root) {
     e.preventDefault();
     saveRecord();
   });
+  bindTurnList($('#turn-list', root));
 }
 
 /** The running tournaments and seasons. Ones that share fewer than two players with what's ticked are greyed out. */
@@ -638,7 +625,6 @@ function renderPlaceGrid() {
   const count = placeCount();
   // Forget places that no longer exist: the player sat out, or there are fewer places now.
   for (const [pid, r] of Object.entries(draft.places)) if (r > count || draft.out.includes(pid)) delete draft.places[pid];
-  for (const [pid, n] of Object.entries(draft.turns)) if (n > count || draft.out.includes(pid)) delete draft.turns[pid];
   const places = Array.from({ length: count }, (_, i) => i + 1);
   // On phones the place buttons wrap into even rows of at most 4 (6 players: two rows of 3).
   const cols = places.length ? Math.ceil(places.length / Math.ceil(places.length / 4)) : 1;
@@ -664,7 +650,79 @@ function renderPlaceGrid() {
     })
     .join('');
   renderRolePickers();
+  renderTurnList();
   updatePlaces();
+}
+
+/** Turn order: a small card per player who played, dragged into the order they took their turns. */
+function renderTurnList() {
+  const box = $('#turn-box');
+  const list = $('#turn-list');
+  if (!box || !list) return;
+  box.hidden = !draft.turnsOn;
+  if (!draft.turnsOn) return;
+  const playing = draftPlaying().map((p) => p.id);
+  // Keep the order already set, drop who sat out, and add newcomers at the end.
+  draft.turnOrder = [...draft.turnOrder.filter((id) => playing.includes(id)), ...playing.filter((id) => !draft.turnOrder.includes(id))];
+  list.innerHTML = draft.turnOrder
+    .map(
+      (id, i) => `<li class="turn-card" data-player="${esc(id)}" tabindex="0" aria-label="${esc(playerName(id))}, went ${ordinal(i + 1)}. Arrow keys move them.">
+        <span class="turn-num">${i + 1}</span>${avatar(id, 'sm')}<span class="turn-name">${esc(playerName(id))}</span><span class="turn-grip" aria-hidden="true"></span>
+      </li>`
+    )
+    .join('');
+}
+/** Renumber the cards after a move and remember the new order. */
+function turnListMoved(list) {
+  draft.turnOrder = [...list.children].map((card) => card.dataset.player);
+  [...list.children].forEach((card, i) => {
+    card.querySelector('.turn-num').textContent = i + 1;
+    card.setAttribute('aria-label', `${playerName(card.dataset.player)}, went ${ordinal(i + 1)}. Arrow keys move them.`);
+  });
+}
+/**
+ * Drag to reorder, with a mouse or a finger (pointer events, since built-in drag and drop doesn't work on
+ * phones), or move the focused card with the arrow keys.
+ */
+function bindTurnList(list) {
+  if (!list) return;
+  list.addEventListener('pointerdown', (e) => {
+    const card = e.target.closest('.turn-card');
+    if (!card || e.button > 0) return;
+    e.preventDefault(); // no text selection or scrolling while dragging
+    card.focus({ preventScroll: true });
+    card.classList.add('dragging');
+    const move = (ev) => {
+      const others = [...list.querySelectorAll('.turn-card:not(.dragging)')];
+      const before = others.find((o) => {
+        const r = o.getBoundingClientRect();
+        return ev.clientY < r.top + r.height / 2;
+      });
+      if (before ? before !== card.nextElementSibling : card !== list.lastElementChild) {
+        list.insertBefore(card, before ?? null);
+        turnListMoved(list);
+      }
+    };
+    const end = () => {
+      card.classList.remove('dragging');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  });
+  list.addEventListener('keydown', (e) => {
+    const card = e.target.closest('.turn-card');
+    if (!card) return;
+    if (e.key === 'ArrowUp' && card.previousElementSibling) list.insertBefore(card, card.previousElementSibling);
+    else if (e.key === 'ArrowDown' && card.nextElementSibling) list.insertBefore(card.nextElementSibling, card);
+    else return;
+    e.preventDefault();
+    card.focus();
+    turnListMoved(list);
+  });
 }
 
 /** Expansions owned for the chosen game, all ticked unless unticked for this session. */
@@ -710,33 +768,22 @@ function renderSetupPicker() {
 }
 
 /** For games with roles (e.g. Root's factions): a picker in each player's row. */
-/** Per player: their turn position (when turn order is on) and their role (for games like Root). */
 function renderRolePickers() {
   const game = gameById(draft.gameId);
   const roles = rolesOf(game);
   const label = roleLabelOf(game);
-  const turns = draft.turnsOn ? placeCount() : 0;
   document.querySelectorAll('#record-form .place-row').forEach((row) => {
     const pid = row.dataset.player;
     const slot = row.querySelector('.role-slot');
-    if (row.classList.contains('is-out') || (!roles.length && !turns)) {
+    if (!roles.length || row.classList.contains('is-out')) {
       slot.innerHTML = '';
       return;
     }
-    const turn = turns
-      ? `<select class="turn-pick" data-role="turn" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s turn order">
-          <option value="">Turn…</option>
-          ${Array.from({ length: turns }, (_, i) => `<option value="${i + 1}" ${draft.turns[pid] === i + 1 ? 'selected' : ''}>Went ${ordinal(i + 1)}</option>`).join('')}
-        </select>`
-      : '';
     const current = draft.roles[pid] ?? '';
-    const role = roles.length
-      ? `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
-          <option value="">${esc(label)}…</option>
-          ${roles.map((r) => `<option value="${esc(r)}" ${r === current ? 'selected' : ''}>${esc(r)}</option>`).join('')}
-        </select>`
-      : '';
-    slot.innerHTML = turn + role;
+    slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
+      <option value="">${esc(label)}…</option>
+      ${roles.map((r) => `<option value="${esc(r)}" ${r === current ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+    </select>`;
   });
 }
 /** Was turn order noted the last time this game was played? Then note it again by default. */
@@ -790,7 +837,7 @@ async function saveRecord() {
     tournaments,
     results: check.results.map((r) => {
       const role = draft.roles[r.playerId];
-      const turn = draft.turnsOn ? draft.turns[r.playerId] : null;
+      const turn = draft.turnsOn ? draft.turnOrder.indexOf(r.playerId) + 1 : 0;
       return { ...r, ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
     }),
   };
@@ -845,7 +892,7 @@ function editResult(id) {
     expansions: [...(game.expansions ?? [])],
     roles: Object.fromEntries(game.results.filter((r) => r.role).map((r) => [r.playerId, r.role])),
     turnsOn: game.results.some((r) => r.turn),
-    turns: Object.fromEntries(game.results.filter((r) => r.turn).map((r) => [r.playerId, r.turn])),
+    turnOrder: game.results.filter((r) => r.turn).sort((a, b) => a.turn - b.turn).map((r) => r.playerId),
     setup: { ...(game.setup ?? {}) },
     notes: game.notes ?? '',
   };
@@ -912,8 +959,11 @@ function historyCardHTML(game, t, upTo) {
     <ol class="result-list">${results
       .map(
         (r) => {
-          const extra = [r.turn ? `went ${ordinal(r.turn)}` : '', r.role ?? ''].filter(Boolean).join(' · ');
-          return `<li>${placeBadge(r.rank)}${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${extra ? `<span class="rl-role">${esc(extra)}</span>` : ''}</li>`;
+          // Turn order: a small numbered circle on the place badge's top-right corner.
+          const turn = r.turn ? `<span class="turn-dot" title="Went ${ordinal(r.turn)}" aria-label="went ${ordinal(r.turn)}">${r.turn}</span>` : '';
+          return `<li><span class="place-wrap">${placeBadge(r.rank)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${
+            r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''
+          }</li>`;
         }
       )
       .join('')}</ol>
