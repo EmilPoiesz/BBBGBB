@@ -214,6 +214,17 @@
       "maxPlayers": 4,
       "playTime": 45,
       "notes": "Card game"
+    },
+    {
+      "id": "g-54d7b6c0",
+      "name": "Bang!",
+      "owners": [
+        "p-066ee793",
+        "p-02f979d1"
+      ],
+      "minPlayers": 4,
+      "maxPlayers": 7,
+      "playTime": 45
     }
   ],
   "games": [
