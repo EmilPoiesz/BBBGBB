@@ -489,11 +489,6 @@ function renderRecord(root) {
     <div class="view-head">
       <div>
         <h1>${editing ? 'Edit game' : 'Record a game'}</h1>
-        <p class="sub">${
-          editing
-            ? 'Change anything and save. It stays in History in the same place, unless you change its date.'
-            : 'Tick what the game counts for, then tap each player’s finishing place. Didn’t play? Mark them as sat out. A tie? Give both players the same place.'
-        }</p>
       </div>
     </div>
     <form class="card form" id="record-form" novalidate>
@@ -928,7 +923,6 @@ function renderHistory(root) {
     <div class="view-head">
       <div>
         <h1>History</h1>
-        <p class="sub">Every battle, newest first. Open a game to see the leader table as it stood after that game.</p>
       </div>
       ${t ? tournamentPickerHTML(t) : ''}
     </div>`;
@@ -1033,11 +1027,6 @@ function renderLibrary(root) {
     <div class="view-head">
       <div>
         <h1>Game library</h1>
-        <p class="sub">${
-          cards
-            ? `${plural(nCards, 'card game')}, played with ordinary decks of cards, so nobody needs to own them.`
-            : `${plural(nBoard, 'game')} on the shelves.`
-        } Each has its own all-time leaderboard.</p>
       </div>
       <button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>
     </div>
@@ -1776,7 +1765,6 @@ function renderPlayers(root) {
     <div class="view-head">
       <div>
         <h1>Players &amp; data</h1>
-        <p class="sub">${plural(players.length, 'player')}. Tap one to see the tournaments they play in and the games they own.</p>
       </div>
       <button class="btn primary needs-edit" data-action="add-player">+ Add player</button>
     </div>
@@ -2009,7 +1997,6 @@ function renderTournaments(root) {
     <div class="view-head">
       <div>
         <h1>Tournaments</h1>
-        <p class="sub">Each has its own players and leaderboard. Not everyone has to play every game: whoever sits a game out just isn’t placed, and the leaderboard ranks by average place.</p>
       </div>
     </div>
     ${canEdit() ? newTournamentHTML() : ''}

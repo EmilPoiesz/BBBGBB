@@ -149,7 +149,6 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
   margin-bottom: 1.5rem;
 }
 .view-head h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(1.7rem, 4.5vw, 2.5rem); }
-.sub { margin: .35rem 0 0; color: var(--muted); max-width: 60ch; }
 .head-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
 .head-tools .btn { white-space: nowrap; }
 
