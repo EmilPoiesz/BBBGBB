@@ -59,6 +59,20 @@
         "p-robin"
       ],
       "open": true
+    },
+    {
+      "id": "t-3507b043",
+      "name": "Jul 2026",
+      "kind": "tournament",
+      "players": [
+        "p-robin",
+        "p-aa778702",
+        "p-03e36b71",
+        "p-066ee793",
+        "p-02f979d1",
+        "p-11579f94"
+      ],
+      "open": true
     }
   ],
   "library": [
