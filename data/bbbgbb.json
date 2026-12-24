@@ -225,6 +225,17 @@
       "minPlayers": 4,
       "maxPlayers": 7,
       "playTime": 45
+    },
+    {
+      "id": "g-6e5d6b8c",
+      "name": "Skibo",
+      "owners": [
+        "p-066ee793",
+        "p-02f979d1"
+      ],
+      "minPlayers": 2,
+      "maxPlayers": 6,
+      "playTime": 30
     }
   ],
   "games": [
