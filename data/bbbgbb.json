@@ -381,22 +381,26 @@
         {
           "playerId": "p-robin",
           "rank": 1,
-          "points": 1
+          "points": 1,
+          "turn": 1
         },
         {
           "playerId": "p-066ee793",
           "rank": 2,
-          "points": 2
+          "points": 2,
+          "turn": 3
         },
         {
           "playerId": "p-02f979d1",
           "rank": 2,
-          "points": 2
+          "points": 2,
+          "turn": 4
         },
         {
           "playerId": "p-11579f94",
           "rank": 2,
-          "points": 2
+          "points": 2,
+          "turn": 2
         }
       ]
     }
