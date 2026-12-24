@@ -17,17 +17,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-24.21">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-24.23">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-24.21",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-24.21",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-24.21"
+        "./js/store.js": "./js/store.js?v=2026-12-24.23",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-24.23",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-24.23"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-24.21"></script>
+  <script type="module" src="js/app.js?v=2026-12-24.23"></script>
 </head>
 <body>
   <header class="site-header">
@@ -61,8 +61,17 @@
   <dialog id="game-dialog" class="dialog" aria-labelledby="game-dialog-title">
     <form id="game-form" class="form" novalidate>
       <h2 id="game-dialog-title">Add a game</h2>
+      <div class="seg game-kind" role="radiogroup" aria-label="Kind of game">
+        <label><input type="radio" name="kind" value="board" checked><span>Board game</span></label>
+        <label><input type="radio" name="kind" value="cards"><span>Card game</span></label>
+      </div>
+      <p class="muted small cards-only">Played with ordinary decks of cards, so nobody needs to own it.</p>
       <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
-      <div class="field">
+      <div class="form-grid two cards-only">
+        <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
+        <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
+      </div>
+      <div class="field board-only">
         <span>Picture <em>(optional)</em></span>
         <div class="image-picker">
           <div>
@@ -90,11 +99,11 @@
           <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
         </div>
       </div>
-      <fieldset class="plain">
+      <fieldset class="plain board-only">
         <legend>Owned by</legend>
         <div class="owner-options" id="owner-options"></div>
       </fieldset>
-      <fieldset class="plain">
+      <fieldset class="plain board-only">
         <legend>Expansions owned <em>(optional)</em></legend>
         <ul class="exp-list" id="exp-list"></ul>
         <div class="inline-add">
@@ -102,7 +111,7 @@
           <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
         </div>
       </fieldset>
-      <details class="dialog-section" id="roles-section">
+      <details class="dialog-section board-only" id="roles-section">
         <summary>Player roles <em>(factions, characters… for asymmetric games)</em></summary>
         <p class="muted small">What each player picks in this game, like the factions in Root. When you record the game, every player can choose theirs.</p>
         <label class="field"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
@@ -113,7 +122,7 @@
         </div>
       </details>
       <details class="dialog-section" id="setup-section">
-        <summary>Game setup <em>(map, scenario… chosen once per game)</em></summary>
+        <summary>Game setup <em>(map, scenario, variant… chosen once per game)</em></summary>
         <p class="muted small">Choices made for the whole game, like the map in Root. When you record the game, you pick what was played.</p>
         <div id="setup-list" class="setup-list"></div>
         <button type="button" class="btn small" data-action="add-setup-choice">+ Add a choice</button>

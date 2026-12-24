@@ -518,6 +518,18 @@ legend { padding: 0 .4rem; }
     var(--accent, var(--yellow));
 }
 .lib-info { min-width: 0; display: grid; gap: .45rem; }
+/* Card games: a suits tile instead of a picture */
+.lib-fallback.suits { display: grid; align-content: center; gap: 0; font-family: var(--font-body); font-size: 1.45rem; line-height: 1.05; }
+.lib-fallback.suits span { display: flex; justify-content: center; gap: .1rem; }
+.lib-fallback.suits b { color: var(--red); font-weight: 400; }
+.lib-kind { margin: -.4rem 0 1.25rem; }
+.seg em { font-style: normal; font-weight: 600; opacity: .6; margin-left: .15rem; }
+/* Add/edit game dialog: show the fields for the kind of game */
+#game-form[data-kind="cards"] .board-only { display: none; }
+#game-form:not([data-kind="cards"]) .cards-only { display: none; }
+.game-kind { margin-top: -.25rem; }
+#game-form .cards-only.muted { margin: -.6rem 0 0; }
+.jokers-opt { width: fit-content; min-height: 2.6rem; padding-left: .6rem; }
 .lib-body { padding: 1rem 1.15rem 1.1rem; display: flex; flex-direction: column; gap: .75rem; flex: 1; }
 .lib-name { font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: .4rem; }

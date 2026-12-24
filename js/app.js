@@ -17,6 +17,7 @@ const state = {
   view: 'home',
   board: null,       // id of the tournament on top of the Leaderboard and shown in History (null: the newest running one)
   libQuery: '',
+  libKind: 'board',  // Library shows board games or card games
   libSort: 'name',
   editingGameId: null,
   editingPlayerId: null,
@@ -68,6 +69,9 @@ const gameById = (id) => state.data.library.find((g) => g.id === id);
 const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
 const gameColor = (id) => hashColor(id, GAME_COLORS);
 const ownersOf = (game) => (game.owners ?? []).filter(playerById);
+// Card games are played with ordinary decks of cards, so they have no owners. They live in the library too.
+const isCardGame = (game) => game?.kind === 'cards';
+const boardGames = () => state.data.library.filter((g) => !isCardGame(g));
 const expansionsOf = (game) => game?.expansions ?? [];
 const rolesOf = (game) => game?.roles ?? [];
 const roleLabelOf = (game) => game?.roleLabel || 'Faction';
@@ -277,7 +281,6 @@ function renderHome(root) {
     <div class="view-head">
       <div>
         <h1>Leaderboard</h1>
-        <p class="sub">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.</p>
       </div>
       <div class="head-tools">
         ${t ? tournamentPickerHTML(t) : ''}
@@ -302,7 +305,8 @@ function boardSectionHTML(t) {
   } else {
     body =
       standingsHTML(rows) +
-      `<p class="rule-note">Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
+      `<p class="rule-note">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.<br>
+        Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
   }
   // Finishing comes last on the page, out of the way until the night is over.
   const finish =
@@ -407,6 +411,14 @@ function defaultCountsFor() {
   if (!lead) return [];
   return [lead, ...running.filter((t) => t !== lead && isSubset(rosterIds(lead), rosterIds(t)))].map((t) => t.id);
 }
+/** The game menu: board games, then card games, each in its own group once there are card games. */
+function gameOptionsHTML(library) {
+  const option = (g) => `<option value="${esc(g.id)}" ${g.id === draft.gameId ? 'selected' : ''}>${esc(g.name)}</option>`;
+  const cards = library.filter(isCardGame);
+  if (!cards.length) return library.map(option).join('');
+  return `<optgroup label="Board games">${library.filter((g) => !isCardGame(g)).map(option).join('')}</optgroup>
+    <optgroup label="Card games">${cards.map(option).join('')}</optgroup>`;
+}
 /** Running tournaments, plus (when editing) the ones the game already counted for, even if they've finished since. */
 function canCountFor(id) {
   const t = tournamentById(id);
@@ -491,7 +503,7 @@ function renderRecord(root) {
           <label for="record-game">Game</label>
           <select id="record-game" name="gameId" required>
             <option value="">Choose a game…</option>
-            ${library.map((g) => `<option value="${esc(g.id)}" ${g.id === draft.gameId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+            ${gameOptionsHTML(library)}
           </select>
           <a class="field-hint" href="#library" data-action="add-game-from-record">Not in the library? Add it</a>
         </div>
@@ -1014,17 +1026,27 @@ function libraryStats() {
 }
 
 function renderLibrary(root) {
-  const n = state.data.library.length;
+  const cards = state.libKind === 'cards';
+  const nBoard = boardGames().length;
+  const nCards = state.data.library.length - nBoard;
   root.innerHTML = `
     <div class="view-head">
       <div>
         <h1>Game library</h1>
-        <p class="sub">${plural(n, 'game')} on the shelves. Each card has its own all-time leaderboard.</p>
+        <p class="sub">${
+          cards
+            ? `${plural(nCards, 'card game')}, played with ordinary decks of cards, so nobody needs to own them.`
+            : `${plural(nBoard, 'game')} on the shelves.`
+        } Each has its own all-time leaderboard.</p>
       </div>
-      <button class="btn primary needs-edit" data-action="add-game">+ Add game</button>
+      <button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>
+    </div>
+    <div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
+      <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
+      <label><input type="radio" name="lib-kind" value="cards" ${cards ? 'checked' : ''}><span>Card games <em>${nCards}</em></span></label>
     </div>
     <div class="toolbar">
-      <input type="search" id="lib-search" placeholder="Search games or owners…" value="${esc(state.libQuery)}" aria-label="Search the library">
+      <input type="search" id="lib-search" placeholder="${cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
       <select id="lib-sort" aria-label="Sort library">
         ${[
           ['name', 'A–Z'],
@@ -1047,6 +1069,12 @@ function renderLibrary(root) {
     state.libSort = e.target.value;
     renderLibraryGrid();
   });
+  root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
+    el.addEventListener('change', () => {
+      state.libKind = el.value;
+      render();
+    })
+  );
 }
 
 function playerRange(g) {
@@ -1175,16 +1203,20 @@ function renderLibraryGrid() {
     g.name.toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
-  const games = state.data.library.filter(matches).sort(sorters[state.libSort]);
+  const cards = state.libKind === 'cards';
+  const ofKind = state.data.library.filter((g) => isCardGame(g) === cards);
+  const games = ofKind.filter(matches).sort(sorters[state.libSort]);
 
-  if (!state.data.library.length) {
+  if (!ofKind.length) {
     grid.className = '';
-    grid.innerHTML = emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
+    grid.innerHTML = cards
+      ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
+      : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
     return;
   }
   grid.className = 'lib-grid';
   if (!games.length) {
-    grid.innerHTML = `<p class="muted">No games match “${esc(state.libQuery)}”.</p>`;
+    grid.innerHTML = `<p class="muted">No ${cards ? 'card games' : 'games'} match “${esc(state.libQuery)}”.</p>`;
     return;
   }
 
@@ -1193,21 +1225,26 @@ function renderLibraryGrid() {
       const s = stats.get(g.id);
       const owners = ownersOf(g);
       const players = playerRange(g);
+      const card = isCardGame(g);
+      const chips = [
+        players,
+        g.playTime ? `~${g.playTime} min` : '',
+        card ? plural(g.decks ?? 1, 'deck') : '',
+        card && g.jokers ? 'Jokers' : '',
+      ].filter(Boolean);
+      const thumb = card
+        ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
+        : g.image
+          ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
+          : thumbFallback(g.name);
       return `<article class="card lib-card" style="--accent:${gameColor(g.id)}">
         <div class="lib-band"></div>
         <div class="lib-body">
           <header class="lib-head">
-            <div class="lib-thumb">${
-              g.image
-                ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
-                : thumbFallback(g.name)
-            }</div>
+            <div class="lib-thumb">${thumb}</div>
             <div class="lib-info">
               <h2 class="lib-name">${esc(g.name)}</h2>
-              ${players || g.playTime ? `<div class="chips">
-                ${players ? `<span class="chip">${players}</span>` : ''}
-                ${g.playTime ? `<span class="chip">~${g.playTime} min</span>` : ''}
-              </div>` : ''}
+              ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
               ${owners.length ? `<div class="owners"><span class="avatar-stack">${owners.map((id) => avatar(id, 'sm')).join('')}</span><span>Owned by ${esc(joinNames(owners.map(playerName)))}</span></div>` : ''}
             </div>
           </header>
@@ -1490,7 +1527,16 @@ function updateRolePlaceholder() {
   $('#role-new').placeholder = `Add a ${label.toLowerCase()}${label === 'Faction' ? ', e.g. Marquise de Cat' : ''}`;
 }
 
-function openGameDialog(id = null) {
+/** Board game or card game: card games hide what only physical games have (picture, owners, expansions, roles). */
+function setDialogKind(kind) {
+  const form = $('#game-form');
+  form.dataset.kind = kind;
+  form.elements.kind.value = kind;
+  form.elements.notes.placeholder = kind === 'cards' ? 'Rules, scoring, house rules…' : 'Expansions, house rules, missing pieces…';
+  if (!state.editingGameId) $('#game-dialog-title').textContent = kind === 'cards' ? 'Add a card game' : 'Add a game';
+}
+
+function openGameDialog(id = null, kind = 'board') {
   const form = $('#game-form');
   const game = id ? gameById(id) : null;
   const owners = new Set(game ? ownersOf(game) : []);
@@ -1498,7 +1544,9 @@ function openGameDialog(id = null) {
   form.reset();
   $('#game-error').textContent = '';
   $('#game-dialog-title').textContent = game ? `Edit ${game.name}` : 'Add a game';
-  for (const key of ['name', 'minPlayers', 'maxPlayers', 'playTime', 'notes']) form.elements[key].value = game?.[key] ?? '';
+  for (const key of ['name', 'minPlayers', 'maxPlayers', 'playTime', 'notes', 'decks']) form.elements[key].value = game?.[key] ?? '';
+  form.elements.jokers.checked = Boolean(game?.jokers);
+  setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
   const image = game?.image ?? '';
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
   setDialogImage(image, game?.imageCredit ?? '');
@@ -1547,14 +1595,19 @@ async function saveGameFromDialog() {
   if (problem) return;
 
   const typedLink = f.imageUrl.value.trim();
+  const cards = f.kind.value === 'cards';
   const fields = {
     name,
-    image: typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
-    imageCredit: dialogCredit, // reset whenever the picture changes
-    owners: [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value),
-    expansions: expansions.names,
-    roleLabel: roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
-    roles: roles.names,
+    kind: cards ? 'cards' : undefined,
+    decks: cards ? (num(f.decks) ?? 1) : undefined,
+    jokers: cards && f.jokers.checked ? true : undefined,
+    // Only board games have a picture, owners, expansions and roles; card games drop them.
+    image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
+    imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
+    owners: cards ? [] : [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value),
+    expansions: cards ? [] : expansions.names,
+    roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
+    roles: cards ? [] : roles.names,
     setup: setup.choices,
     minPlayers,
     maxPlayers,
@@ -1594,6 +1647,7 @@ async function saveGameFromDialog() {
   const backToRecord = state.returnToRecord && draft;
   $('#game-dialog').close();
   toast(isNew ? `${name} added to the library.` : `${name} updated.`);
+  state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
   if (backToRecord) {
     draft.gameId = id;
     draft.expansions = null;
@@ -1695,7 +1749,7 @@ const chipList = (items, cls, label) =>
 function playerCardHTML(p) {
   const key = `player:${p.id}`;
   const playsIn = tournamentsInOrder().filter((t) => t.players.includes(p.id));
-  const owns = [...state.data.library].sort(byName).filter((g) => ownersOf(g).includes(p.id));
+  const owns = boardGames().sort(byName).filter((g) => ownersOf(g).includes(p.id));
 
   return `<details class="card player-card" style="--accent:${playerColor(p.id)}" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
     <summary>
@@ -1782,7 +1836,7 @@ function openPlayerDialog(id = null) {
     : '<p class="muted small">Nothing running right now.</p>';
   const earlier = p ? tournamentsInOrder().filter((t) => !t.open && t.players.includes(p.id)) : [];
   $('#player-earlier').textContent = earlier.length ? `Earlier: ${joinNames(earlier.map((t) => t.name))}` : '';
-  const library = [...state.data.library].sort(byName);
+  const library = boardGames().sort(byName);
   $('#player-owns').innerHTML = library.length
     ? library.map((g) => tick('owns', g.id, p && ownersOf(g).includes(p.id), g.name)).join('')
     : '<p class="muted small">No games in the library yet.</p>';
@@ -2258,7 +2312,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'add-game':
       state.returnToRecord = false;
-      openGameDialog();
+      openGameDialog(null, state.libKind);
       break;
     case 'edit-game':
       state.returnToRecord = false;
@@ -2345,6 +2399,9 @@ document.addEventListener('click', async (e) => {
 $('#game-form').addEventListener('submit', (e) => {
   e.preventDefault();
   saveGameFromDialog();
+});
+$('#game-form').addEventListener('change', (e) => {
+  if (e.target.name === 'kind') setDialogKind(e.target.value);
 });
 $('#player-form').addEventListener('submit', (e) => {
   e.preventDefault();
