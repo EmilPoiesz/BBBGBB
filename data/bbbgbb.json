@@ -242,36 +242,6 @@
   ],
   "games": [
     {
-      "id": "r-98e4307d",
-      "date": "2026-12-23",
-      "gameId": "g-ttr",
-      "results": [
-        {
-          "playerId": "p-robin",
-          "rank": 1,
-          "points": 1
-        },
-        {
-          "playerId": "p-jordan",
-          "rank": 2,
-          "points": 2
-        },
-        {
-          "playerId": "p-sam",
-          "rank": 3,
-          "points": 3
-        },
-        {
-          "playerId": "p-alex",
-          "rank": 4,
-          "points": 4
-        }
-      ],
-      "tournaments": [
-        "s-season-1"
-      ]
-    },
-    {
       "id": "r-bb6f37ac",
       "date": "2026-12-22",
       "gameId": "g-6bd9875d",
