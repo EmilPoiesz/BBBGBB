@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
-import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces } from './scoring.js';
+import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, scaledPlace } from './scoring.js';
 
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
@@ -274,7 +274,7 @@ function renderHome(root) {
     <div class="view-head">
       <div>
         <h1>Leaderboard</h1>
-        <p class="sub">Lowest score wins. 1st place scores 1 point, 2nd scores 2, and so on.</p>
+        <p class="sub">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.</p>
       </div>
       ${t ? tournamentPickerHTML(t) : ''}
     </div>`;
@@ -289,7 +289,6 @@ function renderHome(root) {
 function boardSectionHTML(t) {
   const games = tournamentGames(t.id);
   const rows = standingsWithMovement(games, state.data.players);
-  const uneven = new Set(rows.map((r) => r.played)).size > 1;
   let body;
   if (!rows.length) {
     const names = joinNames(rosterIds(t).map(playerName));
@@ -297,10 +296,7 @@ function boardSectionHTML(t) {
   } else {
     body =
       standingsHTML(rows) +
-      (uneven
-        ? '<p class="rule-note uneven">Not everyone has played the same number of games, so points don’t compare fairly here. Look at average place instead.</p>'
-        : '') +
-      `<p class="rule-note">Level on points? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
+      `<p class="rule-note">Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
   }
   // Finishing comes last on the page, out of the way until the night is over.
   const finish =
@@ -345,28 +341,24 @@ function movementHTML(m) {
 }
 
 function standingsHTML(rows) {
-  const leaderPoints = rows[0].points;
   return `<section class="card table-card">
     <table class="standings">
       <thead><tr>
         <th class="c-pos" scope="col">#</th>
         <th scope="col">Player</th>
-        <th class="c-num" scope="col">Points</th>
-        <th class="c-num hide-sm" scope="col">Behind</th>
+        <th class="c-num" scope="col" title="Average place, with every game scored from 1 (won) to 4 (last)">Avg</th>
+        <th class="c-num hide-sm" scope="col">Games</th>
         <th class="c-num hide-sm" scope="col">Wins</th>
-        <th class="c-num hide-sm" scope="col">Avg place</th>
         <th class="hide-sm" scope="col">Last 5</th>
       </tr></thead>
       <tbody>${rows
         .map((r) => {
-          const behind = r.points - leaderPoints;
           return `<tr class="${r.position === 1 ? 'is-leader' : ''}">
             <td class="c-pos"><span class="pos">${r.position}</span>${movementHTML(r.movement)}</td>
             <td><span class="player-cell">${avatar(r.playerId)}<span>${esc(r.name)}</span></span></td>
-            <td class="c-num"><span class="pts-big">${r.points}</span></td>
-            <td class="c-num muted hide-sm">${behind ? behind : '—'}</td>
+            <td class="c-num"><span class="pts-big">${r.avg.toFixed(2)}</span></td>
+            <td class="c-num hide-sm">${r.played}</td>
             <td class="c-num hide-sm">${r.wins}</td>
-            <td class="c-num hide-sm">${r.avg.toFixed(2)}</td>
             <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map(ordinal).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
           </tr>`;
         })
@@ -383,6 +375,7 @@ function newDraft(previous) {
     date: previous?.date ?? todayISO(),
     gameId: '',
     tournaments: null, // what it counts for; null = the usual pick (defaultCountsFor)
+    out: [], // players who sat this game out
     places: {}, // playerId → place (1, 2, 3…)
     expansions: null, // expansions used; null = all the expansions owned for the chosen game
     roles: {}, // playerId → role (faction, character…) for games that have them
@@ -391,9 +384,12 @@ function newDraft(previous) {
   };
 }
 
+const isSubset = (a, b) => a.every((id) => b.includes(id)); // every id in a is also in b
+const intersect = (a, b) => a.filter((id) => b.includes(id));
+
 /**
- * What a new game counts for unless the scorekeeper changes it: the tournament on top of the Leaderboard
- * (or the newest running one), plus every running one with exactly the same players.
+ * What a new game counts for unless the scorekeeper changes it: the tournament on the home page (or the newest
+ * running one), plus every running one that has all of its players (like the season behind a game night).
  */
 function defaultCountsFor() {
   const picked = tournamentById(state.board);
@@ -401,32 +397,51 @@ function defaultCountsFor() {
   // the one on the home page if it's still running, else the newest running tournament, else a running season
   const lead = (picked?.open && picked) || running.find((t) => !isSeason(t)) || running[0];
   if (!lead) return [];
-  return openTournaments()
-    .filter((t) => sameIds(rosterIds(t), rosterIds(lead)))
-    .map((t) => t.id);
+  return [lead, ...running.filter((t) => t !== lead && isSubset(rosterIds(lead), rosterIds(t)))].map((t) => t.id);
 }
-/** What the game in the form counts for. They all have the same players: the first one ticked sets them. */
+/** What the game in the form counts for: the ticked running tournaments, as long as they share two players or more. */
 function countsFor() {
-  const ids = (draft.tournaments ?? defaultCountsFor()).filter((id) => tournamentById(id)?.open);
-  const first = rosterIds(tournamentById(ids[0]));
-  return ids.filter((id) => sameIds(rosterIds(tournamentById(id)), first));
+  const kept = [];
+  let common = null;
+  for (const id of (draft.tournaments ?? defaultCountsFor()).filter((x) => tournamentById(x)?.open)) {
+    const next = common ? intersect(common, rosterIds(tournamentById(id))) : rosterIds(tournamentById(id));
+    if (next.length < 2) continue;
+    kept.push(id);
+    common = next;
+  }
+  return kept;
 }
-/** Who played the game in the form: the players of what it counts for. */
+/** Who can be placed: the players in everything the game counts for. */
 function draftPlayers() {
-  return rosterIds(tournamentById(countsFor()[0])).map(playerById);
+  const [first, ...rest] = countsFor().map(tournamentById);
+  return rest.reduce((ids, t) => intersect(ids, rosterIds(t)), rosterIds(first)).map(playerById);
+}
+/** Who played: those players, minus anyone marked as sat out. */
+function draftPlaying() {
+  return draftPlayers().filter((p) => !draft.out.includes(p.id));
+}
+/** How many places to offer: one per player who played, but never more than the game is for. */
+function placeCount() {
+  const max = gameById(draft.gameId)?.maxPlayers;
+  const n = draftPlaying().length;
+  return max ? Math.min(n, max) : n;
 }
 
-/** Where the place picker stands: missing players, a problem, or valid results. */
+/** Where the place picker stands: { waiting, problem } while it isn't done, or { results } when it adds up. */
 function checkPlaces() {
-  const players = draftPlayers();
-  if (!players.length) return { missing: [], problem: 'Tick what this game counts for.' };
-  const missing = players.filter((p) => !draft.places[p.id]);
-  if (missing.length) {
-    return { missing, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
+  if (!draftPlayers().length) return { waiting: true, problem: 'Tick what this game counts for.' };
+  const playing = draftPlaying();
+  const game = gameById(draft.gameId);
+  if (playing.length < 2) return { problem: 'At least two players have to play. Untick “Sat out” for everyone who did.' };
+  if (game?.maxPlayers && playing.length > game.maxPlayers) {
+    return { problem: `${game.name} is for up to ${plural(game.maxPlayers, 'player')}. Mark ${playing.length - game.maxPlayers} more as sat out.` };
   }
-  const entries = players.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
+  if (game?.minPlayers && playing.length < game.minPlayers) return { problem: `${game.name} needs at least ${plural(game.minPlayers, 'player')}.` };
+  const missing = playing.filter((p) => !draft.places[p.id]);
+  if (missing.length) return { waiting: true, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
+  const entries = playing.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
   const problem = placesProblem(entries, playerName);
-  return { missing, problem, results: problem ? null : resultsFromPlaces(entries) };
+  return { problem, results: problem ? null : resultsFromPlaces(entries) };
 }
 
 function renderRecord(root) {
@@ -445,7 +460,7 @@ function renderRecord(root) {
     <div class="view-head">
       <div>
         <h1>Record a game</h1>
-        <p class="sub">Tick what the game counts for, then tap each player’s finishing place and the points are filled in. A tie? Give both players the same place.</p>
+        <p class="sub">Tick what the game counts for, then tap each player’s finishing place. Didn’t play? Mark them as sat out. A tie? Give both players the same place.</p>
       </div>
     </div>
     <form class="card form" id="record-form" novalidate>
@@ -495,7 +510,7 @@ function renderRecord(root) {
       draft.setup = {};
       renderSetupPicker();
       renderExpansionPicker();
-      renderRolePickers();
+      renderPlaceGrid(); // its player limit can change the places, and its roles the pickers
     }
   });
   form.addEventListener('change', (e) => {
@@ -503,6 +518,12 @@ function renderRecord(root) {
     if (t.dataset.role === 'tournament') {
       draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
       renderTournamentPicker();
+      renderPlaceGrid();
+      return;
+    }
+    if (t.dataset.role === 'sat-out') {
+      draft.out = t.checked ? [...new Set([...draft.out, t.dataset.player])] : draft.out.filter((id) => id !== t.dataset.player);
+      $('#record-error').textContent = '';
       renderPlaceGrid();
       return;
     }
@@ -531,28 +552,26 @@ function renderRecord(root) {
   });
 }
 
-/** The running tournaments and seasons. Only ones with exactly the same players can share a game. */
+/** The running tournaments and seasons. Ones that share fewer than two players with what's ticked are greyed out. */
 function renderTournamentPicker() {
   const box = $('#tournament-picker');
   if (!box) return;
   const chosen = countsFor();
-  const lead = chosen.length ? rosterIds(tournamentById(chosen[0])) : null;
+  const common = chosen.length ? draftPlayers().map((p) => p.id) : null;
   let blocked = 0;
   const options = tournamentsInOrder()
     .filter((t) => t.open)
     .map((t) => {
-      const fits = !lead || sameIds(rosterIds(t), lead);
+      const fits = !common || chosen.includes(t.id) || intersect(common, rosterIds(t)).length >= 2;
       if (!fits) blocked++;
-      return `<label class="owner-opt ${fits ? '' : 'is-off'}" ${fits ? '' : 'title="Different players"'}>
+      return `<label class="owner-opt ${fits ? '' : 'is-off'}" ${fits ? '' : 'title="Not enough players in common"'}>
         <input type="checkbox" data-role="tournament" value="${esc(t.id)}" ${chosen.includes(t.id) ? 'checked' : ''} ${fits ? '' : 'disabled'}>
         <span>${esc(t.name)}</span>${isSeason(t) ? '<em>season</em>' : ''}</label>`;
     })
     .join('');
   const hint = !chosen.length
-    ? 'Tick what this game counts for. Its players are the ones who played.'
-    : blocked
-      ? 'Greyed out: different players. A game counts only for tournaments with exactly the same players.'
-      : 'Its players are the ones who played. To change who’s in, edit it on the Tournaments tab.';
+    ? 'Tick what this game counts for.'
+    : `The players below are the ones in everything it counts for.${blocked ? ' Greyed out: fewer than two players in common.' : ''}`;
   box.innerHTML = `<fieldset class="plain tourney-pick">
     <legend>Counts for</legend>
     <div class="owner-options">${options}</div>
@@ -560,32 +579,38 @@ function renderTournamentPicker() {
   </fieldset>`;
 }
 
-/** One row per player of what the game counts for, with a button per place. */
+/** One row per player who could have played: a button per place, and "Sat out" for anyone who didn't play. */
 function renderPlaceGrid() {
   const grid = $('#place-grid');
   if (!grid) return;
   const players = draftPlayers();
-  const places = players.map((_, i) => i + 1);
+  const count = placeCount();
+  // Forget places that no longer exist: the player sat out, or there are fewer places now.
+  for (const [pid, r] of Object.entries(draft.places)) if (r > count || draft.out.includes(pid)) delete draft.places[pid];
+  const places = Array.from({ length: count }, (_, i) => i + 1);
   // On phones the place buttons wrap into even rows of at most 4 (6 players: two rows of 3).
-  const cols = Math.ceil(places.length / Math.ceil(places.length / 4));
-  grid.innerHTML = players.length
-    ? players
-        .map(
-          (p) => `<div class="place-row" data-player="${esc(p.id)}">
-            <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
-            <div class="place-options" style="--places:${places.length};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s place">${places
-              .map(
-                (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
-                  draft.places[p.id] === r ? 'checked' : ''
-                }><span>${ordinal(r)}</span></label>`
-              )
-              .join('')}</div>
-            <span class="row-pts"></span>
-            <div class="role-slot"></div>
-          </div>`
-        )
-        .join('')
-    : '';
+  const cols = places.length ? Math.ceil(places.length / Math.ceil(places.length / 4)) : 1;
+  grid.innerHTML = players
+    .map((p) => {
+      const out = draft.out.includes(p.id);
+      return `<div class="place-row ${out ? 'is-out' : ''}" data-player="${esc(p.id)}">
+        <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
+        <div class="place-options" style="--places:${places.length};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s place">${
+          out
+            ? ''
+            : places
+                .map(
+                  (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
+                    draft.places[p.id] === r ? 'checked' : ''
+                  }><span>${ordinal(r)}</span></label>`
+                )
+                .join('')
+        }</div>
+        <label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>
+        <div class="role-slot"></div>
+      </div>`;
+    })
+    .join('');
   renderRolePickers();
   updatePlaces();
 }
@@ -640,7 +665,7 @@ function renderRolePickers() {
   document.querySelectorAll('#record-form .place-row').forEach((row) => {
     const pid = row.dataset.player;
     const slot = row.querySelector('.role-slot');
-    if (!roles.length) {
+    if (!roles.length || row.classList.contains('is-out')) {
       slot.innerHTML = '';
       return;
     }
@@ -661,8 +686,6 @@ function updatePlaces() {
 
   form.querySelectorAll('.place-row').forEach((row) => {
     const pid = row.dataset.player;
-    const rank = draft.places[pid];
-    row.querySelector('.row-pts').textContent = rank ? plural(rank, 'pt') : '–';
     row.querySelectorAll('.place-opt').forEach((opt) => {
       const others = (holders.get(Number(opt.querySelector('input').value)) ?? []).filter((id) => id !== pid);
       opt.classList.toggle('taken', others.length > 0);
@@ -671,13 +694,13 @@ function updatePlaces() {
   });
 
   const status = $('#place-status');
-  const { missing, problem, results } = checkPlaces();
+  const { waiting, problem, results } = checkPlaces();
   if (results) {
     const winners = results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId));
     status.className = 'place-status good';
     status.textContent = winners.length > 1 ? `${joinNames(winners)} share the win!` : `${winners[0]} takes the win!`;
   } else {
-    status.className = `place-status ${missing.length || !draftPlayers().length ? 'wait' : 'bad'}`;
+    status.className = `place-status ${waiting ? 'wait' : 'bad'}`;
     status.textContent = problem;
   }
 }
@@ -779,9 +802,9 @@ function historyCardHTML(game, t, upTo) {
     <details class="snapshot">
       <summary>Leader table after this game</summary>
       <table class="mini">
-        <thead><tr><th>#</th><th>Player</th><th class="c-num">Points</th><th class="c-num">Wins</th></tr></thead>
+        <thead><tr><th>#</th><th>Player</th><th class="c-num">Avg</th><th class="c-num">Wins</th></tr></thead>
         <tbody>${snapshot
-          .map((s) => `<tr><td>${s.position}</td><td>${esc(s.name)}</td><td class="c-num">${s.points}</td><td class="c-num">${s.wins}</td></tr>`)
+          .map((s) => `<tr><td>${s.position}</td><td>${esc(s.name)}</td><td class="c-num">${s.avg.toFixed(2)}</td><td class="c-num">${s.wins}</td></tr>`)
           .join('')}</tbody>
       </table>
     </details>
@@ -891,7 +914,7 @@ function roleStatsHTML(game, games) {
       if (!r.role) continue;
       const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0, points: 0 };
       s.played += 1;
-      s.points += r.points;
+      s.points += scaledPlace(r.rank, record.results.length);
       if (r.rank === 1) s.wins += 1;
       stats.set(r.role, s);
     }
@@ -1595,11 +1618,8 @@ async function savePlayerFromDialog() {
     return;
   }
 
-  // Joining halfway or leaving: say what that does to the standings.
+  // Leaving: their games there stay in its standings.
   const notes = [
-    ...joins
-      .filter((t) => tournamentGames(t.id).length)
-      .map((t) => `${t.name} already has ${plural(tournamentGames(t.id).length, 'game')}. Fewest points wins, so ${name} would be ahead for playing less until it evens out.`),
     ...leaves
       .filter((t) => tournamentGames(t.id).some((g) => gamePlayers(g).includes(id)))
       .map((t) => `${name}’s games in ${t.name} stay in its standings; new games won’t include them.`),
@@ -1639,7 +1659,7 @@ async function savePlayerFromDialog() {
   render();
 }
 
-/** Put a player in a tournament or take them out. Warns when that makes the game counts uneven. */
+/** Put a player in a tournament or take them out. Asks first when they already have games there. */
 async function setMembership(tournamentId, playerId, on, input) {
   const t = tournamentById(tournamentId);
   const p = playerById(playerId);
@@ -1647,9 +1667,7 @@ async function setMembership(tournamentId, playerId, on, input) {
   const games = tournamentGames(tournamentId);
   const theirs = games.filter((g) => gamePlayers(g).includes(playerId)).length;
   let question = '';
-  if (on && games.length > theirs) {
-    question = `${t.name} already has ${plural(games.length - theirs, 'game')} without ${p.name}. Fewest points wins, so playing fewer games is an advantage: the standings won’t be fair until it evens out.\n\nAdd ${p.name} to ${t.name} anyway?`;
-  } else if (!on && theirs) {
+  if (!on && theirs) {
     question = `Take ${p.name} out of ${t.name}? Their ${plural(theirs, 'game')} there ${theirs === 1 ? 'stays' : 'stay'} in its standings; new games won’t include them.`;
   }
   if (question && !confirm(question)) {
@@ -1742,7 +1760,7 @@ function renderTournaments(root) {
     <div class="view-head">
       <div>
         <h1>Tournaments</h1>
-        <p class="sub">Each has its own players and leaderboard. A game counts for every tournament it’s ticked for, as long as exactly its players played.</p>
+        <p class="sub">Each has its own players and leaderboard. Not everyone has to play every game: whoever sits a game out just isn’t placed, and the leaderboard ranks by average place.</p>
       </div>
     </div>
     ${canEdit() ? newTournamentHTML() : ''}
@@ -1797,11 +1815,11 @@ async function startTournament() {
   errorEl.textContent = problem;
   if (problem) return;
 
-  const sameDay = sortGames(state.data.games.filter((g) => g.date === todayISO() && sameIds(gamePlayers(g), players)));
+  const sameDay = sortGames(state.data.games.filter((g) => g.date === todayISO() && isSubset(gamePlayers(g), players)));
   const include =
     sameDay.length > 0 &&
     confirm(
-      `${plural(sameDay.length, 'game')} already recorded today with exactly these players (${joinNames(sameDay.map((g) => gameName(g.gameId)))}). Count ${
+      `${plural(sameDay.length, 'game')} already recorded today by these players (${joinNames(sameDay.map((g) => gameName(g.gameId)))}). Count ${
         sameDay.length === 1 ? 'it' : 'them'
       } towards ${name} too?`
     );

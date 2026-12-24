@@ -7,17 +7,17 @@ Scores, standings and the game library for our board game nights, with friends o
 - Every game counts for one or more **tournaments**. Each has its own players and its own leaderboard.
 - A tournament is short: a game night, a weekend, a Christmas. A **season** is a tournament that runs for months.
 - Start them, pick who's in and finish them on the **Tournaments** tab. You can add or remove players at any time.
-- A game counts for a tournament only when **exactly its players** played. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.
+- A game counts for the tournaments it's ticked for, and you can only place players who are in all of them. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.
 - Tap the **BBBGBB banner** at the top for the home page: the leaderboard of one tournament at a time. Pick the tournament or season to show from the **Showing** menu: running ones first, then finished ones. History has the same menu.
 - **Finish** a tournament to crown the winner. After that, new games stop counting for it.
 
 ## Scoring
 
-- Each game, players score points equal to their finishing place: 1st = 1 pt, 2nd = 2, 3rd = 3, and so on.
+- Not everyone has to play every game. In **Record game**, mark anyone who didn't play as **Sat out**. The place buttons only go up to the number of players who played, and never past the game's maximum (Azul: 4).
+- Every game is scored from **1 (won) to 4 (last)**, however many played, with the places in between spread evenly. So 2nd of 8 scores 1.43 and 7th of 8 scores 3.57, and a bad night in a big game doesn't count more than in a small one.
 - Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
-- **Fewest points at the end wins.**
-- Level on points? Most wins goes ahead, then most 2nd places, and so on.
-- This is only fair when everyone has played the same number of games. If someone joins or leaves a tournament halfway, the leaderboard says so.
+- **Lowest average wins.** There's no minimum number of games.
+- Level on average? Most wins goes ahead, then most 2nd places, and so on, then whoever played more games.
 
 ## Players
 

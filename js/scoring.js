@@ -1,11 +1,19 @@
 // Scoring rules for BBBGBB.
 //
-//   Every game in a tournament (or season) is played by exactly that tournament's players.
-//   Finishing place = points: 1st → 1 pt, 2nd → 2, 3rd → 3, and so on.
-//   Fewest total points at the end wins.
+//   Each tournament has its own players, and not everyone has to play every game: players can sit out.
+//   Every game is scored on a 1–4 scale, whatever its size: the winner scores 1, last place scores 4, and
+//   the places in between are spread evenly (2nd of 8 ≈ 1.43, 7th of 8 ≈ 3.57, 2nd of 3 = 2.5).
 //   Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
-//   Level on points? Most wins goes ahead, then most 2nd places, and so on.
+//   Lowest average wins. Level? Most wins goes ahead, then most 2nd places, and so on, then more games played.
 
+export const SCALE = 4; // every game counts as if it had this many places
+
+/** A finishing place on the 1–4 scale: 1 for a win, 4 for last, evenly in between. */
+export function scaledPlace(rank, players) {
+  return players < 2 ? 1 : 1 + ((SCALE - 1) * (rank - 1)) / (players - 1);
+}
+
+/** The place itself, kept on each result as `points` (older data used it as the score). */
 export function pointsForRank(rank) {
   return rank;
 }
@@ -46,15 +54,15 @@ export function sortGames(games) {
   return [...games].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-// Fewer points first; then countback: more 1st places, then more 2nd places, ...
+// Lower average first; then countback: more 1st places, then more 2nd places, ...; then more games played.
 function compareRows(a, b) {
-  if (a.points !== b.points) return a.points - b.points;
+  if (Math.abs(a.avg - b.avg) > 1e-9) return a.avg - b.avg;
   const n = Math.max(a.placeCounts.length, b.placeCounts.length);
   for (let rank = 1; rank < n; rank++) {
     const diff = (b.placeCounts[rank] ?? 0) - (a.placeCounts[rank] ?? 0);
     if (diff) return diff;
   }
-  return 0;
+  return b.played - a.played;
 }
 
 /** Leader table for a set of games. Only players who appear in the games are listed. */
@@ -63,19 +71,20 @@ export function computeStandings(games, players) {
   const rows = new Map();
 
   for (const game of sortGames(games)) {
+    const size = game.results.length;
     for (const r of game.results) {
       if (!rows.has(r.playerId)) {
         rows.set(r.playerId, {
           playerId: r.playerId,
           name: byId.get(r.playerId)?.name ?? 'Unknown player',
-          points: 0,
+          total: 0, // sum of the 1–4 scaled places
           played: 0,
           placeCounts: [],
           finishes: [],
         });
       }
       const row = rows.get(r.playerId);
-      row.points += r.points;
+      row.total += scaledPlace(r.rank, size);
       row.played += 1;
       row.placeCounts[r.rank] = (row.placeCounts[r.rank] ?? 0) + 1;
       row.finishes.push(r.rank);
@@ -85,7 +94,7 @@ export function computeStandings(games, players) {
   const list = [...rows.values()].map((row) => ({
     ...row,
     wins: row.placeCounts[1] ?? 0,
-    avg: row.points / row.played,
+    avg: row.total / row.played,
     form: row.finishes.slice(-5),
   }));
   list.sort((a, b) => compareRows(a, b) || a.name.localeCompare(b.name));
