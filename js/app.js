@@ -21,6 +21,7 @@ const state = {
   editingGameId: null,
   editingPlayerId: null,
   editingRecord: null, // a game from History open in the record form: { id, tournaments, players } as it was
+  startFromHome: false, // "+ New tournament" on the home page: go back there once it's started
   returnToRecord: false,
 };
 
@@ -278,7 +279,10 @@ function renderHome(root) {
         <h1>Leaderboard</h1>
         <p class="sub">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.</p>
       </div>
-      ${t ? tournamentPickerHTML(t) : ''}
+      <div class="head-tools">
+        ${t ? tournamentPickerHTML(t) : ''}
+        <button class="btn primary needs-edit" data-action="new-tournament" aria-label="Start a new tournament">+ New<span class="wide-only"> tournament</span></button>
+      </div>
     </div>`;
 
   root.innerHTML = t
@@ -381,6 +385,8 @@ function newDraft(previous) {
     places: {}, // playerId → place (1, 2, 3…)
     expansions: null, // expansions used; null = all the expansions owned for the chosen game
     roles: {}, // playerId → role (faction, character…) for games that have them
+    turnsOn: false, // note turn order for this game?
+    turns: {}, // playerId → turn position (1 = went first)
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
     notes: '',
   };
@@ -450,8 +456,18 @@ function checkPlaces() {
   const missing = playing.filter((p) => !draft.places[p.id]);
   if (missing.length) return { waiting: true, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
   const entries = playing.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
-  const problem = placesProblem(entries, playerName);
+  const problem = placesProblem(entries, playerName) || turnProblem(playing);
   return { problem, results: problem ? null : resultsFromPlaces(entries) };
+}
+/** Turn order is optional per player, but two players can't have taken the same turn. */
+function turnProblem(playing) {
+  if (!draft.turnsOn) return '';
+  for (const p of playing) {
+    const n = draft.turns[p.id];
+    const same = playing.filter((q) => n && draft.turns[q.id] === n);
+    if (same.length > 1) return `${joinNames(same.map((q) => q.name))} can’t ${same.length === 2 ? 'both' : 'all'} have gone ${ordinal(n)}.`;
+  }
+  return '';
 }
 
 function renderRecord(root) {
@@ -497,6 +513,7 @@ function renderRecord(root) {
 
       <fieldset>
         <legend>Finishing places</legend>
+        <label class="turn-toggle"><input type="checkbox" data-role="turns-on" ${draft.turnsOn ? 'checked' : ''}><span>Turn order <em>note who went 1st, 2nd…</em></span></label>
         <div class="place-grid" id="place-grid"></div>
         <p class="place-status" id="place-status" aria-live="polite"></p>
       </fieldset>
@@ -526,6 +543,9 @@ function renderRecord(root) {
       draft.expansions = null; // a different game: tick all of its expansions again
       draft.roles = {};
       draft.setup = {};
+      draft.turns = {};
+      draft.turnsOn = usedTurnOrder(value);
+      $('[data-role="turns-on"]').checked = draft.turnsOn;
       renderSetupPicker();
       renderExpansionPicker();
       renderPlaceGrid(); // its player limit can change the places, and its roles the pickers
@@ -537,6 +557,19 @@ function renderRecord(root) {
       draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
       renderTournamentPicker();
       renderPlaceGrid();
+      return;
+    }
+    if (t.dataset.role === 'turns-on') {
+      draft.turnsOn = t.checked;
+      renderRolePickers();
+      updatePlaces();
+      return;
+    }
+    if (t.dataset.role === 'turn') {
+      if (t.value) draft.turns[t.dataset.player] = Number(t.value);
+      else delete draft.turns[t.dataset.player];
+      $('#record-error').textContent = '';
+      updatePlaces();
       return;
     }
     if (t.dataset.role === 'sat-out') {
@@ -605,6 +638,7 @@ function renderPlaceGrid() {
   const count = placeCount();
   // Forget places that no longer exist: the player sat out, or there are fewer places now.
   for (const [pid, r] of Object.entries(draft.places)) if (r > count || draft.out.includes(pid)) delete draft.places[pid];
+  for (const [pid, n] of Object.entries(draft.turns)) if (n > count || draft.out.includes(pid)) delete draft.turns[pid];
   const places = Array.from({ length: count }, (_, i) => i + 1);
   // On phones the place buttons wrap into even rows of at most 4 (6 players: two rows of 3).
   const cols = places.length ? Math.ceil(places.length / Math.ceil(places.length / 4)) : 1;
@@ -676,23 +710,39 @@ function renderSetupPicker() {
 }
 
 /** For games with roles (e.g. Root's factions): a picker in each player's row. */
+/** Per player: their turn position (when turn order is on) and their role (for games like Root). */
 function renderRolePickers() {
   const game = gameById(draft.gameId);
   const roles = rolesOf(game);
   const label = roleLabelOf(game);
+  const turns = draft.turnsOn ? placeCount() : 0;
   document.querySelectorAll('#record-form .place-row').forEach((row) => {
     const pid = row.dataset.player;
     const slot = row.querySelector('.role-slot');
-    if (!roles.length || row.classList.contains('is-out')) {
+    if (row.classList.contains('is-out') || (!roles.length && !turns)) {
       slot.innerHTML = '';
       return;
     }
+    const turn = turns
+      ? `<select class="turn-pick" data-role="turn" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s turn order">
+          <option value="">Turn…</option>
+          ${Array.from({ length: turns }, (_, i) => `<option value="${i + 1}" ${draft.turns[pid] === i + 1 ? 'selected' : ''}>Went ${ordinal(i + 1)}</option>`).join('')}
+        </select>`
+      : '';
     const current = draft.roles[pid] ?? '';
-    slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
-      <option value="">${esc(label)}…</option>
-      ${roles.map((r) => `<option value="${esc(r)}" ${r === current ? 'selected' : ''}>${esc(r)}</option>`).join('')}
-    </select>`;
+    const role = roles.length
+      ? `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
+          <option value="">${esc(label)}…</option>
+          ${roles.map((r) => `<option value="${esc(r)}" ${r === current ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+        </select>`
+      : '';
+    slot.innerHTML = turn + role;
   });
+}
+/** Was turn order noted the last time this game was played? Then note it again by default. */
+function usedTurnOrder(gameId) {
+  const last = sortGames(state.data.games.filter((g) => g.gameId === gameId)).at(-1);
+  return Boolean(last?.results.some((r) => r.turn));
 }
 
 /** Refresh points, tie hints and the status line without re-rendering (keeps focus). */
@@ -740,7 +790,8 @@ async function saveRecord() {
     tournaments,
     results: check.results.map((r) => {
       const role = draft.roles[r.playerId];
-      return role && roles.includes(role) ? { ...r, role } : r;
+      const turn = draft.turnsOn ? draft.turns[r.playerId] : null;
+      return { ...r, ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
     }),
   };
   const owned = expansionsOf(gameById(draft.gameId));
@@ -793,6 +844,8 @@ function editResult(id) {
     places: Object.fromEntries(game.results.map((r) => [r.playerId, r.rank])),
     expansions: [...(game.expansions ?? [])],
     roles: Object.fromEntries(game.results.filter((r) => r.role).map((r) => [r.playerId, r.role])),
+    turnsOn: game.results.some((r) => r.turn),
+    turns: Object.fromEntries(game.results.filter((r) => r.turn).map((r) => [r.playerId, r.turn])),
     setup: { ...(game.setup ?? {}) },
     notes: game.notes ?? '',
   };
@@ -858,7 +911,10 @@ function historyCardHTML(game, t, upTo) {
     </header>
     <ol class="result-list">${results
       .map(
-        (r) => `<li>${placeBadge(r.rank)}${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`
+        (r) => {
+          const extra = [r.turn ? `went ${ordinal(r.turn)}` : '', r.role ?? ''].filter(Boolean).join(' · ');
+          return `<li>${placeBadge(r.rank)}${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${extra ? `<span class="rl-role">${esc(extra)}</span>` : ''}</li>`;
+        }
       )
       .join('')}</ol>
     ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
@@ -997,6 +1053,31 @@ function roleStatsHTML(game, games) {
 }
 
 /** Per setup choice (e.g. map): how often each option was played and who wins most on it. */
+/** For games recorded with turn order: how each turn position does. Is going first an advantage? */
+function turnStatsHTML(games) {
+  const stats = new Map();
+  for (const record of games) {
+    for (const r of record.results) {
+      if (!r.turn) continue;
+      const s = stats.get(r.turn) ?? { turn: r.turn, played: 0, wins: 0, total: 0 };
+      s.played += 1;
+      s.total += scaledPlace(r.rank, record.results.length);
+      if (r.rank === 1) s.wins += 1;
+      stats.set(r.turn, s);
+    }
+  }
+  if (!stats.size) return '';
+  const rows = [...stats.values()].sort((a, b) => a.turn - b.turn);
+  return `<details class="role-stats">
+    <summary>By turn order</summary>
+    <table class="mini">
+      <thead><tr><th>Went</th><th class="c-num">Played</th><th class="c-num">Wins</th><th class="c-num">Avg</th></tr></thead>
+      <tbody>${rows
+        .map((s) => `<tr><td>${ordinal(s.turn)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td><td class="c-num">${(s.total / s.played).toFixed(1)}</td></tr>`)
+        .join('')}</tbody>
+    </table>
+  </details>`;
+}
 function setupStatsHTML(games) {
   const byLabel = new Map(); // label → Map(option → { option, played, wins: Map(playerId → n) })
   for (const record of games) {
@@ -1084,6 +1165,7 @@ function renderLibraryGrid() {
           ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
           ${gameBoardHTML(s)}
           ${roleStatsHTML(g, s.games)}
+          ${turnStatsHTML(s.games)}
           ${setupStatsHTML(s.games)}
           <div class="lib-actions needs-edit">
             <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
@@ -1848,6 +1930,7 @@ function renderTournaments(root) {
     e.preventDefault();
     startTournament();
   });
+  if (state.startFromHome) $('input[name="tourney-name"]', root)?.focus();
   $('#new-player-inline', root)?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault(); // add the player, don't start the tournament
@@ -1899,10 +1982,15 @@ async function startTournament() {
   });
   if (!saved) return;
   newTourney = { name: '', kind: 'tournament', players: [] };
-  if (kind === 'tournament') state.board = id;
+  if (kind === 'tournament' || state.startFromHome) state.board = id;
   if (draft) draft.tournaments = null; // the record form picks the new one
   toast(`${name} has begun! Good luck, everyone.`);
-  render();
+  if (state.startFromHome) {
+    state.startFromHome = false;
+    location.hash = '#home'; // started from the home page: show it there
+  } else {
+    render();
+  }
 }
 
 async function finishTournament(id) {
@@ -2075,6 +2163,7 @@ function route() {
   const name = renamed[hash] ?? hash;
   state.view = VIEWS[name] ? name : 'home';
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
+  if (state.view !== 'tournaments') state.startFromHome = false;
   document.title = `${VIEWS[state.view].title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
@@ -2146,6 +2235,10 @@ document.addEventListener('click', async (e) => {
       break;
     case 'add-player-inline':
       addPlayerToNewTournament();
+      break;
+    case 'new-tournament':
+      state.startFromHome = true;
+      location.hash = '#tournaments';
       break;
     case 'finish-tournament':
       finishTournament(id);

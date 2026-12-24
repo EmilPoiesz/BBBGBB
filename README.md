@@ -6,7 +6,7 @@ Scores, standings and the game library for our board game nights, with friends o
 
 - Every game counts for one or more **tournaments**. Each has its own players and its own leaderboard.
 - A tournament is short: a game night, a weekend, a Christmas. A **season** is a tournament that runs for months.
-- Start them, pick who's in and finish them on the **Tournaments** tab. You can add or remove players at any time.
+- Start them, pick who's in and finish them on the **Tournaments** tab. **+ New tournament** on the home page takes you straight to the start form. You can add or remove players at any time.
 - A game counts for the tournaments it's ticked for, and you can only place players who are in all of them. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.
 - Tap the **BBBGBB banner** at the top for the home page: the leaderboard of one tournament at a time. Pick the tournament or season to show from the **Showing** menu: running ones first, then finished ones. History has the same menu.
 - Made a mistake? On **History**, the scorekeeper can **Edit** a game (date, game, places, who sat out, what it counts for, roles, setup, notes) or **Delete** it, even after its tournament has finished.
@@ -17,6 +17,7 @@ Scores, standings and the game library for our board game nights, with friends o
 - Not everyone has to play every game. In **Record game**, mark anyone who didn't play as **Sat out**. The place buttons only go up to the number of players who played, and never past the game's maximum (Azul: 4).
 - Every game is scored from **1 (won) to 4 (last)**, however many played, with the places in between spread evenly. So 2nd of 8 scores 1.43 and 7th of 8 scores 3.57, and a bad night in a big game doesn't count more than in a small one.
 - Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
+- Optional: switch on **Turn order** in Record game to note who went 1st, 2nd and so on. History shows it, and each library game gets a **By turn order** table, so you can see whether going first helps.
 - **Lowest average wins.** There's no minimum number of games.
 - Level on average? Most wins goes ahead, then most 2nd places, and so on, then whoever played more games.
 

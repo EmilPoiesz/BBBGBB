@@ -150,6 +150,8 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
 }
 .view-head h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(1.7rem, 4.5vw, 2.5rem); }
 .sub { margin: .35rem 0 0; color: var(--muted); max-width: 60ch; }
+.head-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.head-tools .btn { white-space: nowrap; }
 
 /* ---------- Cards ---------- */
 .card {
@@ -337,7 +339,12 @@ legend { padding: 0 .4rem; }
 .place-row > .place-options { grid-area: options; }
 .place-row > .sat-out { grid-area: out; }
 .place-row > .role-slot { grid-area: role; }
+.role-slot { display: flex; gap: .5rem; }
 .role-slot select { width: 13rem; min-height: 2.6rem; padding: .35rem .6rem; }
+.role-slot .turn-pick { width: 7.5rem; flex: none; }
+.turn-toggle { display: inline-flex; align-items: center; gap: .45rem; margin-bottom: .75rem; font-weight: 700; font-size: .92rem; cursor: pointer; }
+.turn-toggle input { margin: 0; }
+.turn-toggle em { font-style: normal; font-weight: 400; color: var(--muted); }
 .role-slot:empty { display: none; }
 .place-options { display: flex; gap: .45rem; }
 .place-opt { position: relative; cursor: pointer; }
@@ -803,6 +810,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
   .role-slot select { width: 100%; }
+  .role-slot .turn-pick { width: 6.4rem; padding-inline: .5rem; }
   .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }
   .form-grid.three { grid-template-columns: 1fr 1fr; }
@@ -818,12 +826,18 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   /* History cards: the date line gets the full width, Edit and Delete go under it */
   .game-card-head { flex-wrap: wrap; gap: .6rem; }
   .game-card-head > div:first-child { flex: 1 1 100%; }
+  /* Home: the Showing menu and "+ New" share one line */
+  .head-tools { flex-wrap: nowrap; width: 100%; }
+  .head-tools .field { flex: 1; min-width: 0; }
+  .head-tools select { width: 100%; }
+  .head-tools .btn { flex: none; }
   /* Edit game: Cancel and Save side by side */
   .form-foot .btn-row { flex-wrap: nowrap; width: 100%; }
   .form-foot .btn-row .btn { white-space: nowrap; padding-inline: 1rem; }
   .form-foot .btn-row .btn.primary { flex: 1; }
 }
 @media (max-width: 400px) {
+  .wide-only { display: none; }
   .tabs { gap: .2rem; }
   .tab { padding: .3rem .55rem; font-size: .85rem; }
   .pad { padding: 1.1rem 1rem; }
