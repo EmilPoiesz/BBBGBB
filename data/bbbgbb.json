@@ -238,7 +238,8 @@
       ],
       "minPlayers": 2,
       "maxPlayers": 6,
-      "playTime": 30
+      "playTime": 30,
+      "winnerOnly": true
     }
   ],
   "games": [
