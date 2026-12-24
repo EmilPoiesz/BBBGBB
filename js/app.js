@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
-import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, scaledPlace } from './scoring.js';
+import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore } from './scoring.js';
 
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
@@ -108,6 +108,7 @@ function avatar(id, size = '') {
   return `<span class="avatar ${size}" style="--c:${playerColor(id)}" aria-hidden="true">${esc(initials(playerName(id)))}</span>`;
 }
 function placeBadge(rank) {
+  if (!rank) return '<span class="place unranked" title="Didn’t win">–</span>'; // winner-only games
   const cls = rank <= 3 ? `p${rank}` : '';
   return `<span class="place ${cls}" title="${ordinal(rank)} place">${rank}</span>`;
 }
@@ -123,6 +124,11 @@ function coopOutcome(game) {
 function coopTally(games) {
   const won = games.filter((g) => g.coop.won).length;
   return `${won} won, ${games.length - won} lost`;
+}
+/** "Emil wins" or "Emil & Inger win". */
+function winLine(game) {
+  const many = game.results.filter((r) => r.rank === 1).length > 1;
+  return `${winnersOf(game)} ${many ? 'win' : 'wins'}`;
 }
 function winnersOf(game) {
   return joinNames(game.results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId)));
@@ -387,7 +393,7 @@ function standingsHTML(rows) {
             <td class="c-num"><span class="pts-big">${r.avg.toFixed(2)}</span></td>
             <td class="c-num hide-sm">${r.played}</td>
             <td class="c-num hide-sm">${r.wins}</td>
-            <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map(ordinal).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
+            <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map((n) => (n ? ordinal(n) : 'didn’t win')).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
           </tr>`;
         })
         .join('')}</tbody>
@@ -409,6 +415,10 @@ function newDraft(previous) {
     roles: {}, // playerId → role (faction, character…) for games that have them
     turnsOn: false, // note turn order for this game?
     turnOrder: [], // players in the order they took their turns (first to play first)
+    teamOf: {}, // team games: playerId → team letter (A, B, C…)
+    teamPlaces: {}, // team games: team letter → place
+    winners: [], // winner-only games: who won
+    teamWinners: [], // winner-only team games: which team(s) won
     coopWon: null, // co-op games: true = won together, false = lost, null = not picked yet
     coopScore: '', // co-op games: optional team score
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
@@ -473,9 +483,30 @@ function draftIsCoop() {
   const editing = state.editingRecord;
   return isCoopGame(gameById(draft.gameId)) || Boolean(editing?.coop && draft.gameId === editing.gameId);
 }
-/** How many places to offer: one per player who played, but never more than the game is for. Co-op games have none. */
-function placeCount() {
+/** Winner-only games: someone wins and the rest aren't ranked. (An edited one stays one.) */
+function draftWinnerOnly() {
+  if (draftIsCoop()) return false;
+  const editing = state.editingRecord;
+  return gameById(draft.gameId)?.winnerOnly === true || Boolean(editing?.winnerOnly && draft.gameId === editing.gameId);
+}
+/** Team games (pairs against pairs…): players per team, or 0 when everyone plays for themselves. */
+const teamSizeOf = (libraryGame) => (libraryGame?.teamSize >= 2 ? libraryGame.teamSize : 0);
+function draftTeamSize() {
   if (draftIsCoop()) return 0;
+  const game = gameById(draft.gameId);
+  const editing = state.editingRecord;
+  if (editing?.teams && draft.gameId === editing.gameId) return teamSizeOf(game) || 2; // an edited team game stays one
+  return teamSizeOf(game);
+}
+/** Team letters for the players who played: A, B, C… enough for everyone (6 players in pairs: A–C). */
+function teamLetters() {
+  const size = draftTeamSize();
+  return size ? 'ABCDEFGHIJ'.slice(0, Math.ceil(draftPlaying().length / size)).split('') : [];
+}
+/** How many places to offer: one per player who played, but never more than the game is for. Co-op games have
+ * none, and in team games the teams are placed instead (renderTeamPlaces). */
+function placeCount() {
+  if (draftIsCoop() || draftTeamSize() || draftWinnerOnly()) return 0;
   const max = gameById(draft.gameId)?.maxPlayers;
   const n = draftPlaying().length;
   return max ? Math.min(n, max) : n;
@@ -497,6 +528,47 @@ function checkPlaces() {
   if (coop) {
     if (draft.coopWon == null) return { waiting: true, problem: 'Did you win or lose?' };
     return { results: playing.map((p) => ({ playerId: p.id })) };
+  }
+  const size = draftTeamSize();
+  if (size) {
+    // Team games: everyone in a team, then each team gets a place that its players share.
+    const letters = teamLetters();
+    const teams = letters.filter((l) => playing.some((p) => draft.teamOf[p.id] === l));
+    const crowded = teams.find((l) => playing.filter((p) => draft.teamOf[p.id] === l).length > size);
+    if (crowded) return { problem: `Team ${crowded} has more than ${plural(size, 'player')}.` };
+    const unassigned = playing.filter((p) => !letters.includes(draft.teamOf[p.id]));
+    if (unassigned.length) return { waiting: true, problem: `Put ${joinNames(unassigned.map((p) => p.name))} in a team.` };
+    if (teams.length < 2) return { problem: 'There need to be at least two teams.' };
+    if (draftWinnerOnly()) {
+      const won = teams.filter((l) => draft.teamWinners.includes(l));
+      if (!won.length) return { waiting: true, problem: 'Tap the team that won.' };
+      if (won.length === teams.length) return { problem: 'Not every team can win: untick one.' };
+      const results = playing.map((p) => {
+        const team = draft.teamOf[p.id];
+        const rank = won.includes(team) ? 1 : won.length + 1;
+        return { playerId: p.id, rank, points: rank, team };
+      });
+      return { results: results.sort((a, b) => a.rank - b.rank || a.team.localeCompare(b.team)) };
+    }
+    const unplaced = teams.filter((l) => !draft.teamPlaces[l]);
+    if (unplaced.length) return { waiting: true, problem: `Pick a place for team ${joinNames(unplaced)}.` };
+    const problem = placesProblem(teams.map((l) => ({ playerId: l, rank: draft.teamPlaces[l] })), (l) => `Team ${l}`);
+    if (problem) return { problem };
+    const results = playing.map((p) => {
+      const team = draft.teamOf[p.id];
+      return { playerId: p.id, rank: draft.teamPlaces[team], points: draft.teamPlaces[team], team };
+    });
+    return { results: results.sort((a, b) => a.rank - b.rank || a.team.localeCompare(b.team)) };
+  }
+  if (draftWinnerOnly()) {
+    const won = playing.filter((p) => draft.winners.includes(p.id));
+    if (!won.length) return { waiting: true, problem: 'Tap who won.' };
+    if (won.length === playing.length) return { problem: 'Not everyone can win: untick someone.' };
+    const results = playing.map((p) => {
+      const rank = won.includes(p) ? 1 : won.length + 1; // the others share the places after the winners
+      return { playerId: p.id, rank, points: rank };
+    });
+    return { results: results.sort((a, b) => a.rank - b.rank) };
   }
   const missing = playing.filter((p) => !draft.places[p.id]);
   if (missing.length) return { waiting: true, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
@@ -550,6 +622,7 @@ function renderRecord(root) {
           <ol class="turn-list" id="turn-list" aria-label="Turn order"></ol>
         </div>
         <div class="place-grid" id="place-grid"></div>
+        <div class="team-places" id="team-places"></div>
         <p class="place-status" id="place-status" aria-live="polite"></p>
       </fieldset>
 
@@ -583,6 +656,10 @@ function renderRecord(root) {
       draft.turnsOn = usedTurnOrder(value);
       draft.coopWon = null;
       draft.coopScore = '';
+      draft.teamOf = {};
+      draft.teamPlaces = {};
+      draft.winners = [];
+      draft.teamWinners = [];
       $('[data-role="turns-on"]').checked = draft.turnsOn;
       renderSetupPicker();
       renderExpansionPicker();
@@ -595,6 +672,27 @@ function renderRecord(root) {
       draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
       renderTournamentPicker();
       renderPlaceGrid();
+      return;
+    }
+    if (t.dataset.role === 'team') {
+      draft.teamOf[t.dataset.player] = t.value;
+      $('#record-error').textContent = '';
+      renderTeamPlaces();
+      updatePlaces();
+      return;
+    }
+    if (t.dataset.role === 'winner' || t.dataset.role === 'team-winner') {
+      const key = t.dataset.role === 'winner' ? 'winners' : 'teamWinners';
+      const id = t.dataset.player ?? t.dataset.team;
+      draft[key] = t.checked ? [...new Set([...draft[key], id])] : draft[key].filter((x) => x !== id);
+      $('#record-error').textContent = '';
+      updatePlaces();
+      return;
+    }
+    if (t.dataset.role === 'team-place') {
+      draft.teamPlaces[t.dataset.team] = Number(t.value);
+      $('#record-error').textContent = '';
+      updatePlaces();
       return;
     }
     if (t.name === 'coop-won') {
@@ -676,24 +774,38 @@ function renderPlaceGrid() {
   // Forget places that no longer exist: the player sat out, or there are fewer places now.
   for (const [pid, r] of Object.entries(draft.places)) if (r > count || draft.out.includes(pid)) delete draft.places[pid];
   const places = Array.from({ length: count }, (_, i) => i + 1);
-  // On phones the place buttons wrap into even rows of at most 4 (6 players: two rows of 3).
-  const cols = places.length ? Math.ceil(places.length / Math.ceil(places.length / 4)) : 1;
+  // Team games: each player picks a team (A, B…) here; the teams are placed below.
+  const letters = teamLetters();
+  for (const [pid, l] of Object.entries(draft.teamOf)) if (!letters.includes(l) || draft.out.includes(pid)) delete draft.teamOf[pid];
+  const buttons = letters.length || places.length || (draftWinnerOnly() ? 1 : 0);
+  for (const id of [...draft.winners]) if (draft.out.includes(id)) draft.winners = draft.winners.filter((x) => x !== id);
+  // On phones the buttons wrap into even rows of at most 4 (6 players: two rows of 3).
+  const cols = buttons ? Math.ceil(buttons / Math.ceil(buttons / 4)) : 1;
   grid.innerHTML = players
     .map((p) => {
       const out = draft.out.includes(p.id);
+      const options = out
+        ? ''
+        : !letters.length && draftWinnerOnly()
+          ? `<label class="place-opt p1 win-opt"><input type="checkbox" data-role="winner" data-player="${esc(p.id)}" ${draft.winners.includes(p.id) ? 'checked' : ''}><span>Won</span></label>`
+          : letters.length
+          ? letters
+              .map(
+                (l) => `<label class="place-opt team-opt team-${l}"><input type="radio" name="team-${esc(p.id)}" value="${l}" data-role="team" data-player="${esc(p.id)}" ${
+                  draft.teamOf[p.id] === l ? 'checked' : ''
+                }><span>${l}</span></label>`
+              )
+              .join('')
+          : places
+              .map(
+                (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
+                  draft.places[p.id] === r ? 'checked' : ''
+                }><span>${ordinal(r)}</span></label>`
+              )
+              .join('');
       return `<div class="place-row ${out ? 'is-out' : ''}" data-player="${esc(p.id)}">
         <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
-        <div class="place-options" style="--places:${places.length};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s place">${
-          out
-            ? ''
-            : places
-                .map(
-                  (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
-                    draft.places[p.id] === r ? 'checked' : ''
-                  }><span>${ordinal(r)}</span></label>`
-                )
-                .join('')
-        }</div>
+        <div class="place-options" style="--places:${buttons};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s ${letters.length ? 'team' : 'place'}">${options}</div>
         <label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>
         <div class="role-slot"></div>
       </div>`;
@@ -701,12 +813,51 @@ function renderPlaceGrid() {
     .join('');
   // Co-op games: no places, just who played and how it went.
   const coop = draftIsCoop();
-  $('#places-legend').textContent = coop ? 'Who played' : 'Finishing places';
+  $('#places-legend').textContent = coop ? 'Who played' : letters.length ? (draftWinnerOnly() ? 'Teams and the winner' : 'Teams and places') : draftWinnerOnly() ? 'Who won' : 'Finishing places';
   $('.turn-toggle').hidden = coop;
   renderCoopResult();
+  renderTeamPlaces();
   renderRolePickers();
   renderTurnList();
   updatePlaces();
+}
+
+/** Team games: one row per team with its players, and place buttons for the team. */
+function renderTeamPlaces() {
+  const box = $('#team-places');
+  if (!box) return;
+  const letters = teamLetters();
+  if (!letters.length) {
+    box.innerHTML = '';
+    return;
+  }
+  const playing = draftPlaying();
+  const teams = letters.map((l) => ({ l, members: playing.filter((p) => draft.teamOf[p.id] === l) })).filter((t) => t.members.length);
+  for (const [l, r] of Object.entries(draft.teamPlaces)) if (!teams.some((t) => t.l === l) || r > teams.length) delete draft.teamPlaces[l];
+  const places = teams.map((_, i) => i + 1);
+  const cols = places.length ? Math.ceil(places.length / Math.ceil(places.length / 4)) : 1;
+  const winnerOnly = draftWinnerOnly();
+  draft.teamWinners = draft.teamWinners.filter((l) => teams.some((t) => t.l === l));
+  box.innerHTML = teams.length
+    ? `<p class="team-places-title">${winnerOnly ? 'Which team won?' : 'Team places'}</p>${teams
+        .map(
+          (t) => `<div class="place-row team-row" data-team="${t.l}">
+            <span class="player-cell"><span class="team-badge team-${t.l}">${t.l}</span><span>${esc(joinNames(t.members.map((p) => p.name)))}</span></span>
+            <div class="place-options" style="--places:${winnerOnly ? 1 : places.length};--cols:${winnerOnly ? 1 : cols}" role="radiogroup" aria-label="Team ${t.l}’s place">${
+              winnerOnly
+                ? `<label class="place-opt p1 win-opt"><input type="checkbox" data-role="team-winner" data-team="${t.l}" ${draft.teamWinners.includes(t.l) ? 'checked' : ''}><span>Won</span></label>`
+                : places
+                    .map(
+                      (r) => `<label class="place-opt p${r}"><input type="radio" name="tplace-${t.l}" value="${r}" data-role="team-place" data-team="${t.l}" ${
+                        draft.teamPlaces[t.l] === r ? 'checked' : ''
+                      }><span>${ordinal(r)}</span></label>`
+                    )
+                    .join('')
+            }</div>
+          </div>`
+        )
+        .join('')}`
+    : '<p class="muted small">Tap A, B… to put everyone in a team, then place the teams here.</p>';
 }
 
 /** Co-op games: did the group beat the game? Plus an optional team score. */
@@ -844,7 +995,7 @@ function renderRolePickers() {
   const game = gameById(draft.gameId);
   const roles = rolesOf(game);
   const label = roleLabelOf(game);
-  document.querySelectorAll('#record-form .place-row').forEach((row) => {
+  document.querySelectorAll('#place-grid .place-row').forEach((row) => {
     const pid = row.dataset.player;
     const slot = row.querySelector('.role-slot');
     if (!roles.length || row.classList.contains('is-out')) {
@@ -871,7 +1022,7 @@ function updatePlaces() {
   const holders = new Map(); // place → playerIds
   for (const [pid, r] of Object.entries(draft.places)) holders.set(r, [...(holders.get(r) ?? []), pid]);
 
-  form.querySelectorAll('.place-row').forEach((row) => {
+  form.querySelectorAll('#place-grid .place-row').forEach((row) => {
     const pid = row.dataset.player;
     row.querySelectorAll('.place-opt').forEach((opt) => {
       const others = (holders.get(Number(opt.querySelector('input').value)) ?? []).filter((id) => id !== pid);
@@ -886,9 +1037,15 @@ function updatePlaces() {
     status.className = `place-status ${draft.coopWon ? 'good' : 'wait'}`;
     status.textContent = draft.coopWon ? 'You won together!' : 'The game wins this time.';
   } else if (results) {
-    const winners = results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId));
+    const top = results.filter((r) => r.rank === 1);
+    const winners = top.map((r) => playerName(r.playerId));
+    const teams = [...new Set(top.map((r) => r.team).filter(Boolean))];
     status.className = 'place-status good';
-    status.textContent = winners.length > 1 ? `${joinNames(winners)} share the win!` : `${winners[0]} takes the win!`;
+    status.textContent = teams.length
+      ? `${teams.length > 1 ? `Teams ${joinNames(teams)} share the win` : `Team ${teams[0]} wins`}: ${joinNames(winners)}!`
+      : winners.length > 1
+        ? `${joinNames(winners)} share the win!`
+        : `${winners[0]} takes the win!`;
   } else {
     status.className = `place-status ${waiting ? 'wait' : 'bad'}`;
     status.textContent = problem;
@@ -917,6 +1074,7 @@ async function saveRecord() {
       return { ...r, ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
     }),
   };
+  if (!coop && draftWinnerOnly()) record.winnerOnly = true;
   if (coop) {
     const score = draft.coopScore === '' ? null : Number(draft.coopScore);
     record.coop = { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
@@ -933,7 +1091,7 @@ async function saveRecord() {
   const extras = [...Object.entries(setup).map(([l, v]) => `${l}: ${v}`), ...(used.length ? [`with ${used.join(', ')}`] : [])];
   const withExp = extras.length ? ` (${extras.join('; ')})` : '';
   const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
-  const outcome = coop ? coopOutcome(record).toLowerCase() : `${winnersOf(record)} wins`;
+  const outcome = coop ? coopOutcome(record).toLowerCase() : winLine(record);
   if (editing) {
     const saved = await persist(`Edit ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
       const i = data.games.findIndex((g) => g.id === editing.id);
@@ -950,7 +1108,7 @@ async function saveRecord() {
     data.games.push(record);
   });
   if (!saved) return;
-  toast(coop ? `Saved! ${name}: ${coopOutcome(record).toLowerCase()}.` : `Saved! ${winnersOf(record)} wins ${name}.`);
+  toast(coop ? `Saved! ${name}: ${coopOutcome(record).toLowerCase()}.` : `Saved! ${winLine(record)} ${name}.`);
   draft = newDraft(draft);
   // Put the tournament this game counted for on top of the Leaderboard.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
@@ -963,13 +1121,25 @@ function editResult(id) {
   if (!game) return;
   if (!state.editingRecord) newGameDraft = draft; // put the new-game form aside
   const players = gamePlayers(game);
-  state.editingRecord = { id, tournaments: [...(game.tournaments ?? [])], players, coop: Boolean(game.coop), gameId: game.gameId };
+  state.editingRecord = {
+    id,
+    tournaments: [...(game.tournaments ?? [])],
+    players,
+    coop: Boolean(game.coop),
+    teams: game.results.some((r) => r.team),
+    winnerOnly: Boolean(game.winnerOnly),
+    gameId: game.gameId,
+  };
   draft = {
     date: game.date,
     gameId: game.gameId,
     tournaments: [...(game.tournaments ?? [])],
     out: [],
     places: Object.fromEntries(game.results.filter((r) => r.rank).map((r) => [r.playerId, r.rank])),
+    teamOf: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.playerId, r.team])),
+    teamPlaces: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.team, r.rank])),
+    winners: game.winnerOnly ? game.results.filter((r) => r.rank === 1).map((r) => r.playerId) : [],
+    teamWinners: game.winnerOnly ? [...new Set(game.results.filter((r) => r.rank === 1 && r.team).map((r) => r.team))] : [],
     coopWon: game.coop ? game.coop.won : null,
     coopScore: game.coop?.score ?? '',
     expansions: [...(game.expansions ?? [])],
@@ -1054,8 +1224,10 @@ function historyCardHTML(game, t, upTo) {
         (r) => {
           // Turn order: a small numbered circle on the place badge's top-right corner.
           const turn = r.turn ? `<span class="turn-dot" title="Went ${ordinal(r.turn)}" aria-label="went ${ordinal(r.turn)}">${r.turn}</span>` : '';
-          return `<li><span class="place-wrap">${placeBadge(r.rank)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${
-            r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''
+          const label = [r.team ? `Team ${r.team}` : '', r.role ?? ''].filter(Boolean).join(' · ');
+          const shown = game.winnerOnly && r.rank > 1 ? 0 : r.rank; // winner-only: the others didn't win
+          return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${
+            label ? `<span class="rl-role">${esc(label)}</span>` : ''
           }</li>`;
         }
       )
@@ -1206,7 +1378,7 @@ function roleStatsHTML(game, games) {
       if (!r.role) continue;
       const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0, points: 0 };
       s.played += 1;
-      s.points += scaledPlace(r.rank, record.results.length);
+      s.points += resultScore(record, r);
       if (r.rank === 1) s.wins += 1;
       stats.set(r.role, s);
     }
@@ -1234,7 +1406,7 @@ function turnStatsHTML(games) {
       if (!r.turn) continue;
       const s = stats.get(r.turn) ?? { turn: r.turn, played: 0, wins: 0, total: 0 };
       s.played += 1;
-      s.total += scaledPlace(r.rank, record.results.length);
+      s.total += resultScore(record, r);
       if (r.rank === 1) s.wins += 1;
       stats.set(r.turn, s);
     }
@@ -1327,6 +1499,8 @@ function renderLibraryGrid() {
         card ? plural(g.decks ?? 1, 'deck') : '',
         card && g.jokers ? 'Jokers' : '',
         isCoopGame(g) ? 'Co-op' : '',
+        teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
+        g.winnerOnly ? 'Winner only' : '',
       ].filter(Boolean);
       const thumb = card
         ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
@@ -1643,6 +1817,9 @@ function openGameDialog(id = null, kind = 'board') {
   for (const key of ['name', 'minPlayers', 'maxPlayers', 'playTime', 'notes', 'decks']) form.elements[key].value = game?.[key] ?? '';
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.coop.checked = isCoopGame(game);
+  form.elements.teams.checked = teamSizeOf(game) > 0;
+  form.elements.winnerOnly.checked = game?.winnerOnly === true;
+  form.elements.teamSize.value = teamSizeOf(game) || 2;
   setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
   const image = game?.image ?? '';
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
@@ -1699,6 +1876,8 @@ async function saveGameFromDialog() {
     decks: cards ? (num(f.decks) ?? 1) : undefined,
     jokers: cards && f.jokers.checked ? true : undefined,
     coop: f.coop.checked ? true : undefined,
+    teamSize: f.teams.checked ? Math.max(2, num(f.teamSize) ?? 2) : undefined,
+    winnerOnly: f.winnerOnly.checked ? true : undefined,
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
@@ -2202,7 +2381,7 @@ async function finishTournament(id) {
     ? `Finish ${t.name}? ${leaders} ${leaders.includes('&') ? 'share the win' : 'wins'} after ${plural(games, 'game')}. New games won’t count for it any more.`
     : `Finish ${t.name}? It has no games yet.`;
   if (!confirm(question)) return;
-  const saved = await persist(`Finish ${kindName(t)} ${t.name}${games ? `: ${leaders} wins` : ''}`, (data) => {
+  const saved = await persist(`Finish ${kindName(t)} ${t.name}${games ? `: ${leaders} ${leaders.includes('&') ? 'win' : 'wins'}` : ''}`, (data) => {
     const x = data.tournaments.find((y) => y.id === id);
     if (x) x.open = false;
   });

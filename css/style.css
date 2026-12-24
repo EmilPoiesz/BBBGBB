@@ -806,8 +806,40 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .coop-mark.lost { background: #f6d6d0; }
 .coop-board .coop-line { margin: 0; padding: .65rem; font-size: .92rem; }
 .coop-board + .game-board { margin-top: .6rem; }
-.coop-opt { width: fit-content; }
+.coop-opt, .winner-opt { width: fit-content; }
+.winner-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
+.win-opt { width: fit-content; }
+.win-opt span { padding-inline: 1.1rem; }
+.place.unranked { color: var(--muted); border-style: dashed; }
 .coop-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
+/* Team games: pick a team per player, then place the teams */
+.teams-opt { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem 1rem; }
+.teams-opt .owner-opt { width: fit-content; }
+.teams-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
+.teams-opt .team-size { display: none; }
+.teams-opt:has(input[name="teams"]:checked) .team-size { display: grid; }
+.team-size input { width: 6rem; min-height: 2.4rem; padding: .35rem .6rem; }
+.team-opt span { font-family: var(--font-display); font-weight: 400; }
+/* Each team its own colour, on the players' buttons and on the team's badge */
+.team-A { --opt: #f9d77e; } .team-B { --opt: #9fd8cb; } .team-C { --opt: #c7b3e6; }
+.team-D { --opt: #f5b5a8; } .team-E { --opt: #b5cdf0; } .team-F { --opt: #c9e3a6; }
+.team-badge[class*="team-"] { background: var(--opt, var(--paper)); }
+.team-places { display: grid; gap: .6rem; margin-top: .9rem; }
+.team-places:empty { display: none; }
+.team-places-title { margin: 0; font-weight: 700; font-size: .92rem; }
+.team-places .muted { margin: 0; }
+.team-row .player-cell span:last-child { font-weight: 700; }
+.team-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--paper);
+  font-family: var(--font-display);
+}
 
 /* Players page: a card per player, like the library; just the name until tapped */
 .player-grid { margin-bottom: 1.75rem; }

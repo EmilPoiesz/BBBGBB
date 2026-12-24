@@ -4,6 +4,10 @@
 //   Every game is scored on a 1–4 scale, whatever its size: the winner scores 1, last place scores 4, and
 //   the places in between are spread evenly (2nd of 8 ≈ 1.43, 7th of 8 ≈ 3.57, 2nd of 3 = 2.5).
 //   Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
+//   Team games (pairs against pairs…): teammates share their team's place, and the 1–4 scale is spread over the
+//   number of teams, so with 3 pairs the winning pair scores 1, the second 2.5 and the last 4.
+//   Winner-only games (`winnerOnly`): the winner scores 1 and everyone else shares the remaining places evenly,
+//   so they score the average of 2nd to last (4 players: 3, 6 players: 2.8, 2 players: 4).
 //   Lowest average wins. Level? Most wins goes ahead, then most 2nd places, and so on, then more games played.
 
 export const SCALE = 4; // every game counts as if it had this many places
@@ -11,6 +15,25 @@ export const SCALE = 4; // every game counts as if it had this many places
 /** A finishing place on the 1–4 scale: 1 for a win, 4 for last, evenly in between. */
 export function scaledPlace(rank, players) {
   return players < 2 ? 1 : 1 + ((SCALE - 1) * (rank - 1)) / (players - 1);
+}
+
+/** How many places a game had: one per team in a team game, otherwise one per player. */
+export function fieldSize(game) {
+  const teams = new Set(game.results.map((r) => r.team).filter(Boolean));
+  return teams.size || game.results.length;
+}
+
+/** How many players (or teams) won: they share 1st place. */
+function winners(game) {
+  const top = game.results.filter((r) => r.rank === 1);
+  return new Set(top.map((r) => r.team).filter(Boolean)).size || top.length;
+}
+
+/** What one result scores on the 1–4 scale. In winner-only games the others share the places after the winners. */
+export function resultScore(game, r) {
+  const size = fieldSize(game);
+  if (game.winnerOnly && r.rank > 1) return scaledPlace((winners(game) + 1 + size) / 2, size);
+  return scaledPlace(r.rank, size);
 }
 
 /** The place itself, kept on each result as `points` (older data used it as the score). */
@@ -71,7 +94,6 @@ export function computeStandings(games, players) {
   const rows = new Map();
 
   for (const game of sortGames(games)) {
-    const size = game.results.length;
     for (const r of game.results) {
       if (!rows.has(r.playerId)) {
         rows.set(r.playerId, {
@@ -84,10 +106,11 @@ export function computeStandings(games, players) {
         });
       }
       const row = rows.get(r.playerId);
-      row.total += scaledPlace(r.rank, size);
+      row.total += resultScore(game, r);
       row.played += 1;
-      row.placeCounts[r.rank] = (row.placeCounts[r.rank] ?? 0) + 1;
-      row.finishes.push(r.rank);
+      const unranked = game.winnerOnly && r.rank > 1; // "didn't win": no place to count back on
+      if (!unranked) row.placeCounts[r.rank] = (row.placeCounts[r.rank] ?? 0) + 1;
+      row.finishes.push(unranked ? 0 : r.rank); // 0 shows as "–" in the last-5 badges
     }
   }
 
