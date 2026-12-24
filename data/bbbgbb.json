@@ -224,7 +224,14 @@
       ],
       "minPlayers": 4,
       "maxPlayers": 7,
-      "playTime": 45
+      "playTime": 45,
+      "roleLabel": "Role",
+      "roles": [
+        "Sheriff",
+        "Outlaw",
+        "Renegade",
+        "Deputy"
+      ]
     },
     {
       "id": "g-6e5d6b8c",
