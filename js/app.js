@@ -111,6 +111,19 @@ function placeBadge(rank) {
   const cls = rank <= 3 ? `p${rank}` : '';
   return `<span class="place ${cls}" title="${ordinal(rank)} place">${rank}</span>`;
 }
+// Cooperative games: everyone plays together against the game, so a recorded co-op game has a team result
+// (`coop: { won, score? }`) and no places. They never count towards the leaderboard averages.
+const isCoopGame = (libraryGame) => libraryGame?.coop === true;
+const competitive = (games) => games.filter((g) => !g.coop);
+/** "Won together · score 23" or "Lost". */
+function coopOutcome(game) {
+  return `${game.coop.won ? 'Won together' : 'Lost'}${game.coop.score != null ? ` · score ${game.coop.score}` : ''}`;
+}
+/** "3 won, 1 lost" for a set of co-op games. */
+function coopTally(games) {
+  const won = games.filter((g) => g.coop.won).length;
+  return `${won} won, ${games.length - won} lost`;
+}
 function winnersOf(game) {
   return joinNames(game.results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId)));
 }
@@ -133,7 +146,7 @@ const sameIds = (a, b) => a.length === b.length && a.every((id) => b.includes(id
 const gamePlayers = (game) => game.results.map((r) => r.playerId);
 /** Who's ahead (running) or who won (finished): names of everyone in 1st place, or '' with no games. */
 function tournamentLeaders(id) {
-  const rows = computeStandings(tournamentGames(id), state.data.players);
+  const rows = computeStandings(competitive(tournamentGames(id)), state.data.players);
   return joinNames(rows.filter((r) => r.position === 1).map((r) => r.name));
 }
 function dateSpan(games) {
@@ -297,14 +310,19 @@ function renderHome(root) {
 /** One tournament's standings, tie rule and stats (its name is in the Showing menu above). */
 function boardSectionHTML(t) {
   const games = tournamentGames(t.id);
-  const rows = standingsWithMovement(games, state.data.players);
+  const rows = standingsWithMovement(competitive(games), state.data.players);
+  const coop = games.filter((g) => g.coop);
+  const coopNote = coop.length ? `<p class="coop-note"><strong>Co-op games:</strong> ${coopTally(coop)}</p>` : '';
   let body;
-  if (!rows.length) {
+  if (!games.length) {
     const names = joinNames(rosterIds(t).map(playerName));
     body = `<p class="card pad board-empty">No games yet.${names ? ` Playing: ${esc(names)}.` : ''}${canEdit() ? ' <a href="#record">Record the first one</a>' : ''}</p>`;
+  } else if (!rows.length) {
+    body = `<p class="card pad board-empty">Only co-op games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
   } else {
     body =
       standingsHTML(rows) +
+      coopNote +
       `<p class="rule-note">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.<br>
         Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
   }
@@ -336,7 +354,7 @@ function statsHTML(games, rows) {
 
   return `<section class="stats">
     ${tile('Games played', games.length, plural(new Set(games.map((g) => g.date)).size, 'game night'), false)}
-    ${tile('Latest battle', esc(gameName(last.gameId)), `${fmtDate(last.date, 'short')} · won by ${esc(winnersOf(last))}`)}
+    ${tile('Latest battle', esc(gameName(last.gameId)), `${fmtDate(last.date, 'short')} · ${last.coop ? esc(coopOutcome(last).toLowerCase()) : `won by ${esc(winnersOf(last))}`}`)}
     ${tile('Most wins', esc(joinNames(winLeaders)), plural(maxWins, 'win'))}
     ${tile('Most played', esc(joinNames(favorites)), plural(favCount, 'time'))}
   </section>`;
@@ -391,6 +409,8 @@ function newDraft(previous) {
     roles: {}, // playerId → role (faction, character…) for games that have them
     turnsOn: false, // note turn order for this game?
     turnOrder: [], // players in the order they took their turns (first to play first)
+    coopWon: null, // co-op games: true = won together, false = lost, null = not picked yet
+    coopScore: '', // co-op games: optional team score
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
     notes: '',
   };
@@ -448,8 +468,14 @@ function draftPlayers() {
 function draftPlaying() {
   return draftPlayers().filter((p) => !draft.out.includes(p.id));
 }
-/** How many places to offer: one per player who played, but never more than the game is for. */
+/** Is the game in the form cooperative? (An edited co-op game stays one even if the library changed since.) */
+function draftIsCoop() {
+  const editing = state.editingRecord;
+  return isCoopGame(gameById(draft.gameId)) || Boolean(editing?.coop && draft.gameId === editing.gameId);
+}
+/** How many places to offer: one per player who played, but never more than the game is for. Co-op games have none. */
 function placeCount() {
+  if (draftIsCoop()) return 0;
   const max = gameById(draft.gameId)?.maxPlayers;
   const n = draftPlaying().length;
   return max ? Math.min(n, max) : n;
@@ -460,11 +486,18 @@ function checkPlaces() {
   if (!draftPlayers().length) return { waiting: true, problem: 'Tick what this game counts for.' };
   const playing = draftPlaying();
   const game = gameById(draft.gameId);
-  if (playing.length < 2) return { problem: 'At least two players have to play. Untick “Sat out” for everyone who did.' };
+  const coop = draftIsCoop();
+  if (playing.length < (coop ? 1 : 2)) {
+    return { problem: `At least ${coop ? 'one player has' : 'two players have'} to play. Untick “Sat out” for everyone who did.` };
+  }
   if (game?.maxPlayers && playing.length > game.maxPlayers) {
     return { problem: `${game.name} is for up to ${plural(game.maxPlayers, 'player')}. Mark ${playing.length - game.maxPlayers} more as sat out.` };
   }
   if (game?.minPlayers && playing.length < game.minPlayers) return { problem: `${game.name} needs at least ${plural(game.minPlayers, 'player')}.` };
+  if (coop) {
+    if (draft.coopWon == null) return { waiting: true, problem: 'Did you win or lose?' };
+    return { results: playing.map((p) => ({ playerId: p.id })) };
+  }
   const missing = playing.filter((p) => !draft.places[p.id]);
   if (missing.length) return { waiting: true, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
   const entries = playing.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
@@ -509,7 +542,8 @@ function renderRecord(root) {
       <div id="expansion-picker"></div>
 
       <fieldset>
-        <legend>Finishing places</legend>
+        <legend id="places-legend">Finishing places</legend>
+        <div id="coop-result"></div>
         <label class="turn-toggle"><input type="checkbox" data-role="turns-on" ${draft.turnsOn ? 'checked' : ''}><span>Turn order <em>note who went 1st, 2nd…</em></span></label>
         <div class="turn-box" id="turn-box" hidden>
           <p class="muted small turn-hint">Drag the players into the order they played, first at the top.</p>
@@ -540,12 +574,15 @@ function renderRecord(root) {
   form.addEventListener('input', (e) => {
     const { name, value } = e.target;
     if (['date', 'gameId', 'notes'].includes(name)) draft[name] = value;
+    if (name === 'coop-score') draft.coopScore = value;
     if (name === 'gameId') {
       draft.expansions = null; // a different game: tick all of its expansions again
       draft.roles = {};
       draft.setup = {};
       draft.turnOrder = [];
       draft.turnsOn = usedTurnOrder(value);
+      draft.coopWon = null;
+      draft.coopScore = '';
       $('[data-role="turns-on"]').checked = draft.turnsOn;
       renderSetupPicker();
       renderExpansionPicker();
@@ -558,6 +595,12 @@ function renderRecord(root) {
       draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
       renderTournamentPicker();
       renderPlaceGrid();
+      return;
+    }
+    if (t.name === 'coop-won') {
+      draft.coopWon = t.value === 'won';
+      $('#record-error').textContent = '';
+      updatePlaces();
       return;
     }
     if (t.dataset.role === 'turns-on') {
@@ -656,9 +699,31 @@ function renderPlaceGrid() {
       </div>`;
     })
     .join('');
+  // Co-op games: no places, just who played and how it went.
+  const coop = draftIsCoop();
+  $('#places-legend').textContent = coop ? 'Who played' : 'Finishing places';
+  $('.turn-toggle').hidden = coop;
+  renderCoopResult();
   renderRolePickers();
   renderTurnList();
   updatePlaces();
+}
+
+/** Co-op games: did the group beat the game? Plus an optional team score. */
+function renderCoopResult() {
+  const box = $('#coop-result');
+  if (!box) return;
+  if (!draftIsCoop()) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = `<div class="coop-result">
+    <div class="seg coop-seg" role="radiogroup" aria-label="Result">
+      <label><input type="radio" name="coop-won" value="won" ${draft.coopWon === true ? 'checked' : ''}><span>Won together</span></label>
+      <label><input type="radio" name="coop-won" value="lost" ${draft.coopWon === false ? 'checked' : ''}><span>Lost</span></label>
+    </div>
+    <label class="field coop-score"><span>Team score <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>
+  </div>`;
 }
 
 /** Turn order: a small card per player who played, dragged into the order they took their turns. */
@@ -666,8 +731,8 @@ function renderTurnList() {
   const box = $('#turn-box');
   const list = $('#turn-list');
   if (!box || !list) return;
-  box.hidden = !draft.turnsOn;
-  if (!draft.turnsOn) return;
+  box.hidden = !draft.turnsOn || draftIsCoop();
+  if (box.hidden) return;
   const playing = draftPlaying().map((p) => p.id);
   // Keep the order already set, drop who sat out, and add newcomers at the end.
   draft.turnOrder = [...draft.turnOrder.filter((id) => playing.includes(id)), ...playing.filter((id) => !draft.turnOrder.includes(id))];
@@ -817,7 +882,10 @@ function updatePlaces() {
 
   const status = $('#place-status');
   const { waiting, problem, results } = checkPlaces();
-  if (results) {
+  if (results && draftIsCoop()) {
+    status.className = `place-status ${draft.coopWon ? 'good' : 'wait'}`;
+    status.textContent = draft.coopWon ? 'You won together!' : 'The game wins this time.';
+  } else if (results) {
     const winners = results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId));
     status.className = 'place-status good';
     status.textContent = winners.length > 1 ? `${joinNames(winners)} share the win!` : `${winners[0]} takes the win!`;
@@ -837,6 +905,7 @@ async function saveRecord() {
   const roles = rolesOf(gameById(draft.gameId));
   const tournaments = countsFor();
   const editing = state.editingRecord;
+  const coop = draftIsCoop();
   const record = {
     id: editing?.id ?? store.newId('r'),
     date: draft.date,
@@ -844,10 +913,14 @@ async function saveRecord() {
     tournaments,
     results: check.results.map((r) => {
       const role = draft.roles[r.playerId];
-      const turn = draft.turnsOn ? draft.turnOrder.indexOf(r.playerId) + 1 : 0;
+      const turn = draft.turnsOn && !coop ? draft.turnOrder.indexOf(r.playerId) + 1 : 0;
       return { ...r, ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
     }),
   };
+  if (coop) {
+    const score = draft.coopScore === '' ? null : Number(draft.coopScore);
+    record.coop = { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
+  }
   const owned = expansionsOf(gameById(draft.gameId));
   const used = owned.filter((e) => (draft.expansions ?? owned).includes(e));
   if (used.length) record.expansions = used;
@@ -860,8 +933,9 @@ async function saveRecord() {
   const extras = [...Object.entries(setup).map(([l, v]) => `${l}: ${v}`), ...(used.length ? [`with ${used.join(', ')}`] : [])];
   const withExp = extras.length ? ` (${extras.join('; ')})` : '';
   const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
+  const outcome = coop ? coopOutcome(record).toLowerCase() : `${winnersOf(record)} wins`;
   if (editing) {
-    const saved = await persist(`Edit ${name}${withExp} on ${record.date} for ${forWhat}: ${winnersOf(record)} wins`, (data) => {
+    const saved = await persist(`Edit ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
       const i = data.games.findIndex((g) => g.id === editing.id);
       if (i < 0) throw new Error('That game was deleted on another device, so there’s nothing to change.');
       data.games[i] = record; // same spot, so games on the same day keep their order
@@ -872,11 +946,11 @@ async function saveRecord() {
     location.hash = '#history';
     return;
   }
-  const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${winnersOf(record)} wins`, (data) => {
+  const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
     data.games.push(record);
   });
   if (!saved) return;
-  toast(`Saved! ${winnersOf(record)} wins ${name}.`);
+  toast(coop ? `Saved! ${name}: ${coopOutcome(record).toLowerCase()}.` : `Saved! ${winnersOf(record)} wins ${name}.`);
   draft = newDraft(draft);
   // Put the tournament this game counted for on top of the Leaderboard.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
@@ -889,13 +963,15 @@ function editResult(id) {
   if (!game) return;
   if (!state.editingRecord) newGameDraft = draft; // put the new-game form aside
   const players = gamePlayers(game);
-  state.editingRecord = { id, tournaments: [...(game.tournaments ?? [])], players };
+  state.editingRecord = { id, tournaments: [...(game.tournaments ?? [])], players, coop: Boolean(game.coop), gameId: game.gameId };
   draft = {
     date: game.date,
     gameId: game.gameId,
     tournaments: [...(game.tournaments ?? [])],
     out: [],
-    places: Object.fromEntries(game.results.map((r) => [r.playerId, r.rank])),
+    places: Object.fromEntries(game.results.filter((r) => r.rank).map((r) => [r.playerId, r.rank])),
+    coopWon: game.coop ? game.coop.won : null,
+    coopScore: game.coop?.score ?? '',
     expansions: [...(game.expansions ?? [])],
     roles: Object.fromEntries(game.results.filter((r) => r.role).map((r) => [r.playerId, r.role])),
     turnsOn: game.results.some((r) => r.turn),
@@ -939,7 +1015,7 @@ function renderHistory(root) {
 
 /** `upTo` is the tournament's games up to and including this one, for its number and the leader table after it. */
 function historyCardHTML(game, t, upTo) {
-  const snapshot = computeStandings(upTo, state.data.players);
+  const snapshot = computeStandings(competitive(upTo), state.data.players);
   const results = [...game.results].sort((a, b) => a.rank - b.rank);
   // What else it counted for, choices for the whole game (map, deck…) and expansions used, shown at the top.
   const also = (game.tournaments ?? [])
@@ -962,7 +1038,18 @@ function historyCardHTML(game, t, upTo) {
         <button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>
       </div>
     </header>
-    <ol class="result-list">${results
+    ${
+      game.coop
+        ? `<p class="coop-outcome ${game.coop.won ? 'won' : 'lost'}">${esc(coopOutcome(game))}</p>
+    <ul class="result-list">${game.results
+      .map(
+        (r) =>
+          `<li><span class="coop-mark ${game.coop.won ? 'won' : 'lost'}" aria-hidden="true">${game.coop.won ? '✓' : '✗'}</span>${avatar(r.playerId, 'sm')}<span>${esc(
+            playerName(r.playerId)
+          )}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`
+      )
+      .join('')}</ul>`
+        : `<ol class="result-list">${results
       .map(
         (r) => {
           // Turn order: a small numbered circle on the place badge's top-right corner.
@@ -972,9 +1059,13 @@ function historyCardHTML(game, t, upTo) {
           }</li>`;
         }
       )
-      .join('')}</ol>
+      .join('')}</ol>`
+    }
     ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
-    <details class="snapshot">
+    ${
+      game.coop || !snapshot.length
+        ? ''
+        : `<details class="snapshot">
       <summary>Leader table after this game</summary>
       <table class="mini">
         <thead><tr><th>#</th><th>Player</th><th class="c-num">Avg</th><th class="c-num">Wins</th></tr></thead>
@@ -982,7 +1073,8 @@ function historyCardHTML(game, t, upTo) {
           .map((s) => `<tr><td>${s.position}</td><td>${esc(s.name)}</td><td class="c-num">${s.avg.toFixed(2)}</td><td class="c-num">${s.wins}</td></tr>`)
           .join('')}</tbody>
       </table>
-    </details>
+    </details>`
+    }
   </article>`;
 }
 
@@ -1012,7 +1104,8 @@ function libraryStats() {
       {
         plays: games.length,
         last: games.reduce((latest, g) => (!latest || g.date > latest ? g.date : latest), null),
-        board: computeStandings(games, state.data.players),
+        board: computeStandings(competitive(games), state.data.players),
+        coop: games.filter((g) => g.coop),
         games,
       },
     ])
@@ -1073,9 +1166,22 @@ function playerRange(g) {
   return '';
 }
 
+/** A co-op game's record on its library card: how often the group won, and the best team score. */
+function coopBoardHTML(s) {
+  if (!s.coop.length) return '';
+  const won = s.coop.filter((g) => g.coop.won).length;
+  const scores = s.coop.map((g) => g.coop.score).filter((x) => x != null);
+  return `<div class="game-board coop-board">
+    <div class="gb-row gb-head"><span class="gb-title">Co-op record</span></div>
+    <p class="coop-line"><strong>${Math.round((100 * won) / s.coop.length)}%</strong> won · ${coopTally(s.coop)}${scores.length ? ` · best score ${Math.max(...scores)}` : ''}</p>
+    <p class="gb-foot">Played ${s.coop.length}× · last on ${fmtDate(s.coop.reduce((a, g) => (g.date > a ? g.date : a), ''))}</p>
+  </div>`;
+}
+
 function gameBoardHTML(s) {
   if (!s.plays) return '<div class="game-board unplayed">Not played yet. Who will be the first champion?</div>';
-  return `<div class="game-board">
+  if (!s.board.length) return coopBoardHTML(s); // only played as a co-op game
+  return coopBoardHTML(s) + `<div class="game-board">
     <div class="gb-row gb-head"><span class="gb-title">All-time leaderboard</span><span class="gb-num">Wins</span><span class="gb-num">Avg</span></div>
     <ol>${s.board
       .map(
@@ -1088,14 +1194,14 @@ function gameBoardHTML(s) {
         </li>`
       )
       .join('')}</ol>
-    <p class="gb-foot">Played ${s.plays}× · last on ${fmtDate(s.last)}</p>
+    <p class="gb-foot">Played ${s.plays - s.coop.length}× · last on ${fmtDate(s.last)}</p>
   </div>`;
 }
 
 /** How each faction/character has done in this game, if roles were recorded. */
 function roleStatsHTML(game, games) {
   const stats = new Map();
-  for (const record of games) {
+  for (const record of competitive(games)) {
     for (const r of record.results) {
       if (!r.role) continue;
       const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0, points: 0 };
@@ -1123,7 +1229,7 @@ function roleStatsHTML(game, games) {
 /** For games recorded with turn order: how each turn position does. Is going first an advantage? */
 function turnStatsHTML(games) {
   const stats = new Map();
-  for (const record of games) {
+  for (const record of competitive(games)) {
     for (const r of record.results) {
       if (!r.turn) continue;
       const s = stats.get(r.turn) ?? { turn: r.turn, played: 0, wins: 0, total: 0 };
@@ -1220,6 +1326,7 @@ function renderLibraryGrid() {
         g.playTime ? `~${g.playTime} min` : '',
         card ? plural(g.decks ?? 1, 'deck') : '',
         card && g.jokers ? 'Jokers' : '',
+        isCoopGame(g) ? 'Co-op' : '',
       ].filter(Boolean);
       const thumb = card
         ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
@@ -1535,6 +1642,7 @@ function openGameDialog(id = null, kind = 'board') {
   $('#game-dialog-title').textContent = game ? `Edit ${game.name}` : 'Add a game';
   for (const key of ['name', 'minPlayers', 'maxPlayers', 'playTime', 'notes', 'decks']) form.elements[key].value = game?.[key] ?? '';
   form.elements.jokers.checked = Boolean(game?.jokers);
+  form.elements.coop.checked = isCoopGame(game);
   setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
   const image = game?.image ?? '';
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
@@ -1590,6 +1698,7 @@ async function saveGameFromDialog() {
     kind: cards ? 'cards' : undefined,
     decks: cards ? (num(f.decks) ?? 1) : undefined,
     jokers: cards && f.jokers.checked ? true : undefined,
+    coop: f.coop.checked ? true : undefined,
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes

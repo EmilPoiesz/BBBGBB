@@ -17,6 +17,7 @@ Scores, standings and the game library for our board game nights, with friends o
 - Not everyone has to play every game. In **Record game**, mark anyone who didn't play as **Sat out**. The place buttons only go up to the number of players who played, and never past the game's maximum (Azul: 4).
 - Every game is scored from **1 (won) to 4 (last)**, however many played, with the places in between spread evenly. So 2nd of 8 scores 1.43 and 7th of 8 scores 3.57, and a bad night in a big game doesn't count more than in a small one.
 - Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
+- **Cooperative games** (tick **Cooperative** on the game in the Library) are recorded as a team result: **Won together** or **Lost**, plus an optional team score. They never count for the leaderboard averages. The home page shows the tournament's co-op record under the table, and the library card shows the group's win rate.
 - Optional: switch on **Turn order** in Record game and drag the players' cards into the order they played (arrow keys work too). History shows it as a small number on each place badge, and each library game gets a **By turn order** table, so you can see whether going first helps.
 - **Lowest average wins.** There's no minimum number of games.
 - Level on average? Most wins goes ahead, then most 2nd places, and so on, then whoever played more games.

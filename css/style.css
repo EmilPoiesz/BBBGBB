@@ -39,6 +39,7 @@
 
 /* ---------- Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; } /* hidden always wins over a display style */
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -791,6 +792,22 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .owner-opt em { font-style: normal; font-weight: 600; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .owner-opt.is-off { opacity: .45; cursor: not-allowed; }
 .place-grid:empty { display: none; }
+.place-options:empty { display: none; }
+/* Co-op games: a team result instead of places */
+.coop-result { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1.25rem; margin-bottom: 1rem; }
+.coop-seg span { padding-inline: 1.1rem; }
+.coop-score input { width: 8rem; }
+.coop-note { margin: .9rem 0 0; text-align: center; font-size: .92rem; }
+.coop-outcome { margin: .9rem 0 0; font-weight: 800; }
+.coop-outcome.won { color: var(--good); }
+.coop-outcome.lost { color: var(--bad); }
+.coop-mark { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 2px solid var(--ink); border-radius: 7px; font-weight: 800; font-size: .85rem; }
+.coop-mark.won { background: #d4f0ea; }
+.coop-mark.lost { background: #f6d6d0; }
+.coop-board .coop-line { margin: 0; padding: .65rem; font-size: .92rem; }
+.coop-board + .game-board { margin-top: .6rem; }
+.coop-opt { width: fit-content; }
+.coop-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
 
 /* Players page: a card per player, like the library; just the name until tapped */
 .player-grid { margin-bottom: 1.75rem; }
@@ -865,8 +882,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .place-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "player out" "options options" "role role";
-    row-gap: .5rem;
+    row-gap: 0; /* spacing comes from the items below, so rows without them stay compact */
   }
+  .place-row > .place-options, .place-row > .role-slot { margin-top: .5rem; }
   .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
   .role-slot select { width: 100%; }

@@ -17,17 +17,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-24.24">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-24.27">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-24.24",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-24.24",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-24.24"
+        "./js/store.js": "./js/store.js?v=2026-12-24.27",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-24.27",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-24.27"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-24.24"></script>
+  <script type="module" src="js/app.js?v=2026-12-24.27"></script>
 </head>
 <body>
   <header class="site-header">
@@ -127,6 +127,7 @@
         <div id="setup-list" class="setup-list"></div>
         <button type="button" class="btn small" data-action="add-setup-choice">+ Add a choice</button>
       </details>
+      <label class="owner-opt coop-opt"><input type="checkbox" name="coop"><span>Cooperative <em>everyone plays together against the game</em></span></label>
       <div class="form-grid three">
         <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
         <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>
