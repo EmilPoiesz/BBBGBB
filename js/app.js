@@ -20,10 +20,12 @@ const state = {
   libSort: 'name',
   editingGameId: null,
   editingPlayerId: null,
+  editingRecord: null, // a game from History open in the record form: { id, tournaments, players } as it was
   returnToRecord: false,
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
+let newGameDraft = null; // the new-game form, put aside while a game from History is being edited
 let dialogImage = '';   // picture currently shown in the add/edit game dialog
 let dialogCredit = '';  // who made that picture, when it came from the picture search
 let pictureResults = [];
@@ -399,11 +401,16 @@ function defaultCountsFor() {
   if (!lead) return [];
   return [lead, ...running.filter((t) => t !== lead && isSubset(rosterIds(lead), rosterIds(t)))].map((t) => t.id);
 }
+/** Running tournaments, plus (when editing) the ones the game already counted for, even if they've finished since. */
+function canCountFor(id) {
+  const t = tournamentById(id);
+  return Boolean(t && (t.open || state.editingRecord?.tournaments.includes(id)));
+}
 /** What the game in the form counts for: the ticked running tournaments, as long as they share two players or more. */
 function countsFor() {
   const kept = [];
   let common = null;
-  for (const id of (draft.tournaments ?? defaultCountsFor()).filter((x) => tournamentById(x)?.open)) {
+  for (const id of (draft.tournaments ?? defaultCountsFor()).filter(canCountFor)) {
     const next = common ? intersect(common, rosterIds(tournamentById(id))) : rosterIds(tournamentById(id));
     if (next.length < 2) continue;
     kept.push(id);
@@ -414,7 +421,10 @@ function countsFor() {
 /** Who can be placed: the players in everything the game counts for. */
 function draftPlayers() {
   const [first, ...rest] = countsFor().map(tournamentById);
-  return rest.reduce((ids, t) => intersect(ids, rosterIds(t)), rosterIds(first)).map(playerById);
+  const ids = rest.reduce((acc, t) => intersect(acc, rosterIds(t)), rosterIds(first));
+  // When editing, keep everyone who played it, even if they've left the tournament since.
+  if (first && state.editingRecord) for (const id of state.editingRecord.players) if (!ids.includes(id) && playerById(id)) ids.push(id);
+  return ids.map(playerById);
 }
 /** Who played: those players, minus anyone marked as sat out. */
 function draftPlaying() {
@@ -449,7 +459,8 @@ function renderRecord(root) {
     root.innerHTML = emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Players page.', '#players', 'Go to sign-in');
     return;
   }
-  if (!openTournaments().length) {
+  const editing = state.editingRecord;
+  if (!editing && !openTournaments().length) {
     root.innerHTML = emptyState('Nothing running', 'Every game counts for a tournament or a season. Start one first and pick who’s playing.', '#tournaments', 'Start a tournament');
     return;
   }
@@ -459,8 +470,12 @@ function renderRecord(root) {
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>Record a game</h1>
-        <p class="sub">Tick what the game counts for, then tap each player’s finishing place. Didn’t play? Mark them as sat out. A tie? Give both players the same place.</p>
+        <h1>${editing ? 'Edit game' : 'Record a game'}</h1>
+        <p class="sub">${
+          editing
+            ? 'Change anything and save. It stays in History in the same place, unless you change its date.'
+            : 'Tick what the game counts for, then tap each player’s finishing place. Didn’t play? Mark them as sat out. A tie? Give both players the same place.'
+        }</p>
       </div>
     </div>
     <form class="card form" id="record-form" novalidate>
@@ -492,7 +507,10 @@ function renderRecord(root) {
 
       <div class="form-foot">
         <p class="form-error" id="record-error" role="alert"></p>
-        <button class="btn primary big" type="submit">Save result</button>
+        <div class="btn-row">
+          ${editing ? '<button class="btn ghost big" type="button" data-action="cancel-edit">Cancel</button>' : ''}
+          <button class="btn primary big" type="submit">${editing ? 'Save changes' : 'Save result'}</button>
+        </div>
       </div>
     </form>`;
 
@@ -560,13 +578,13 @@ function renderTournamentPicker() {
   const common = chosen.length ? draftPlayers().map((p) => p.id) : null;
   let blocked = 0;
   const options = tournamentsInOrder()
-    .filter((t) => t.open)
+    .filter((t) => canCountFor(t.id))
     .map((t) => {
       const fits = !common || chosen.includes(t.id) || intersect(common, rosterIds(t)).length >= 2;
       if (!fits) blocked++;
       return `<label class="owner-opt ${fits ? '' : 'is-off'}" ${fits ? '' : 'title="Not enough players in common"'}>
         <input type="checkbox" data-role="tournament" value="${esc(t.id)}" ${chosen.includes(t.id) ? 'checked' : ''} ${fits ? '' : 'disabled'}>
-        <span>${esc(t.name)}</span>${isSeason(t) ? '<em>season</em>' : ''}</label>`;
+        <span>${esc(t.name)}</span>${isSeason(t) ? '<em>season</em>' : ''}${t.open ? '' : '<em>finished</em>'}</label>`;
     })
     .join('');
   const hint = !chosen.length
@@ -714,8 +732,9 @@ async function saveRecord() {
 
   const roles = rolesOf(gameById(draft.gameId));
   const tournaments = countsFor();
+  const editing = state.editingRecord;
   const record = {
-    id: store.newId('r'),
+    id: editing?.id ?? store.newId('r'),
     date: draft.date,
     gameId: draft.gameId,
     tournaments,
@@ -736,6 +755,18 @@ async function saveRecord() {
   const extras = [...Object.entries(setup).map(([l, v]) => `${l}: ${v}`), ...(used.length ? [`with ${used.join(', ')}`] : [])];
   const withExp = extras.length ? ` (${extras.join('; ')})` : '';
   const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
+  if (editing) {
+    const saved = await persist(`Edit ${name}${withExp} on ${record.date} for ${forWhat}: ${winnersOf(record)} wins`, (data) => {
+      const i = data.games.findIndex((g) => g.id === editing.id);
+      if (i < 0) throw new Error('That game was deleted on another device, so there’s nothing to change.');
+      data.games[i] = record; // same spot, so games on the same day keep their order
+    });
+    if (!saved) return;
+    toast(`Saved changes to ${name}.`);
+    stopEditing();
+    location.hash = '#history';
+    return;
+  }
   const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${winnersOf(record)} wins`, (data) => {
     data.games.push(record);
   });
@@ -745,6 +776,35 @@ async function saveRecord() {
   // Put the tournament this game counted for on top of the Leaderboard.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
   location.hash = '#home';
+}
+
+/** Open a game from History in the record form, filled in as it was recorded. */
+function editResult(id) {
+  const game = state.data.games.find((g) => g.id === id);
+  if (!game) return;
+  if (!state.editingRecord) newGameDraft = draft; // put the new-game form aside
+  const players = gamePlayers(game);
+  state.editingRecord = { id, tournaments: [...(game.tournaments ?? [])], players };
+  draft = {
+    date: game.date,
+    gameId: game.gameId,
+    tournaments: [...(game.tournaments ?? [])],
+    out: [],
+    places: Object.fromEntries(game.results.map((r) => [r.playerId, r.rank])),
+    expansions: [...(game.expansions ?? [])],
+    roles: Object.fromEntries(game.results.filter((r) => r.role).map((r) => [r.playerId, r.role])),
+    setup: { ...(game.setup ?? {}) },
+    notes: game.notes ?? '',
+  };
+  draft.out = draftPlayers().map((p) => p.id).filter((pid) => !players.includes(pid)); // in the tournament, but didn't play
+  location.hash = '#record';
+}
+/** Leave edit mode and bring back the new-game form as it was. */
+function stopEditing() {
+  if (!state.editingRecord) return;
+  state.editingRecord = null;
+  draft = newGameDraft;
+  newGameDraft = null;
 }
 
 /* =========================================================================
@@ -791,7 +851,10 @@ function historyCardHTML(game, t, upTo) {
         <p class="meta">${fmtDate(game.date, 'long')} · ${esc(t.name)}, game ${upTo.length}</p>
         ${choices ? `<div class="game-choices">${choices}</div>` : ''}
       </div>
-      <button class="btn small ghost danger needs-edit" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>
+      <div class="gc-actions needs-edit">
+        <button class="btn small ghost" data-action="edit-result" data-id="${esc(game.id)}">Edit</button>
+        <button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>
+      </div>
     </header>
     <ol class="result-list">${results
       .map(
@@ -2011,6 +2074,7 @@ function route() {
   const renamed = { crew: 'players', leaderboard: 'home' }; // old addresses from bookmarks
   const name = renamed[hash] ?? hash;
   state.view = VIEWS[name] ? name : 'home';
+  if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
   document.title = `${VIEWS[state.view].title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
@@ -2066,6 +2130,13 @@ document.addEventListener('click', async (e) => {
       break;
     case 'delete-result':
       deleteResult(id);
+      break;
+    case 'edit-result':
+      editResult(id);
+      break;
+    case 'cancel-edit':
+      stopEditing();
+      location.hash = '#history';
       break;
     case 'show-board':
       state.board = el.dataset.board;

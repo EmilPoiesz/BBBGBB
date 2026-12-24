@@ -9,6 +9,7 @@ Scores, standings and the game library for our board game nights, with friends o
 - Start them, pick who's in and finish them on the **Tournaments** tab. You can add or remove players at any time.
 - A game counts for the tournaments it's ticked for, and you can only place players who are in all of them. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.
 - Tap the **BBBGBB banner** at the top for the home page: the leaderboard of one tournament at a time. Pick the tournament or season to show from the **Showing** menu: running ones first, then finished ones. History has the same menu.
+- Made a mistake? On **History**, the scorekeeper can **Edit** a game (date, game, places, who sat out, what it counts for, roles, setup, notes) or **Delete** it, even after its tournament has finished.
 - **Finish** a tournament to crown the winner. After that, new games stop counting for it.
 
 ## Scoring

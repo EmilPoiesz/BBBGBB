@@ -407,6 +407,7 @@ legend { padding: 0 .4rem; }
 .history-list { display: grid; gap: 1.15rem; }
 .game-card { padding: 1.1rem 1.35rem; border-left: 14px solid var(--accent, var(--yellow)); }
 .game-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.gc-actions { display: flex; gap: .4rem; flex: none; }
 .game-title { font-size: 1.3rem; font-weight: 800; }
 .meta { margin: .2rem 0 0; color: var(--muted); font-size: .9rem; }
 /* One player per row, in finishing order; roles line up in their own column. */
@@ -813,6 +814,15 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .mini td { overflow-wrap: anywhere; }
 }
 /* Narrow phones (345 px wide is the one to test at): six tabs on two rows */
+@media (max-width: 560px) {
+  /* History cards: the date line gets the full width, Edit and Delete go under it */
+  .game-card-head { flex-wrap: wrap; gap: .6rem; }
+  .game-card-head > div:first-child { flex: 1 1 100%; }
+  /* Edit game: Cancel and Save side by side */
+  .form-foot .btn-row { flex-wrap: nowrap; width: 100%; }
+  .form-foot .btn-row .btn { white-space: nowrap; padding-inline: 1rem; }
+  .form-foot .btn-row .btn.primary { flex: 1; }
+}
 @media (max-width: 400px) {
   .tabs { gap: .2rem; }
   .tab { padding: .3rem .55rem; font-size: .85rem; }
