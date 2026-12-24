@@ -348,25 +348,29 @@
           "playerId": "p-robin",
           "rank": 1,
           "points": 1,
-          "role": "Renegade"
+          "role": "Renegade",
+          "turn": 3
         },
         {
           "playerId": "p-066ee793",
           "rank": 2,
           "points": 2,
-          "role": "Sheriff"
+          "role": "Sheriff",
+          "turn": 1
         },
         {
           "playerId": "p-02f979d1",
           "rank": 3,
           "points": 3,
-          "role": "Outlaw"
+          "role": "Outlaw",
+          "turn": 2
         },
         {
           "playerId": "p-11579f94",
           "rank": 4,
           "points": 4,
-          "role": "Outlaw"
+          "role": "Outlaw",
+          "turn": 4
         }
       ]
     },
