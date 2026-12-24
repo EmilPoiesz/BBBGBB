@@ -203,14 +203,6 @@
     {
       "id": "g-6bd9875d",
       "name": "Amerikaner",
-      "owners": [
-        "p-robin",
-        "p-aa778702",
-        "p-03e36b71",
-        "p-066ee793",
-        "p-02f979d1",
-        "p-11579f94"
-      ],
       "minPlayers": 3,
       "maxPlayers": 4,
       "playTime": 45,
