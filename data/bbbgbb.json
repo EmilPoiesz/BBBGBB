@@ -388,6 +388,46 @@
           "points": 5
         }
       ]
+    },
+    {
+      "id": "r-38e11bef",
+      "date": "2026-12-22",
+      "gameId": "g-6e5d6b8c",
+      "tournaments": [
+        "t-3507b043"
+      ],
+      "results": [
+        {
+          "playerId": "p-robin",
+          "rank": 1,
+          "points": 1
+        },
+        {
+          "playerId": "p-066ee793",
+          "rank": 2,
+          "points": 2
+        },
+        {
+          "playerId": "p-02f979d1",
+          "rank": 2,
+          "points": 2
+        },
+        {
+          "playerId": "p-11579f94",
+          "rank": 2,
+          "points": 2
+        },
+        {
+          "playerId": "p-aa778702",
+          "rank": 5,
+          "points": 5
+        },
+        {
+          "playerId": "p-03e36b71",
+          "rank": 5,
+          "points": 5
+        }
+      ]
     }
   ]
 }
