@@ -377,7 +377,8 @@
           "points": 2,
           "turn": 2
         }
-      ]
+      ],
+      "winnerOnly": true
     }
   ]
 }
