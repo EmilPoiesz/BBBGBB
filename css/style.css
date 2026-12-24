@@ -674,6 +674,88 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .toast.error { box-shadow: 4px 4px 0 var(--red); }
 .toast.pending { box-shadow: 4px 4px 0 var(--blue); }
 
+/* ---------- Tournaments and seasons ---------- */
+.board-empty { margin: 0; color: var(--muted); }
+.finish-row { display: grid; justify-items: center; gap: .5rem; margin-top: 2rem; text-align: center; }
+.finish-row p { margin: 0; }
+.board-empty a { color: var(--blue); font-weight: 700; }
+.rule-note.uneven { color: var(--bad); font-weight: 600; margin-bottom: .5rem; }
+
+.tb-crown { width: 34px; height: auto; flex: none; }
+.live-dot {
+  flex: none;
+  width: .85rem;
+  height: .85rem;
+  border-radius: 50%;
+  background: var(--red);
+  border: 2px solid var(--ink);
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+@keyframes live-pulse { 50% { box-shadow: 0 0 0 5px rgba(224, 79, 57, .25); } }
+.chip.tourney { background: var(--leader-tint); font-size: .76rem; }
+.chip.tourney::before { content: '★ '; }
+.chip.owned { background: #d4f0ea; font-size: .76rem; }
+
+/* Record form: what the game counts for */
+.form-grid.two { grid-template-columns: 190px minmax(0, 1fr); }
+#record-form > div:empty { display: none; } /* pickers with nothing to show for this game */
+.tourney-pick .muted { margin: .45rem 0 0; }
+.tourney-pick .owner-opt { padding-left: .6rem; }
+.tourney-pick .field-hint { margin-left: .25rem; }
+.owner-opt em { font-style: normal; font-weight: 600; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.owner-opt.is-off { opacity: .45; cursor: not-allowed; }
+.place-grid:empty { display: none; }
+
+/* Players page: a card per player, like the library; just the name until tapped */
+.player-grid { margin-bottom: 1.75rem; }
+.player-card > summary { list-style: none; cursor: pointer; }
+.player-card > summary::-webkit-details-marker { display: none; }
+@media (hover: hover) {
+  .player-card > summary:hover .lib-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+}
+.pc-head { display: flex; gap: .9rem; align-items: center; padding: .85rem 1.15rem; }
+.pc-head .lib-name { flex: 1; min-width: 0; }
+.player-card .pc-tile { width: 3.5rem; }
+.pc-tile .lib-fallback { font-size: 1.3rem; }
+.player-card[open] > summary .pc-head { border-bottom: 2px dashed var(--line-soft); }
+.pc-body { padding-top: .9rem; gap: .9rem; }
+.pc-section { display: grid; gap: .45rem; }
+#player-earlier { margin: .45rem 0 0; }
+#player-earlier:empty { display: none; }
+
+/* Tournaments page */
+.new-tourney { margin-bottom: 1.75rem; }
+.new-tourney h2 { font-size: 1.2rem; }
+.new-tourney .add-inline { margin-top: .75rem; max-width: 26rem; }
+.seg { display: inline-flex; border: 2.5px solid var(--ink); border-radius: 999px; overflow: hidden; width: fit-content; }
+.seg label { cursor: pointer; position: relative; }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg-hint { margin: .15rem 0 0; }
+.seg span { display: block; padding: .45rem 1rem; font-weight: 700; }
+.seg label + label span { border-left: 2.5px solid var(--ink); }
+.seg input:checked + span { background: var(--yellow); }
+.seg input:focus-visible + span { outline: 3px solid var(--blue); outline-offset: -3px; }
+.tourney-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.35rem; align-items: start; }
+.tourney-card { display: grid; gap: .9rem; }
+.tourney-card.is-done { background: #fffdf6; }
+.tc-head { display: flex; align-items: center; gap: .75rem; }
+.tc-head .crew-who input { min-height: 2.3rem; padding: .3rem .6rem; font-weight: 700; }
+.tc-head .muted { font-size: .88rem; }
+.tc-fact { display: grid; gap: .4rem; }
+.tourney-card .owner-opt { padding: .2rem .65rem .2rem .3rem; font-size: .88rem; }
+.tourney-mark { width: 2.4rem; display: flex; justify-content: center; flex: none; }
+.player-chip { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; font-size: .9rem; margin-right: .5rem; }
+
+@media (max-width: 760px) {
+  .form-grid.two { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .tourney-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
+}
+
 /* ---------- Footer ---------- */
 .site-footer { padding: 1.5rem 0 2rem; text-align: center; font-size: .85rem; color: var(--muted); }
 
@@ -699,12 +781,25 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
     grid-template-areas: "player pts" "options options" "role role";
     row-gap: .5rem;
   }
-  .place-options { display: grid; grid-template-columns: repeat(var(--places, 4), minmax(0, 1fr)); }
-  .place-opt span { min-width: 0; }
+  .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
+  .place-opt span { min-width: 0; padding: 0 .2rem; }
   .role-slot select { width: 100%; }
   .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }
   .form-grid.three { grid-template-columns: 1fr 1fr; }
+  /* Long names wrap instead of being cut off or pushing cards wider than the screen */
+  .stat-value.sm { white-space: normal; overflow: visible; overflow-wrap: break-word; }
+  .history-list { grid-template-columns: minmax(0, 1fr); }
+  .game-card { padding: 1rem; border-left-width: 10px; }
+  .mini th, .mini td { padding: .4rem .5rem; }
+  .mini td { overflow-wrap: anywhere; }
+}
+/* Narrow phones (345 px wide is the one to test at): six tabs on two rows */
+@media (max-width: 400px) {
+  .tabs { gap: .2rem; }
+  .tab { padding: .3rem .55rem; font-size: .85rem; }
+  .pad { padding: 1.1rem 1rem; }
+  .tourney-card .btn-row .btn { padding-inline: .65rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

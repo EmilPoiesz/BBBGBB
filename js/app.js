@@ -13,11 +13,13 @@ const state = {
   sha: null,         // GitHub's version id of the data file (scorekeeper)
   connectError: '',  // why GitHub couldn't be reached on load
   saving: false,
-  view: 'leaderboard',
-  season: null,      // season shown on Leaderboard / History
+  testBase: false,   // local testing started from data/local-test.json instead of the real data
+  view: 'home',
+  board: null,       // id of the tournament on top of the Leaderboard and shown in History (null: the newest running one)
   libQuery: '',
   libSort: 'name',
   editingGameId: null,
+  editingPlayerId: null,
   returnToRecord: false,
 };
 
@@ -105,11 +107,51 @@ function placeBadge(rank) {
 function winnersOf(game) {
   return joinNames(game.results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId)));
 }
-function seasonGames(season) {
-  return state.data.games.filter((g) => g.season === season);
+/* Tournaments: every competition, from one game night to a months-long season.
+   Each has its own players, and a game counts for every tournament in its `tournaments`. */
+const tournamentById = (id) => state.data.tournaments.find((t) => t.id === id);
+const isSeason = (t) => t?.kind === 'season';
+const kindName = (t) => (isSeason(t) ? 'season' : 'tournament');
+const openTournaments = () => state.data.tournaments.filter((t) => t.open);
+/** Running ones first, newest first within each group. */
+function tournamentsInOrder() {
+  const newest = [...state.data.tournaments].reverse();
+  return [...newest.filter((t) => t.open), ...newest.filter((t) => !t.open)];
 }
-function filterSeason() {
-  return state.data.seasons.includes(state.season) ? state.season : state.data.currentSeason;
+function tournamentGames(id) {
+  return state.data.games.filter((g) => g.tournaments?.includes(id));
+}
+const rosterIds = (t) => (t?.players ?? []).filter(playerById);
+const sameIds = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
+const gamePlayers = (game) => game.results.map((r) => r.playerId);
+/** Who's ahead (running) or who won (finished): names of everyone in 1st place, or '' with no games. */
+function tournamentLeaders(id) {
+  const rows = computeStandings(tournamentGames(id), state.data.players);
+  return joinNames(rows.filter((r) => r.position === 1).map((r) => r.name));
+}
+function dateSpan(games) {
+  if (!games.length) return '';
+  const dates = games.map((g) => g.date).sort();
+  const [first, last] = [dates[0], dates.at(-1)];
+  return first === last ? fmtDate(first) : `${fmtDate(first, 'short')} – ${fmtDate(last)}`;
+}
+/** One line about a tournament: "Running · 3 games · Kim leads" or "Finished · won by Kim · 4 games · 24 Dec 2026". */
+function tournamentSummary(t) {
+  const games = tournamentGames(t.id);
+  const leaders = tournamentLeaders(t.id);
+  const kind = isSeason(t) ? 'Season' : 'Tournament';
+  if (t.open) {
+    const lead = leaders ? ` · ${leaders} ${leaders.includes('&') ? 'lead' : 'leads'}` : '';
+    return `${kind} · running · ${games.length ? plural(games.length, 'game') : 'no games yet'}${lead}`;
+  }
+  return games.length ? `${kind} · finished · won by ${leaders} · ${plural(games.length, 'game')} · ${dateSpan(games)}` : `${kind} · finished · no games`;
+}
+/** The tournament the Leaderboard puts on top and History shows: the one picked, else the newest running one. */
+function selectedTournament() {
+  const picked = tournamentById(state.board);
+  if (picked) return picked;
+  const order = tournamentsInOrder();
+  return order.find((t) => t.open && !isSeason(t)) ?? order.find((t) => t.open) ?? order[0] ?? null;
 }
 
 const crown = (cls = 'crown') =>
@@ -199,52 +241,76 @@ function updateBanner() {
         <button class="btn small primary" data-action="reload">Try again</button>
         <button class="btn small ghost" data-action="sign-out">Sign out</button>
       </span>`;
-  } else if (state.mode === 'local') {
-    html = `<span><strong>Local test mode.</strong> Changes are saved in this browser only, not on GitHub.</span>${
-      localIsChanged() ? '<span class="banner-actions"><button class="btn small ghost" data-action="discard">Reset test data</button></span>' : ''
-    }`;
   }
   el.hidden = !html;
   el.innerHTML = html ? `<div class="wrap banner-inner">${html}</div>` : '';
 }
 
-function seasonPicker(current) {
-  const options = state.data.seasons
-    .map((s) => `<option value="${esc(s)}" ${s === current ? 'selected' : ''}>${esc(s)}${s === state.data.currentSeason ? ' (current)' : ''}</option>`)
-    .join('');
-  return `<label class="field"><span>Season</span><select data-role="season-filter">${options}</select></label>`;
+/** Home and History: pick a tournament or season. Running ones first, then finished ones. */
+function tournamentPickerHTML(current) {
+  const order = tournamentsInOrder();
+  const option = (t) => `<option value="${esc(t.id)}" ${t === current ? 'selected' : ''}>${esc(t.name)}${isSeason(t) ? ' (season)' : ''}</option>`;
+  const group = (label, list) => (list.length ? `<optgroup label="${label}">${list.map(option).join('')}</optgroup>` : '');
+  return `<label class="field"><span>Showing</span><select data-role="board-filter">${group('Running', order.filter((t) => t.open))}${group(
+    'Finished',
+    order.filter((t) => !t.open)
+  )}</select></label>`;
 }
-function bindSeasonPicker(root) {
-  $('[data-role="season-filter"]', root)?.addEventListener('change', (e) => {
-    state.season = e.target.value;
+function bindBoardPicker(root) {
+  $('[data-role="board-filter"]', root)?.addEventListener('change', (e) => {
+    state.board = e.target.value || null;
+    if (draft) draft.tournaments = null; // the record form follows what's on top of the Leaderboard
     render();
   });
 }
 
+
 /* =========================================================================
-   Leaderboard (one season at a time)
+   Home (tap the banner): the leaderboard of the selected tournament
    ========================================================================= */
-function renderLeaderboard(root) {
-  const season = filterSeason();
-  const games = seasonGames(season);
-  const rows = standingsWithMovement(games, state.data.players);
+function renderHome(root) {
+  const t = selectedTournament();
   const head = `
     <div class="view-head">
       <div>
         <h1>Leaderboard</h1>
-        <p class="sub">Lowest score wins the season. 1st place scores 1 point, 2nd scores 2, and so on.</p>
+        <p class="sub">Lowest score wins. 1st place scores 1 point, 2nd scores 2, and so on.</p>
       </div>
-      ${seasonPicker(season)}
+      ${t ? tournamentPickerHTML(t) : ''}
     </div>`;
 
+  root.innerHTML = t
+    ? head + boardSectionHTML(t)
+    : head + emptyState('Nothing running', 'Start a tournament or a season and pick who’s playing.', '#tournaments', 'Go to tournaments');
+  bindBoardPicker(root);
+}
+
+/** One tournament's standings, tie rule and stats (its name is in the Showing menu above). */
+function boardSectionHTML(t) {
+  const games = tournamentGames(t.id);
+  const rows = standingsWithMovement(games, state.data.players);
+  const uneven = new Set(rows.map((r) => r.played)).size > 1;
+  let body;
   if (!rows.length) {
-    root.innerHTML = head + emptyState('No battles yet', `Nothing recorded in ${season} so far.`, canEdit() ? '#record' : '', 'Record a game');
+    const names = joinNames(rosterIds(t).map(playerName));
+    body = `<p class="card pad board-empty">No games yet.${names ? ` Playing: ${esc(names)}.` : ''}${canEdit() ? ' <a href="#record">Record the first one</a>' : ''}</p>`;
   } else {
-    root.innerHTML = head + standingsHTML(rows) +
-      `<p class="rule-note">Level on points? Most wins goes ahead, then most 2nd places, and so on.</p>` +
-      statsHTML(games, rows);
+    body =
+      standingsHTML(rows) +
+      (uneven
+        ? '<p class="rule-note uneven">Not everyone has played the same number of games, so points don’t compare fairly here. Look at average place instead.</p>'
+        : '') +
+      `<p class="rule-note">Level on points? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
   }
-  bindSeasonPicker(root);
+  // Finishing comes last on the page, out of the way until the night is over.
+  const finish =
+    t.open && !isSeason(t)
+      ? `<div class="finish-row needs-edit">
+          <button class="btn" data-action="finish-tournament" data-id="${esc(t.id)}">Finish &amp; crown the winner</button>
+          <p class="muted small">After this, new games stop counting for ${esc(t.name)}.</p>
+        </div>`
+      : '';
+  return `<section class="board-section">${body}${finish}</section>`;
 }
 
 function statsHTML(games, rows) {
@@ -315,9 +381,9 @@ function standingsHTML(rows) {
 function newDraft(previous) {
   return {
     date: previous?.date ?? todayISO(),
-    season: previous?.season ?? state.data.currentSeason,
     gameId: '',
-    places: {}, // playerId → place (1..4)
+    tournaments: null, // what it counts for; null = the usual pick (defaultCountsFor)
+    places: {}, // playerId → place (1, 2, 3…)
     expansions: null, // expansions used; null = all the expansions owned for the chosen game
     roles: {}, // playerId → role (faction, character…) for games that have them
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
@@ -325,9 +391,35 @@ function newDraft(previous) {
   };
 }
 
+/**
+ * What a new game counts for unless the scorekeeper changes it: the tournament on top of the Leaderboard
+ * (or the newest running one), plus every running one with exactly the same players.
+ */
+function defaultCountsFor() {
+  const picked = tournamentById(state.board);
+  const running = tournamentsInOrder().filter((t) => t.open);
+  // the one on the home page if it's still running, else the newest running tournament, else a running season
+  const lead = (picked?.open && picked) || running.find((t) => !isSeason(t)) || running[0];
+  if (!lead) return [];
+  return openTournaments()
+    .filter((t) => sameIds(rosterIds(t), rosterIds(lead)))
+    .map((t) => t.id);
+}
+/** What the game in the form counts for. They all have the same players: the first one ticked sets them. */
+function countsFor() {
+  const ids = (draft.tournaments ?? defaultCountsFor()).filter((id) => tournamentById(id)?.open);
+  const first = rosterIds(tournamentById(ids[0]));
+  return ids.filter((id) => sameIds(rosterIds(tournamentById(id)), first));
+}
+/** Who played the game in the form: the players of what it counts for. */
+function draftPlayers() {
+  return rosterIds(tournamentById(countsFor()[0])).map(playerById);
+}
+
 /** Where the place picker stands: missing players, a problem, or valid results. */
 function checkPlaces() {
-  const players = state.data.players;
+  const players = draftPlayers();
+  if (!players.length) return { missing: [], problem: 'Tick what this game counts for.' };
   const missing = players.filter((p) => !draft.places[p.id]);
   if (missing.length) {
     return { missing, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
@@ -339,28 +431,25 @@ function checkPlaces() {
 
 function renderRecord(root) {
   if (!canEdit()) {
-    root.innerHTML = emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Crew page.', '#crew', 'Go to sign-in');
+    root.innerHTML = emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Players page.', '#players', 'Go to sign-in');
     return;
   }
-  if (state.data.players.length < 2) {
-    root.innerHTML = emptyState('Not enough players', 'A battle needs at least two players. Add the crew on the Crew page.', '#crew', 'Go to the crew');
+  if (!openTournaments().length) {
+    root.innerHTML = emptyState('Nothing running', 'Every game counts for a tournament or a season. Start one first and pick who’s playing.', '#tournaments', 'Start a tournament');
     return;
   }
   if (!draft) draft = newDraft();
-  if (!state.data.seasons.includes(draft.season)) draft.season = state.data.currentSeason;
   const library = [...state.data.library].sort(byName);
-  const players = state.data.players;
-  const places = players.map((_, i) => i + 1);
 
   root.innerHTML = `
     <div class="view-head">
       <div>
         <h1>Record a game</h1>
-        <p class="sub">For games all ${players.length} of you played. Tap each player’s finishing place and the points are filled in. A tie? Give both players the same place.</p>
+        <p class="sub">Tick what the game counts for, then tap each player’s finishing place and the points are filled in. A tie? Give both players the same place.</p>
       </div>
     </div>
     <form class="card form" id="record-form" novalidate>
-      <div class="form-grid">
+      <div class="form-grid two">
         <label class="field"><span>Date</span><input type="date" name="date" value="${esc(draft.date)}" required></label>
         <div class="field">
           <label for="record-game">Game</label>
@@ -370,34 +459,15 @@ function renderRecord(root) {
           </select>
           <a class="field-hint" href="#library" data-action="add-game-from-record">Not in the library? Add it</a>
         </div>
-        <label class="field"><span>Season</span>
-          <select name="season">${state.data.seasons
-            .map((s) => `<option value="${esc(s)}" ${s === draft.season ? 'selected' : ''}>${esc(s)}</option>`)
-            .join('')}</select>
-        </label>
       </div>
 
+      <div id="tournament-picker"></div>
       <div id="setup-picker"></div>
       <div id="expansion-picker"></div>
 
       <fieldset>
         <legend>Finishing places</legend>
-        <div class="place-grid">${players
-          .map(
-            (p) => `<div class="place-row" data-player="${esc(p.id)}">
-              <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
-              <div class="place-options" style="--places:${places.length}" role="radiogroup" aria-label="${esc(p.name)}’s place">${places
-                .map(
-                  (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
-                    draft.places[p.id] === r ? 'checked' : ''
-                  }><span>${ordinal(r)}</span></label>`
-                )
-                .join('')}</div>
-              <span class="row-pts"></span>
-              <div class="role-slot"></div>
-            </div>`
-          )
-          .join('')}</div>
+        <div class="place-grid" id="place-grid"></div>
         <p class="place-status" id="place-status" aria-live="polite"></p>
       </fieldset>
 
@@ -411,14 +481,14 @@ function renderRecord(root) {
       </div>
     </form>`;
 
-  updatePlaces();
+  renderTournamentPicker();
+  renderPlaceGrid();
   renderSetupPicker();
   renderExpansionPicker();
-  renderRolePickers();
   const form = $('#record-form', root);
   form.addEventListener('input', (e) => {
     const { name, value } = e.target;
-    if (['date', 'gameId', 'season', 'notes'].includes(name)) draft[name] = value;
+    if (['date', 'gameId', 'notes'].includes(name)) draft[name] = value;
     if (name === 'gameId') {
       draft.expansions = null; // a different game: tick all of its expansions again
       draft.roles = {};
@@ -430,6 +500,12 @@ function renderRecord(root) {
   });
   form.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.role === 'tournament') {
+      draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
+      renderTournamentPicker();
+      renderPlaceGrid();
+      return;
+    }
     if (t.dataset.role === 'expansion') {
       draft.expansions = [...form.querySelectorAll('[data-role="expansion"]:checked')].map((el) => el.value);
       return;
@@ -453,6 +529,65 @@ function renderRecord(root) {
     e.preventDefault();
     saveRecord();
   });
+}
+
+/** The running tournaments and seasons. Only ones with exactly the same players can share a game. */
+function renderTournamentPicker() {
+  const box = $('#tournament-picker');
+  if (!box) return;
+  const chosen = countsFor();
+  const lead = chosen.length ? rosterIds(tournamentById(chosen[0])) : null;
+  let blocked = 0;
+  const options = tournamentsInOrder()
+    .filter((t) => t.open)
+    .map((t) => {
+      const fits = !lead || sameIds(rosterIds(t), lead);
+      if (!fits) blocked++;
+      return `<label class="owner-opt ${fits ? '' : 'is-off'}" ${fits ? '' : 'title="Different players"'}>
+        <input type="checkbox" data-role="tournament" value="${esc(t.id)}" ${chosen.includes(t.id) ? 'checked' : ''} ${fits ? '' : 'disabled'}>
+        <span>${esc(t.name)}</span>${isSeason(t) ? '<em>season</em>' : ''}</label>`;
+    })
+    .join('');
+  const hint = !chosen.length
+    ? 'Tick what this game counts for. Its players are the ones who played.'
+    : blocked
+      ? 'Greyed out: different players. A game counts only for tournaments with exactly the same players.'
+      : 'Its players are the ones who played. To change who’s in, edit it on the Tournaments tab.';
+  box.innerHTML = `<fieldset class="plain tourney-pick">
+    <legend>Counts for</legend>
+    <div class="owner-options">${options}</div>
+    <p class="muted small">${hint} <a class="field-hint" href="#tournaments">Start a new one</a></p>
+  </fieldset>`;
+}
+
+/** One row per player of what the game counts for, with a button per place. */
+function renderPlaceGrid() {
+  const grid = $('#place-grid');
+  if (!grid) return;
+  const players = draftPlayers();
+  const places = players.map((_, i) => i + 1);
+  // On phones the place buttons wrap into even rows of at most 4 (6 players: two rows of 3).
+  const cols = Math.ceil(places.length / Math.ceil(places.length / 4));
+  grid.innerHTML = players.length
+    ? players
+        .map(
+          (p) => `<div class="place-row" data-player="${esc(p.id)}">
+            <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
+            <div class="place-options" style="--places:${places.length};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s place">${places
+              .map(
+                (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
+                  draft.places[p.id] === r ? 'checked' : ''
+                }><span>${ordinal(r)}</span></label>`
+              )
+              .join('')}</div>
+            <span class="row-pts"></span>
+            <div class="role-slot"></div>
+          </div>`
+        )
+        .join('')
+    : '';
+  renderRolePickers();
+  updatePlaces();
 }
 
 /** Expansions owned for the chosen game, all ticked unless unticked for this session. */
@@ -542,7 +677,7 @@ function updatePlaces() {
     status.className = 'place-status good';
     status.textContent = winners.length > 1 ? `${joinNames(winners)} share the win!` : `${winners[0]} takes the win!`;
   } else {
-    status.className = `place-status ${missing.length ? 'wait' : 'bad'}`;
+    status.className = `place-status ${missing.length || !draftPlayers().length ? 'wait' : 'bad'}`;
     status.textContent = problem;
   }
 }
@@ -555,11 +690,12 @@ async function saveRecord() {
   if (problem) return;
 
   const roles = rolesOf(gameById(draft.gameId));
+  const tournaments = countsFor();
   const record = {
     id: store.newId('r'),
     date: draft.date,
-    season: draft.season,
     gameId: draft.gameId,
+    tournaments,
     results: check.results.map((r) => {
       const role = draft.roles[r.playerId];
       return role && roles.includes(role) ? { ...r, role } : r;
@@ -576,50 +712,60 @@ async function saveRecord() {
   const name = gameName(record.gameId);
   const extras = [...Object.entries(setup).map(([l, v]) => `${l}: ${v}`), ...(used.length ? [`with ${used.join(', ')}`] : [])];
   const withExp = extras.length ? ` (${extras.join('; ')})` : '';
-  const saved = await persist(`Record ${name}${withExp} on ${record.date}: ${winnersOf(record)} wins`, (data) => {
+  const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
+  const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${winnersOf(record)} wins`, (data) => {
     data.games.push(record);
   });
   if (!saved) return;
   toast(`Saved! ${winnersOf(record)} wins ${name}.`);
   draft = newDraft(draft);
-  state.season = record.season;
-  location.hash = '#leaderboard';
+  // Put the tournament this game counted for on top of the Leaderboard.
+  state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
+  location.hash = '#home';
 }
 
 /* =========================================================================
    History
    ========================================================================= */
 function renderHistory(root) {
-  const season = filterSeason();
-  const games = sortGames(seasonGames(season)).reverse();
+  const t = selectedTournament();
   const head = `
     <div class="view-head">
       <div>
         <h1>History</h1>
         <p class="sub">Every battle, newest first. Open a game to see the leader table as it stood after that game.</p>
       </div>
-      ${seasonPicker(season)}
+      ${t ? tournamentPickerHTML(t) : ''}
     </div>`;
+  const order = t ? sortGames(tournamentGames(t.id)) : []; // oldest first: game 1, game 2…
 
-  root.innerHTML = games.length
-    ? `${head}<div class="history-list">${games.map(historyCardHTML).join('')}</div>`
-    : head + emptyState('Nothing here yet', `No games recorded in ${season}.`, canEdit() ? '#record' : '', 'Record a game');
-  bindSeasonPicker(root);
+  root.innerHTML = order.length
+    ? `${head}<div class="history-list">${order
+        .map((game, i) => historyCardHTML(game, t, order.slice(0, i + 1)))
+        .reverse()
+        .join('')}</div>`
+    : head + emptyState('Nothing here yet', t ? `No games recorded in ${t.name}.` : 'No tournaments yet.', canEdit() ? (t ? '#record' : '#tournaments') : '', t ? 'Record a game' : 'Start a tournament');
+  bindBoardPicker(root);
 }
 
-function historyCardHTML(game) {
-  const seasonOrder = sortGames(state.data.games.filter((g) => g.season === game.season));
-  const index = seasonOrder.findIndex((g) => g.id === game.id);
-  const snapshot = computeStandings(seasonOrder.slice(0, index + 1), state.data.players);
+/** `upTo` is the tournament's games up to and including this one, for its number and the leader table after it. */
+function historyCardHTML(game, t, upTo) {
+  const snapshot = computeStandings(upTo, state.data.players);
   const results = [...game.results].sort((a, b) => a.rank - b.rank);
-  // Choices for the whole game (map, deck…) and expansions used, shown at the top.
-  const choices = setupChips(game.setup) + expansionChips(game.expansions ?? []);
+  // What else it counted for, choices for the whole game (map, deck…) and expansions used, shown at the top.
+  const also = (game.tournaments ?? [])
+    .filter((id) => id !== t.id)
+    .map(tournamentById)
+    .filter(Boolean)
+    .map((x) => `<span class="chip tourney">${esc(x.name)}</span>`)
+    .join('');
+  const choices = also + setupChips(game.setup) + expansionChips(game.expansions ?? []);
 
   return `<article class="card game-card" style="--accent:${gameColor(game.gameId)}">
     <header class="game-card-head">
       <div>
         <h2 class="game-title">${esc(gameName(game.gameId))}</h2>
-        <p class="meta">${fmtDate(game.date, 'long')} · ${esc(game.season)}, game ${index + 1}</p>
+        <p class="meta">${fmtDate(game.date, 'long')} · ${esc(t.name)}, game ${upTo.length}</p>
         ${choices ? `<div class="game-choices">${choices}</div>` : ''}
       </div>
       <button class="btn small ghost danger needs-edit" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>
@@ -681,7 +827,7 @@ function renderLibrary(root) {
     <div class="view-head">
       <div>
         <h1>Game library</h1>
-        <p class="sub">${plural(n, 'game')} on the crew’s shelves. Each card has its own all-time leaderboard.</p>
+        <p class="sub">${plural(n, 'game')} on the shelves. Each card has its own all-time leaderboard.</p>
       </div>
       <button class="btn primary needs-edit" data-action="add-game">+ Add game</button>
     </div>
@@ -1258,7 +1404,7 @@ async function removeGame(id) {
 }
 
 /* =========================================================================
-   Crew: players (read-only), seasons, scorekeeper sign-in, backups
+   Scorekeeper sign-in and backups (shown on the Players page)
    ========================================================================= */
 function scorekeeperHTML() {
   const repo = `${store.GITHUB.owner}/${store.GITHUB.repo}`;
@@ -1293,7 +1439,9 @@ function scorekeeperHTML() {
 function dataHTML() {
   const where = {
     github: 'The scores live in <code>data/bbbgbb.json</code> in the repo. Each change you make is a commit, so the full history is on GitHub.',
-    local: 'You’re running the site locally. Changes are saved in this browser only, so you can try things out safely.',
+    local: `You’re running the site locally. Changes are saved in this browser only, so you can try things out safely.${
+      state.testBase ? ` The test data comes from <code>${store.LOCAL_TEST_FILE}</code>, not the real scores.` : ''
+    }`,
     readonly: 'The scores live in <code>data/bbbgbb.json</code> in the repo, and only the scorekeeper can change them.',
   }[state.mode];
   return `<section class="card pad">
@@ -1307,103 +1455,80 @@ function dataHTML() {
   </section>`;
 }
 
-function renderCrew(root) {
-  const current = state.data.currentSeason;
-  const seasonRows = new Map(computeStandings(seasonGames(current), state.data.players).map((r) => [r.playerId, r]));
+/* =========================================================================
+   Players: everyone, the games they own and the tournaments they're in
+   ========================================================================= */
+const openPanels = new Set(); // player cards opened on the Players page, so they stay open after each save
 
+function keepPanelsOpen(root) {
+  root.addEventListener(
+    'toggle',
+    (e) => {
+      const key = e.target.dataset?.panel;
+      if (key) e.target.open ? openPanels.add(key) : openPanels.delete(key);
+    },
+    true // 'toggle' doesn't bubble
+  );
+}
+const chipList = (items, cls, label) =>
+  items.length ? items.map((x) => `<span class="chip ${cls}">${esc(label(x))}</span>`).join('') : '<span class="muted small">None yet</span>';
+
+/** Each player gets a card, like the library's games: just their name. Tapping it shows what they play in and own. */
+function playerCardHTML(p) {
+  const key = `player:${p.id}`;
+  const playsIn = tournamentsInOrder().filter((t) => t.players.includes(p.id));
+  const owns = [...state.data.library].sort(byName).filter((g) => ownersOf(g).includes(p.id));
+
+  return `<details class="card player-card" style="--accent:${playerColor(p.id)}" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
+    <summary>
+      <div class="lib-band"></div>
+      <div class="pc-head">
+        <div class="lib-thumb pc-tile"><div class="lib-fallback">${esc(initials(p.name))}</div></div>
+        <h2 class="lib-name">${esc(p.name)}</h2>
+      </div>
+    </summary>
+    <div class="lib-body pc-body">
+      <div class="pc-section"><span class="exp-label">Plays in</span><div class="chips">${chipList(playsIn, 'tourney', (t) => t.name)}</div></div>
+      <div class="pc-section"><span class="exp-label">Owns</span><div class="chips">${chipList(owns, 'owned', (g) => g.name)}</div></div>
+      <div class="lib-actions needs-edit">
+        <button class="btn small ghost" data-action="edit-player" data-id="${esc(p.id)}">Edit</button>
+        <button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>
+      </div>
+    </div>
+  </details>`;
+}
+
+function renderPlayers(root) {
+  const players = state.data.players;
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>Crew &amp; data</h1>
-        <p class="sub">The players, the seasons, the scorekeeper, and backups.</p>
+        <h1>Players &amp; data</h1>
+        <p class="sub">${plural(players.length, 'player')}. Tap one to see the tournaments they play in and the games they own.</p>
       </div>
+      <button class="btn primary needs-edit" data-action="add-player">+ Add player</button>
     </div>
+    ${
+      players.length
+        ? `<div class="lib-grid player-grid">${players.map(playerCardHTML).join('')}</div>`
+        : emptyState('No players yet', 'Add everyone who plays, then put them in a tournament.')
+    }
     <div class="crew-grid">
-      <section class="card pad">
-        <h2>The crew</h2>
-        <ul class="crew-list">${state.data.players
-          .map((p) => {
-            const r = seasonRows.get(p.id);
-            const stats = r ? `${esc(current)}: ${r.points} pts · ${plural(r.wins, 'win')} in ${plural(r.played, 'game')}` : `No games in ${esc(current)} yet`;
-            return `<li>
-              ${avatar(p.id)}
-              <div class="crew-who">
-                <strong class="readonly-only">${esc(p.name)}</strong>
-                <input class="needs-edit" value="${esc(p.name)}" data-role="rename" data-id="${esc(p.id)}" maxlength="40" aria-label="Name of ${esc(p.name)}" autocomplete="off">
-                <span class="muted">${stats}</span>
-              </div>
-              <button class="btn small ghost danger needs-edit" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>
-            </li>`;
-          })
-          .join('')}</ul>
-        <form class="inline-add needs-edit" id="add-player-form">
-          <input name="name" placeholder="New player’s name" maxlength="40" aria-label="New player’s name" autocomplete="off">
-          <button class="btn small">Add player</button>
-        </form>
-        <p class="muted small needs-edit">Every recorded game needs a place for every player in the crew. Edit a name and tap away to rename.</p>
-      </section>
-
-      <section class="card pad">
-        <h2>Seasons</h2>
-        <p class="muted">The current season is <strong>${esc(current)}</strong>. Old seasons stay viewable on the Leaderboard and History tabs.</p>
-        <label class="field needs-edit"><span>Current season</span>
-          <select id="current-season">${state.data.seasons
-            .map((s) => `<option value="${esc(s)}" ${s === current ? 'selected' : ''}>${esc(s)}</option>`)
-            .join('')}</select>
-        </label>
-        <form class="inline-add needs-edit" id="new-season-form">
-          <input name="name" placeholder="e.g. Season ${state.data.seasons.length + 1}" maxlength="40" aria-label="New season name" autocomplete="off">
-          <button class="btn small">Start new season</button>
-        </form>
-      </section>
-
       ${scorekeeperHTML()}
       ${dataHTML()}
     </div>`;
 
-  root.addEventListener('change', onCrewChange);
-  $('#add-player-form', root).addEventListener('submit', (e) => {
-    e.preventDefault();
-    addPlayer(e.target.elements.name.value);
-  });
+  keepPanelsOpen(root);
+  root.addEventListener('change', onPlayersChange);
   $('#sign-in-form', root)?.addEventListener('submit', (e) => {
     e.preventDefault();
     signIn(e.target.elements.token.value);
   });
-  $('#new-season-form', root).addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = e.target.elements.name.value.trim();
-    if (!name) return;
-    if (state.data.seasons.includes(name)) return toast(`${name} already exists.`, 'error');
-    if (!confirm(`Start ${name}? New results will count towards it. ${current} stays viewable.`)) return;
-    const saved = await persist(`Start ${name}`, (data) => {
-      data.seasons.push(name);
-      data.currentSeason = name;
-    });
-    if (!saved) return;
-    state.season = name;
-    if (draft) draft.season = name;
-    toast(`${name} has begun. Good luck, everyone!`);
-    render();
-  });
 }
 
-async function onCrewChange(e) {
+async function onPlayersChange(e) {
   const t = e.target;
-  if (t.dataset.role === 'rename') {
-    renamePlayer(t.dataset.id, t.value, t);
-  } else if (t.id === 'current-season') {
-    const season = t.value;
-    const saved = await persist(`Make ${season} the current season`, (data) => {
-      data.currentSeason = season;
-    });
-    if (saved) {
-      state.season = season;
-      if (draft) draft.season = season;
-      toast(`${season} is now the current season.`);
-    }
-    render();
-  } else if (t.id === 'import-file' && t.files[0]) {
+  if (t.id === 'import-file' && t.files[0]) {
     const file = t.files[0];
     t.value = '';
     let imported;
@@ -1414,60 +1539,396 @@ async function onCrewChange(e) {
     }
     if (!confirm(`Replace all scores with ${file.name}? (${plural(imported.games.length, 'game')}, ${plural(imported.library.length, 'library game')})`)) return;
     if (await persist(`Restore backup ${file.name}`, () => imported)) {
+      draft = null;
+      state.board = null;
       toast('Backup restored.');
       render();
     }
   }
 }
 
+/* Add/edit player dialog: name, the running tournaments they play in, the games they own */
+function openPlayerDialog(id = null) {
+  const p = id ? playerById(id) : null;
+  state.editingPlayerId = id;
+  const form = $('#player-form');
+  form.reset();
+  $('#player-error').textContent = '';
+  $('#player-dialog-title').textContent = p ? `Edit ${p.name}` : 'Add a player';
+  form.elements.name.value = p?.name ?? '';
+  const tick = (name, value, checked, label) =>
+    `<label class="owner-opt"><input type="checkbox" name="${name}" value="${esc(value)}" ${checked ? 'checked' : ''}><span>${esc(label)}</span></label>`;
+  const running = tournamentsInOrder().filter((t) => t.open);
+  $('#player-tournaments').innerHTML = running.length
+    ? running.map((t) => tick('tournaments', t.id, p && t.players.includes(p.id), t.name)).join('')
+    : '<p class="muted small">Nothing running right now.</p>';
+  const earlier = p ? tournamentsInOrder().filter((t) => !t.open && t.players.includes(p.id)) : [];
+  $('#player-earlier').textContent = earlier.length ? `Earlier: ${joinNames(earlier.map((t) => t.name))}` : '';
+  const library = [...state.data.library].sort(byName);
+  $('#player-owns').innerHTML = library.length
+    ? library.map((g) => tick('owns', g.id, p && ownersOf(g).includes(p.id), g.name)).join('')
+    : '<p class="muted small">No games in the library yet.</p>';
+  $('#player-dialog').showModal();
+  if (!p) form.elements.name.focus();
+}
+
+async function savePlayerFromDialog() {
+  const form = $('#player-form');
+  const id = state.editingPlayerId;
+  const p = id ? playerById(id) : null;
+  const name = form.elements.name.value.trim();
+  const errorEl = $('#player-error');
+  errorEl.textContent = !name ? 'Give them a name.' : nameTaken(name, id) ? `There’s already a player called ${name}.` : '';
+  if (errorEl.textContent) return;
+
+  const picked = (field) => [...form.querySelectorAll(`input[name="${field}"]:checked`)].map((el) => el.value);
+  const wantIn = new Set(picked('tournaments'));
+  const wantOwns = new Set(picked('owns'));
+  const running = openTournaments();
+  const joins = running.filter((t) => wantIn.has(t.id) && !(p && t.players.includes(p.id)));
+  const leaves = p ? running.filter((t) => !wantIn.has(t.id) && t.players.includes(p.id)) : [];
+  const gains = state.data.library.filter((g) => wantOwns.has(g.id) && !(p && ownersOf(g).includes(p.id)));
+  const drops = p ? state.data.library.filter((g) => !wantOwns.has(g.id) && ownersOf(g).includes(p.id)) : [];
+  const renamed = p && name !== p.name;
+  if (p && !renamed && !joins.length && !leaves.length && !gains.length && !drops.length) {
+    $('#player-dialog').close();
+    return;
+  }
+
+  // Joining halfway or leaving: say what that does to the standings.
+  const notes = [
+    ...joins
+      .filter((t) => tournamentGames(t.id).length)
+      .map((t) => `${t.name} already has ${plural(tournamentGames(t.id).length, 'game')}. Fewest points wins, so ${name} would be ahead for playing less until it evens out.`),
+    ...leaves
+      .filter((t) => tournamentGames(t.id).some((g) => gamePlayers(g).includes(id)))
+      .map((t) => `${name}’s games in ${t.name} stay in its standings; new games won’t include them.`),
+  ];
+  if (notes.length && !confirm(`${notes.join('\n\n')}\n\nSave anyway?`)) return;
+
+  const pid = id ?? store.newId('p');
+  const changes = [
+    renamed ? `rename ${p.name} to ${name}` : '',
+    joins.length ? `join ${joinNames(joins.map((t) => t.name))}` : '',
+    leaves.length ? `leave ${joinNames(leaves.map((t) => t.name))}` : '',
+    gains.length ? `owns ${joinNames(gains.map((g) => g.name))}` : '',
+    drops.length ? `no longer owns ${joinNames(drops.map((g) => g.name))}` : '',
+  ].filter(Boolean);
+  const message = p ? `${p.name}: ${changes.join('; ')}` : `Add player ${name}${changes.length ? ` (${changes.join('; ')})` : ''}`;
+  const saved = await persist(message, (data) => {
+    stampColors(data);
+    const player = data.players.find((x) => x.id === pid);
+    if (player) player.name = name;
+    else data.players.push({ id: pid, name, color: unusedColor(data) });
+    for (const t of data.tournaments) {
+      if (joins.some((x) => x.id === t.id)) t.players = [...new Set([...t.players, pid])];
+      if (leaves.some((x) => x.id === t.id)) t.players = t.players.filter((x) => x !== pid);
+    }
+    for (const g of data.library) {
+      const owners = new Set(g.owners ?? []);
+      if (gains.some((x) => x.id === g.id)) owners.add(pid);
+      if (drops.some((x) => x.id === g.id)) owners.delete(pid);
+      if (owners.size) g.owners = [...owners];
+      else delete g.owners;
+    }
+  });
+  if (!saved) return;
+  $('#player-dialog').close();
+  if (!p) openPanels.add(`player:${pid}`); // show the new card opened
+  toast(p ? `${name} updated.` : `Welcome to the bonanza, ${name}!`);
+  render();
+}
+
+/** Put a player in a tournament or take them out. Warns when that makes the game counts uneven. */
+async function setMembership(tournamentId, playerId, on, input) {
+  const t = tournamentById(tournamentId);
+  const p = playerById(playerId);
+  if (!t || !p) return;
+  const games = tournamentGames(tournamentId);
+  const theirs = games.filter((g) => gamePlayers(g).includes(playerId)).length;
+  let question = '';
+  if (on && games.length > theirs) {
+    question = `${t.name} already has ${plural(games.length - theirs, 'game')} without ${p.name}. Fewest points wins, so playing fewer games is an advantage: the standings won’t be fair until it evens out.\n\nAdd ${p.name} to ${t.name} anyway?`;
+  } else if (!on && theirs) {
+    question = `Take ${p.name} out of ${t.name}? Their ${plural(theirs, 'game')} there ${theirs === 1 ? 'stays' : 'stay'} in its standings; new games won’t include them.`;
+  }
+  if (question && !confirm(question)) {
+    input.checked = !on;
+    return;
+  }
+  const saved = await persist(on ? `Add ${p.name} to ${t.name}` : `Remove ${p.name} from ${t.name}`, (data) => {
+    const x = data.tournaments.find((y) => y.id === tournamentId);
+    if (x) x.players = on ? [...new Set([...x.players, playerId])] : x.players.filter((id) => id !== playerId);
+  });
+  if (saved) toast(on ? `${p.name} is in ${t.name}.` : `${p.name} is out of ${t.name}.`);
+  else input.checked = !on;
+  render();
+}
+
+/* =========================================================================
+   Tournaments: start them, pick who's in, finish them
+   ========================================================================= */
+let newTourney = { name: '', kind: 'tournament', players: [] }; // the "Start something new" form
+
+function newTournamentHTML() {
+  const picked = new Set(newTourney.players);
+  return `<form class="card form new-tourney" id="new-tournament-form" novalidate>
+    <h2>Start something new</h2>
+    <div class="form-grid two">
+      <label class="field"><span>Name</span><input name="tourney-name" value="${esc(newTourney.name)}" placeholder="e.g. Christmas ${new Date().getFullYear()}" maxlength="40" autocomplete="off"></label>
+      <div class="field"><span>Kind</span>
+        <div class="seg" role="radiogroup" aria-label="Kind">
+          <label><input type="radio" name="tourney-kind" value="tournament" ${newTourney.kind === 'season' ? '' : 'checked'}><span>Tournament</span></label>
+          <label><input type="radio" name="tourney-kind" value="season" ${newTourney.kind === 'season' ? 'checked' : ''}><span>Season</span></label>
+        </div>
+        <p class="muted small seg-hint">A tournament is a night, a weekend, a Christmas. A season runs for months and sits below the tournaments on the Leaderboard.</p>
+      </div>
+    </div>
+    <fieldset class="plain">
+      <legend>Who’s playing</legend>
+      <div class="owner-options">${state.data.players
+        .map(
+          (p) => `<label class="owner-opt"><input type="checkbox" data-role="new-player" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+        )
+        .join('')}</div>
+      <div class="inline-add add-inline">
+        <input id="new-player-inline" placeholder="Someone new? Type their name" maxlength="40" aria-label="New player’s name" autocomplete="off">
+        <button type="button" class="btn small" data-action="add-player-inline">Add player</button>
+      </div>
+    </fieldset>
+    <div class="form-foot">
+      <p class="form-error" id="new-tournament-error" role="alert"></p>
+      <button class="btn primary">Start</button>
+    </div>
+  </form>`;
+}
+
+function tournamentCardHTML(t) {
+  const roster = rosterIds(t);
+  const players = canEdit()
+    ? `<div class="owner-options">${state.data.players
+        .map(
+          (p) => `<label class="owner-opt"><input type="checkbox" data-role="roster" data-tournament="${esc(t.id)}" data-player="${esc(p.id)}" ${
+            roster.includes(p.id) ? 'checked' : ''
+          }>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+        )
+        .join('')}</div>`
+    : `<div class="chips">${roster.map((id) => `<span class="player-chip">${avatar(id, 'sm')}${esc(playerName(id))}</span>`).join('') || '<span class="muted small">No players</span>'}</div>`;
+  return `<article class="card pad tourney-card ${t.open ? 'is-open' : 'is-done'}">
+    <header class="tc-head">
+      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <div class="crew-who">
+        <strong class="readonly-only">${esc(t.name)}</strong>
+        <input class="needs-edit" value="${esc(t.name)}" data-role="rename-tournament" data-id="${esc(t.id)}" maxlength="40" aria-label="Name of ${esc(t.name)}" autocomplete="off">
+        <span class="muted">${esc(tournamentSummary(t))}</span>
+      </div>
+    </header>
+    <div class="tc-fact"><span class="exp-label">Players</span>${players}</div>
+    <div class="btn-row tight">
+      <button class="btn small" data-action="show-board" data-board="${esc(t.id)}">Leaderboard</button>
+      ${
+        t.open
+          ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish</button>`
+          : `<button class="btn small ghost needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>`
+      }
+      <button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>
+    </div>
+  </article>`;
+}
+
+function renderTournaments(root) {
+  const list = tournamentsInOrder();
+  root.innerHTML = `
+    <div class="view-head">
+      <div>
+        <h1>Tournaments</h1>
+        <p class="sub">Each has its own players and leaderboard. A game counts for every tournament it’s ticked for, as long as exactly its players played.</p>
+      </div>
+    </div>
+    ${canEdit() ? newTournamentHTML() : ''}
+    ${list.length ? `<div class="tourney-grid">${list.map(tournamentCardHTML).join('')}</div>` : emptyState('No tournaments yet', 'The scorekeeper starts them here.', '', '')}`;
+
+  root.addEventListener('input', (e) => {
+    if (e.target.name === 'tourney-name') newTourney.name = e.target.value;
+  });
+  root.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.role === 'new-player') {
+      newTourney.players = [...root.querySelectorAll('[data-role="new-player"]:checked')].map((el) => el.value);
+    } else if (t.name === 'tourney-kind') {
+      newTourney.kind = t.value;
+    } else if (t.dataset.role === 'rename-tournament') {
+      renameTournament(t.dataset.id, t.value, t);
+    } else if (t.dataset.role === 'roster') {
+      setMembership(t.dataset.tournament, t.dataset.player, t.checked, t);
+    }
+  });
+  $('#new-tournament-form', root)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startTournament();
+  });
+  $('#new-player-inline', root)?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // add the player, don't start the tournament
+    addPlayerToNewTournament();
+  });
+}
+
+function addPlayerToNewTournament() {
+  addPlayer($('#new-player-inline').value, (id) => newTourney.players.push(id));
+}
+
+/**
+ * Start a tournament or season. Games already recorded today by exactly these players can join it,
+ * and a new season can finish the old one with the same players.
+ */
+async function startTournament() {
+  const errorEl = $('#new-tournament-error');
+  const name = newTourney.name.trim();
+  const kind = newTourney.kind === 'season' ? 'season' : 'tournament';
+  const players = newTourney.players.filter(playerById);
+  const problem = !name
+    ? 'Give it a name.'
+    : state.data.tournaments.some((t) => sameName(t.name, name))
+      ? `There’s already one called ${name}.`
+      : players.length < 2
+        ? 'Pick at least two players.'
+        : '';
+  errorEl.textContent = problem;
+  if (problem) return;
+
+  const sameDay = sortGames(state.data.games.filter((g) => g.date === todayISO() && sameIds(gamePlayers(g), players)));
+  const include =
+    sameDay.length > 0 &&
+    confirm(
+      `${plural(sameDay.length, 'game')} already recorded today with exactly these players (${joinNames(sameDay.map((g) => gameName(g.gameId)))}). Count ${
+        sameDay.length === 1 ? 'it' : 'them'
+      } towards ${name} too?`
+    );
+  const replaces = kind === 'season' ? openTournaments().filter((t) => isSeason(t) && sameIds(rosterIds(t), players)) : [];
+  const finishOld = replaces.length > 0 && confirm(`Finish ${joinNames(replaces.map((t) => t.name))} now that ${name} starts? It stays viewable.`);
+
+  const id = store.newId(kind === 'season' ? 's' : 't');
+  const gameIds = new Set(include ? sameDay.map((g) => g.id) : []);
+  const oldIds = new Set(finishOld ? replaces.map((t) => t.id) : []);
+  const saved = await persist(`Start ${kind} ${name} with ${joinNames(players.map(playerName))}`, (data) => {
+    data.tournaments.push({ id, name, kind, players, open: true });
+    for (const g of data.games) if (gameIds.has(g.id)) g.tournaments = [...(g.tournaments ?? []), id];
+    for (const t of data.tournaments) if (oldIds.has(t.id)) t.open = false;
+  });
+  if (!saved) return;
+  newTourney = { name: '', kind: 'tournament', players: [] };
+  if (kind === 'tournament') state.board = id;
+  if (draft) draft.tournaments = null; // the record form picks the new one
+  toast(`${name} has begun! Good luck, everyone.`);
+  render();
+}
+
+async function finishTournament(id) {
+  const t = tournamentById(id);
+  if (!t) return;
+  const games = tournamentGames(id).length;
+  const leaders = tournamentLeaders(id);
+  const question = games
+    ? `Finish ${t.name}? ${leaders} ${leaders.includes('&') ? 'share the win' : 'wins'} after ${plural(games, 'game')}. New games won’t count for it any more.`
+    : `Finish ${t.name}? It has no games yet.`;
+  if (!confirm(question)) return;
+  const saved = await persist(`Finish ${kindName(t)} ${t.name}${games ? `: ${leaders} wins` : ''}`, (data) => {
+    const x = data.tournaments.find((y) => y.id === id);
+    if (x) x.open = false;
+  });
+  if (!saved) return;
+  toast(games ? `${leaders} ${leaders.includes('&') ? 'share' : 'wins'} ${t.name}!` : `${t.name} finished.`);
+  render();
+}
+
+async function reopenTournament(id) {
+  const t = tournamentById(id);
+  if (!t) return;
+  const saved = await persist(`Reopen ${kindName(t)} ${t.name}`, (data) => {
+    const x = data.tournaments.find((y) => y.id === id);
+    if (x) x.open = true;
+  });
+  if (!saved) return;
+  toast(`${t.name} is running again.`);
+  render();
+}
+
+async function renameTournament(id, rawName, input) {
+  const t = tournamentById(id);
+  const name = rawName.trim();
+  if (!t || name === t.name) return;
+  if (!name || state.data.tournaments.some((x) => x.id !== id && sameName(x.name, name))) {
+    toast(name ? `There’s already one called ${name}.` : 'A name can’t be empty.', 'error');
+    input.value = t.name;
+    return;
+  }
+  const saved = await persist(`Rename ${kindName(t)} ${t.name} to ${name}`, (data) => {
+    const x = data.tournaments.find((y) => y.id === id);
+    if (x) x.name = name;
+  });
+  if (saved) toast(`${t.name} is now ${name}.`);
+  render();
+}
+
+/** Delete a tournament. Its games that count for nothing else go too; the rest just stop counting for it. */
+async function deleteTournament(id) {
+  const t = tournamentById(id);
+  if (!t) return;
+  const games = tournamentGames(id);
+  const only = games.filter((g) => g.tournaments.length === 1).length;
+  const kept = games.length - only;
+  const parts = [
+    only ? `${plural(only, 'game')} that count${only === 1 ? 's' : ''} only for ${t.name} will be deleted.` : '',
+    kept ? `${plural(kept, 'game')} that also count${kept === 1 ? 's' : ''} for something else will stay there.` : '',
+  ].filter(Boolean);
+  if (!confirm(`Delete ${t.name}?${parts.length ? `\n\n${parts.join(' ')}` : ''}`)) return;
+  const saved = await persist(`Delete ${kindName(t)} ${t.name}${only ? ` and its ${plural(only, 'game')}` : ''}`, (data) => {
+    data.tournaments = data.tournaments.filter((x) => x.id !== id);
+    data.games = data.games
+      .map((g) => ({ ...g, tournaments: (g.tournaments ?? []).filter((x) => x !== id) }))
+      .filter((g) => g.tournaments.length);
+  });
+  if (!saved) return;
+  if (state.board === id) state.board = null;
+  if (draft) draft.tournaments = null;
+  toast(`${t.name} deleted.`);
+  render();
+}
+
 function nameTaken(name, exceptId) {
   return state.data.players.some((p) => p.id !== exceptId && p.name.toLowerCase() === name.toLowerCase());
 }
 
-async function addPlayer(rawName) {
+/** Add a player. `then(id)` runs after saving, before the page redraws. */
+async function addPlayer(rawName, then = () => {}) {
   const name = rawName.trim();
   if (!name) return toast('Type the new player’s name first.', 'error');
   if (nameTaken(name)) return toast(`There’s already a player called ${name}.`, 'error');
+  const id = store.newId('p');
   const saved = await persist(`Add player ${name}`, (data) => {
     stampColors(data);
-    data.players.push({ id: store.newId('p'), name, color: unusedColor(data) });
+    data.players.push({ id, name, color: unusedColor(data) });
   });
   if (!saved) return;
+  then(id);
   toast(`Welcome to the bonanza, ${name}!`);
-  render();
-}
-
-async function renamePlayer(id, rawName, input) {
-  const player = playerById(id);
-  const name = rawName.trim();
-  if (!player || name === player.name) return;
-  if (!name || nameTaken(name, id)) {
-    toast(name ? `There’s already a player called ${name}.` : 'A name can’t be empty.', 'error');
-    input.value = player.name;
-    return;
-  }
-  const oldName = player.name;
-  const saved = await persist(`Rename ${oldName} to ${name}`, (data) => {
-    stampColors(data);
-    const p = data.players.find((x) => x.id === id);
-    if (p) p.name = name;
-  });
-  if (saved) toast(`${oldName} is now ${name}.`);
   render();
 }
 
 async function removePlayer(id) {
   const player = playerById(id);
   if (!player) return;
-  const games = state.data.games.filter((g) => g.results.some((r) => r.playerId === id)).length;
+  const games = state.data.games.filter((g) => gamePlayers(g).includes(id)).length;
   const question = games
     ? `${player.name} played in ${plural(games, 'recorded game')}. Removing ${player.name} also deletes ${games === 1 ? 'that game' : 'those games'} from the history and leaderboards, for everyone.\n\nRemove ${player.name} and ${games === 1 ? 'the game' : `all ${games} games`}?`
-    : `Remove ${player.name} from the crew?`;
+    : `Remove ${player.name}?`;
   if (!confirm(question)) return;
   const saved = await persist(`Remove player ${player.name}${games ? ` and their ${plural(games, 'game')}` : ''}`, (data) => {
     stampColors(data);
     data.players = data.players.filter((p) => p.id !== id);
-    data.games = data.games.filter((g) => !g.results.some((r) => r.playerId === id));
+    data.games = data.games.filter((g) => !gamePlayers(g).includes(id));
+    for (const t of data.tournaments) t.players = t.players.filter((x) => x !== id);
     for (const g of data.library) {
       if (!g.owners) continue;
       g.owners = g.owners.filter((o) => o !== id);
@@ -1476,7 +1937,8 @@ async function removePlayer(id) {
   });
   if (!saved) return;
   if (draft) delete draft.places[id];
-  toast(`${player.name} has left the crew.`);
+  newTourney.players = newTourney.players.filter((x) => x !== id);
+  toast(`${player.name} has been removed.`);
   render();
 }
 
@@ -1507,11 +1969,12 @@ function signOut() {
    Router & global actions
    ========================================================================= */
 const VIEWS = {
-  leaderboard: { title: 'Leaderboard', render: renderLeaderboard },
+  home: { title: 'Leaderboard', render: renderHome },
   record: { title: 'Record a game', render: renderRecord },
   history: { title: 'History', render: renderHistory },
+  tournaments: { title: 'Tournaments', render: renderTournaments },
   library: { title: 'Game library', render: renderLibrary },
-  crew: { title: 'Crew & data', render: renderCrew },
+  players: { title: 'Players & data', render: renderPlayers },
 };
 
 function applyMode() {
@@ -1526,13 +1989,17 @@ function render() {
 }
 
 function route() {
-  const name = location.hash.slice(1);
-  state.view = VIEWS[name] ? name : 'leaderboard';
+  const hash = location.hash.slice(1);
+  const renamed = { crew: 'players', leaderboard: 'home' }; // old addresses from bookmarks
+  const name = renamed[hash] ?? hash;
+  state.view = VIEWS[name] ? name : 'home';
   document.title = `${VIEWS[state.view].title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   });
+  if (state.view === 'home') $('.brand').setAttribute('aria-current', 'page'); // home has no tab: the banner leads there
+  else $('.brand').removeAttribute('aria-current');
   render();
   window.scrollTo(0, 0);
 }
@@ -1582,8 +2049,32 @@ document.addEventListener('click', async (e) => {
     case 'delete-result':
       deleteResult(id);
       break;
+    case 'show-board':
+      state.board = el.dataset.board;
+      if (draft) draft.tournaments = null; // the record form follows what's on top of the Leaderboard
+      if (state.view === 'home') render();
+      else location.hash = '#home';
+      break;
+    case 'add-player-inline':
+      addPlayerToNewTournament();
+      break;
+    case 'finish-tournament':
+      finishTournament(id);
+      break;
+    case 'reopen-tournament':
+      reopenTournament(id);
+      break;
+    case 'delete-tournament':
+      deleteTournament(id);
+      break;
     case 'remove-player':
       removePlayer(id);
+      break;
+    case 'add-player':
+      openPlayerDialog();
+      break;
+    case 'edit-player':
+      openPlayerDialog(id);
       break;
     case 'add-to-list':
       addFromInput(editorOf(el));
@@ -1622,6 +2113,10 @@ document.addEventListener('click', async (e) => {
 $('#game-form').addEventListener('submit', (e) => {
   e.preventDefault();
   saveGameFromDialog();
+});
+$('#player-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  savePlayerFromDialog();
 });
 $('#game-dialog').addEventListener('close', () => {
   state.returnToRecord = false;
@@ -1666,8 +2161,33 @@ $('#picture-query').addEventListener('keydown', (e) => {
 $('#game-dialog').addEventListener('close', closePictureSearch);
 window.addEventListener('hashchange', route);
 
+/**
+ * Local testing only: open the site as http://localhost:8123/?test=some-file.json and that file (a backup
+ * in the site folder) becomes this browser's test data. "Reset test data" goes back to the real file.
+ * Returns { data, note } or null. Never used when signed in, so it can't touch GitHub.
+ */
+async function loadTestFile() {
+  const params = new URLSearchParams(location.search);
+  const name = params.get('test');
+  if (!name) return null;
+  params.delete('test');
+  history.replaceState(null, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
+  const url = new URL(name, location.href);
+  if (url.origin !== location.origin || !url.pathname.endsWith('.json')) return { note: [`${name} isn’t a .json file on this site.`, 'error'] };
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = store.normalize(await res.json());
+    if (!store.saveLocal(data)) throw new Error('browser storage is full');
+    return { data, note: [`Test data loaded from ${name}. Players → Backups → Reset test data goes back.`, ''] };
+  } catch (err) {
+    return { note: [`Couldn’t load ${name} (${err.message}).`, 'error'] };
+  }
+}
+
 async function init() {
   const token = store.getToken();
+  let test = null; // a test file loaded with ?test= (local testing only)
   if (token) {
     try {
       const { data, sha } = await store.loadFromGitHub(token);
@@ -1688,7 +2208,11 @@ async function init() {
     }
     if (store.isLocalhost) {
       state.mode = 'local';
-      state.data = store.loadLocal() ?? structuredClone(state.siteData);
+      // Start from the local test file when there is one; "Reset test data" then goes back to it.
+      const testBase = await store.fetchLocalTestFile();
+      if (testBase) Object.assign(state, { siteData: testBase, testBase: true });
+      test = await loadTestFile();
+      state.data = test?.data ?? store.loadLocal() ?? structuredClone(state.siteData);
     } else {
       state.mode = 'readonly';
       state.data = state.siteData;
@@ -1698,6 +2222,7 @@ async function init() {
   applyMode();
   updateBanner();
   route();
+  if (test?.note) toast(...test.note);
 }
 
 init();

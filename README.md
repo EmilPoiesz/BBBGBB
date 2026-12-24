@@ -1,32 +1,45 @@
 # BBBGBB: Big Boy BoardGame Battle Bonanza
 
-Scores, standings and the game library for our board game crew.
+Scores, standings and the game library for our board game nights, with friends or family.
+
+## Tournaments and seasons
+
+- Every game counts for one or more **tournaments**. Each has its own players and its own leaderboard.
+- A tournament is short: a game night, a weekend, a Christmas. A **season** is a tournament that runs for months.
+- Start them, pick who's in and finish them on the **Tournaments** tab. You can add or remove players at any time.
+- A game counts for a tournament only when **exactly its players** played. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.
+- Tap the **BBBGBB banner** at the top for the home page: the leaderboard of one tournament at a time. Pick the tournament or season to show from the **Showing** menu: running ones first, then finished ones. History has the same menu.
+- **Finish** a tournament to crown the winner. After that, new games stop counting for it.
 
 ## Scoring
 
-- A game is only recorded when the whole crew played.
 - Each game, players score points equal to their finishing place: 1st = 1 pt, 2nd = 2, 3rd = 3, and so on.
 - Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
-- **Fewest points at the end of the season wins.**
+- **Fewest points at the end wins.**
 - Level on points? Most wins goes ahead, then most 2nd places, and so on.
+- This is only fair when everyone has played the same number of games. If someone joins or leaves a tournament halfway, the leaderboard says so.
 
-## The crew
+## Players
 
-The scorekeeper adds, renames and removes players on the **Crew** page. Every recorded game needs a place for every player. Removing a player who has recorded games also deletes those games (each change is a commit, so it can be undone from the git history).
+The scorekeeper adds, renames and removes players on the **Players** page. Each player's card shows the tournaments they play in and the games they own, and both can be changed there. Removing a player who has recorded games also deletes those games. Each change is a commit, so it can be undone from the git history.
 
 ## Run it locally
 
 The site is plain HTML, CSS and JavaScript with no build step. It needs a local web server (opening `index.html` straight from disk won't load the data):
 
 ```sh
-python3 -m http.server 8123
+python3 serve.py
 ```
 
-Then open <http://localhost:8123>.
+Then open <http://localhost:8123>. `serve.py` is a plain Python web server that tells the browser to check for newer files on every load, so you never see an old stylesheet mixed with new code after a change. `python3 -m http.server 8123` works too, but then do a hard reload (Cmd+Shift+R) after each change.
+
+If `data/local-test.json` exists, local test mode starts from that file instead of the real scores, and **Reset test data** goes back to it. Git ignores it, so it never reaches GitHub. Delete it to test with the real data again.
+
+To try things out on another test copy of the data, put a backup file in the site folder and open `http://localhost:8123/?test=that-file.json`. It becomes this browser's test data. **Players → Backups → Reset test data** goes back to the real file. This only works on localhost when you're not signed in, so it can never change the scores on GitHub.
 
 ## Where the data lives
 
-All data is in [`data/bbbgbb.json`](data/bbbgbb.json): players, seasons, the game library and every recorded game. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB and stored inside the data file.
+All data is in [`data/bbbgbb.json`](data/bbbgbb.json): players, tournaments (seasons included), the game library and every recorded game. Older files with a fixed crew and seasons are converted automatically when they load. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB and stored inside the data file.
 
 Who can change it:
 
@@ -41,7 +54,7 @@ Who can change it:
 1. Create a fine-grained personal access token at <https://github.com/settings/personal-access-tokens/new>:
    - **Repository access:** only this repository.
    - **Permissions:** Repository permissions → **Contents: Read and write**.
-2. On the site, open **Crew → Scorekeeper sign-in** and paste the token.
+2. On the site, open **Players → Scorekeeper sign-in** and paste the token.
 
 The token is stored only in that browser. If a device is lost, delete the token on GitHub and it stops working.
 
@@ -52,12 +65,13 @@ On a phone, add the site to your home screen first (Safari: Share → *Add to Ho
 ```
 index.html          page shell, header, nav, add-game dialog
 css/style.css       all styling; theme colours and fonts are variables at the top
-js/app.js           views: leaderboard, record game, history, library, crew
+js/app.js           views: leaderboard, record game, history, tournaments, library, players
 js/scoring.js       scoring rules and leaderboard calculations
 js/store.js         loading and saving: GitHub API, local test mode, backups
 js/pictures.js      picture search for library games (Wikipedia, Openverse)
 data/bbbgbb.json    all the data
 manifest.webmanifest, icons/   home-screen app icon
+serve.py            local test server that never serves stale files
 ```
 
 ## Publishing to GitHub Pages (later)

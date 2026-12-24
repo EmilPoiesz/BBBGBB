@@ -17,18 +17,54 @@ export const isLocalhost = ['localhost', '127.0.0.1', ''].includes(location.host
 // Only for testing on localhost: lets a fake GitHub API stand in for the real one.
 const API = (isLocalhost && localStorage.getItem('bbbgbb:github-api')) || 'https://api.github.com';
 
+/**
+ * The data, in its current shape (version 2):
+ *   players      everyone who has played: [{ id, name, color }]
+ *   tournaments  every competition: [{ id, name, kind: 'season' | 'tournament', players: [ids], open }]
+ *                A season runs for months, a tournament for a night or a weekend. Each has its own players.
+ *   library      the games, with who owns them
+ *   games        recorded results; each counts for the tournaments in its `tournaments`
+ *
+ * Version 1 files (one fixed crew, `seasons` and a season on every game) are converted when they load:
+ * every season becomes a season-kind tournament with the whole crew as its players.
+ */
 export function normalize(raw = {}) {
-  const currentSeason = raw.currentSeason || 'Season 1';
-  const seasons = Array.isArray(raw.seasons) && raw.seasons.length ? [...raw.seasons] : [currentSeason];
-  if (!seasons.includes(currentSeason)) seasons.push(currentSeason);
+  const players = raw.players ?? [];
+  let tournaments = raw.tournaments ?? [];
+  let games = raw.games ?? [];
+
+  if (!(raw.version >= 2)) {
+    const everyone = players.map((p) => p.id);
+    const current = raw.currentSeason || 'Season 1';
+    const names = Array.isArray(raw.seasons) && raw.seasons.length ? [...raw.seasons] : [current];
+    if (!names.includes(current)) names.push(current);
+    const seasonId = new Map(names.map((name) => [name, seasonIdFor(name)]));
+    const seasons = names.map((name) => ({ id: seasonId.get(name), name, kind: 'season', players: everyone, open: name === current }));
+    tournaments = [...seasons, ...tournaments.map((t) => ({ players: everyone, ...t }))];
+    games = games.map(({ season, ...game }) => ({
+      ...game,
+      tournaments: [...new Set([seasonId.get(season || current), ...(game.tournaments ?? [])])].filter(Boolean),
+    }));
+  }
+
   return {
-    version: 1,
-    currentSeason,
-    seasons,
-    players: raw.players ?? [],
+    version: 2,
+    players,
+    tournaments: tournaments.map((t) => ({
+      id: t.id,
+      name: t.name,
+      kind: t.kind === 'season' ? 'season' : 'tournament',
+      players: [...(t.players ?? [])],
+      open: t.open !== false,
+    })),
     library: raw.library ?? [],
-    games: raw.games ?? [],
+    games: games.map((g) => ({ ...g, tournaments: g.tournaments ?? [] })),
   };
+}
+
+/** Fixed ids for converted seasons, so loading the same old file twice gives the same data. */
+function seasonIdFor(name) {
+  return `s-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'season'}`;
 }
 
 export function serialize(data) {
@@ -47,6 +83,21 @@ export async function fetchSiteFile() {
 }
 
 /* ---------- Local test mode ---------- */
+export const LOCAL_TEST_FILE = 'data/local-test.json';
+
+/**
+ * Local testing starts from data/local-test.json when that file exists (it's ignored by git, so it only
+ * ever lives on this computer), otherwise from the real data file. Returns null when there's no test file.
+ */
+export async function fetchLocalTestFile() {
+  try {
+    const res = await fetch(LOCAL_TEST_FILE, { cache: 'no-store' });
+    return res.ok ? normalize(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function loadLocal() {
   try {
     const raw = localStorage.getItem(LOCAL_KEY);

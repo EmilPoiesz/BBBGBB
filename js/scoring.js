@@ -1,8 +1,8 @@
 // Scoring rules for BBBGBB.
 //
-//   The crew is a fixed group of four, and a game is only recorded when all four played.
-//   Finishing place = points: 1st → 1 pt, 2nd → 2, 3rd → 3, 4th → 4.
-//   Fewest total points at the end of a season wins.
+//   Every game in a tournament (or season) is played by exactly that tournament's players.
+//   Finishing place = points: 1st → 1 pt, 2nd → 2, 3rd → 3, and so on.
+//   Fewest total points at the end wins.
 //   Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
 //   Level on points? Most wins goes ahead, then most 2nd places, and so on.
 

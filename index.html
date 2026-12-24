@@ -15,24 +15,35 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/style.css">
-  <script type="module" src="js/app.js"></script>
+  <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
+       files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
+  <link rel="stylesheet" href="css/style.css?v=2026-12-24.9">
+  <script type="importmap">
+    {
+      "imports": {
+        "./js/store.js": "./js/store.js?v=2026-12-24.9",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-24.9",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-24.9"
+      }
+    }
+  </script>
+  <script type="module" src="js/app.js?v=2026-12-24.9"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="#leaderboard" aria-label="BBBGBB home">
+      <a class="brand" href="#home" aria-label="BBBGBB home: the leaderboard">
         <span class="logo" aria-hidden="true">
           <span>B</span><span>B</span><span>B</span><span>G</span><span>B</span><span>B</span>
         </span>
         <span class="tagline">Big Boy BoardGame Battle Bonanza</span>
       </a>
       <nav class="tabs" aria-label="Sections">
-        <a class="tab" data-view="leaderboard" href="#leaderboard">Leaderboard</a>
         <a class="tab tab-cta needs-edit" data-view="record" href="#record">Record game</a>
         <a class="tab" data-view="history" href="#history">History</a>
+        <a class="tab" data-view="tournaments" href="#tournaments">Tournaments</a>
         <a class="tab" data-view="library" href="#library">Library</a>
-        <a class="tab" data-view="crew" href="#crew">Crew</a>
+        <a class="tab" data-view="players" href="#players">Players</a>
       </nav>
     </div>
   </header>
@@ -117,6 +128,27 @@
       <div class="dialog-actions">
         <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
         <button type="submit" class="btn primary">Save game</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="player-dialog" class="dialog" aria-labelledby="player-dialog-title">
+    <form id="player-form" class="form" novalidate>
+      <h2 id="player-dialog-title">Add a player</h2>
+      <label class="field"><span>Name</span><input name="name" required maxlength="40" autocomplete="off"></label>
+      <fieldset class="plain">
+        <legend>Plays in</legend>
+        <div class="owner-options" id="player-tournaments"></div>
+        <p class="muted small" id="player-earlier"></p>
+      </fieldset>
+      <fieldset class="plain">
+        <legend>Owns</legend>
+        <div class="owner-options" id="player-owns"></div>
+      </fieldset>
+      <p class="form-error" id="player-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
+        <button type="submit" class="btn primary">Save player</button>
       </div>
     </form>
   </dialog>
