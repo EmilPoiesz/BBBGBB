@@ -812,7 +812,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .win-opt span { padding-inline: 1.1rem; }
 .place.unranked { color: var(--muted); border-style: dashed; }
 /* Scenario-driven games: the scenario picker and progress on the library card */
-.scenario-pick select { max-width: 16rem; }
+.sc-range { display: flex; align-items: center; gap: .5rem; }
+.sc-range select { width: 7rem; }
+.sc-range span { font-weight: 700; }
 .scenario-pick .muted { font-weight: 400; }
 .scenario-box { display: grid; gap: .45rem; }
 .sc-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .9rem; }
