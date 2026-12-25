@@ -356,6 +356,23 @@
           "p-11579f94"
         ]
       ]
+    },
+    {
+      "id": "g-bb1fce73",
+      "name": "Al Cabohne",
+      "owners": [
+        "p-robin",
+        "p-11579f94"
+      ],
+      "sharedCopies": [
+        [
+          "p-robin",
+          "p-11579f94"
+        ]
+      ],
+      "minPlayers": 1,
+      "maxPlayers": 2,
+      "playTime": 60
     }
   ],
   "games": [
