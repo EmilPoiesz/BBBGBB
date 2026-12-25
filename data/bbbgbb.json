@@ -81,92 +81,42 @@
       "name": "Catan",
       "minPlayers": 3,
       "maxPlayers": 4,
-      "playTime": 90,
-      "owners": [
-        "p-jordan"
-      ]
+      "playTime": 90
     },
     {
       "id": "g-ttr",
       "name": "Ticket to Ride",
       "minPlayers": 2,
       "maxPlayers": 5,
-      "playTime": 60,
-      "owners": [
-        "p-066ee793",
-        "p-02f979d1"
-      ],
-      "sharedCopies": [
-        [
-          "p-066ee793",
-          "p-02f979d1"
-        ]
-      ]
+      "playTime": 60
     },
     {
       "id": "g-wingspan",
       "name": "Wingspan",
       "minPlayers": 1,
       "maxPlayers": 5,
-      "playTime": 70,
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ]
+      "playTime": 70
     },
     {
       "id": "g-azul",
       "name": "Azul",
       "minPlayers": 2,
       "maxPlayers": 4,
-      "playTime": 40,
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ]
+      "playTime": 40
     },
     {
       "id": "g-tm",
       "name": "Terraforming Mars",
       "minPlayers": 1,
       "maxPlayers": 5,
-      "playTime": 120,
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ]
+      "playTime": 120
     },
     {
       "id": "g-root",
       "name": "Root",
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
-      "expansions": [
-        "Riverfolk",
-        "Underworld",
-        "Homeland",
-        "Maurauder"
-      ],
+      "minPlayers": 2,
+      "maxPlayers": 4,
+      "playTime": 90,
       "roleLabel": "Faction",
       "roles": [
         "Marquise de Cat",
@@ -204,51 +154,28 @@
           ]
         }
       ],
-      "minPlayers": 2,
-      "maxPlayers": 4,
-      "playTime": 90,
-      "image": "https://www.boardgamequest.com/wp-content/uploads/2018/09/Root.jpg",
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ]
+      "expansions": [
+        "Riverfolk",
+        "Underworld",
+        "Homeland",
+        "Maurauder"
+      ],
+      "image": "https://www.boardgamequest.com/wp-content/uploads/2018/09/Root.jpg"
     },
     {
       "id": "g-ad63b83c",
       "name": "Magical Athlete",
-      "owners": [
-        "p-robin",
-        "p-aa778702",
-        "p-03e36b71",
-        "p-11579f94"
-      ],
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ],
-        [
-          "p-aa778702",
-          "p-03e36b71"
-        ]
-      ],
       "minPlayers": 2,
       "maxPlayers": 6
     },
     {
       "id": "g-9be6d00e",
       "name": "Bomb Busters",
-      "owners": [
-        "p-066ee793",
-        "p-02f979d1"
-      ],
-      "coop": true,
       "minPlayers": 2,
       "maxPlayers": 4,
-      "scenarioCount": 66,
       "scenarioLabel": "Mission",
+      "scenarioCount": 66,
+      "coop": true,
       "campaigns": [
         {
           "id": "c-be095b11",
@@ -280,31 +207,21 @@
           ],
           "name": "Randos"
         }
-      ],
-      "sharedCopies": [
-        [
-          "p-066ee793",
-          "p-02f979d1"
-        ]
       ]
     },
     {
       "id": "g-6bd9875d",
+      "kind": "cards",
       "name": "Amerikaner",
       "minPlayers": 3,
       "maxPlayers": 4,
       "playTime": 45,
-      "notes": "Card game",
-      "kind": "cards",
-      "decks": 1
+      "decks": 1,
+      "notes": "Card game"
     },
     {
       "id": "g-54d7b6c0",
       "name": "Bang!",
-      "owners": [
-        "p-066ee793",
-        "p-02f979d1"
-      ],
       "minPlayers": 4,
       "maxPlayers": 7,
       "playTime": 45,
@@ -314,84 +231,38 @@
         "Outlaw",
         "Renegade",
         "Deputy"
-      ],
-      "sharedCopies": [
-        [
-          "p-066ee793",
-          "p-02f979d1"
-        ]
       ]
     },
     {
       "id": "g-6e5d6b8c",
       "name": "Skibbo",
-      "owners": [
-        "p-066ee793",
-        "p-02f979d1"
-      ],
       "minPlayers": 2,
       "maxPlayers": 6,
       "playTime": 30,
-      "winnerOnly": true,
-      "sharedCopies": [
-        [
-          "p-066ee793",
-          "p-02f979d1"
-        ]
-      ]
+      "winnerOnly": true
     },
     {
       "id": "g-902e644d",
       "name": "Sea Salt & Paper",
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
       "minPlayers": 2,
       "maxPlayers": 4,
-      "playTime": 30,
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ]
+      "playTime": 30
     },
     {
       "id": "g-bb1fce73",
       "name": "Al Cabohne",
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ],
+      "family": "Bohnanza",
       "minPlayers": 1,
       "maxPlayers": 2,
-      "playTime": 60,
-      "family": "Bohnanza"
+      "playTime": 60
     },
     {
       "id": "g-da5b303a",
       "name": "Ladybohn",
-      "owners": [
-        "p-robin",
-        "p-11579f94"
-      ],
-      "sharedCopies": [
-        [
-          "p-robin",
-          "p-11579f94"
-        ]
-      ],
+      "family": "Bohnanza",
       "minPlayers": 3,
       "maxPlayers": 5,
-      "playTime": 60,
-      "family": "Bohnanza"
+      "playTime": 60
     }
   ],
   "games": [
