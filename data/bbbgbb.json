@@ -202,7 +202,8 @@
       "coop": true,
       "minPlayers": 2,
       "maxPlayers": 4,
-      "scenarioCount": 66
+      "scenarioCount": 66,
+      "scenarioLabel": "Mission"
     },
     {
       "id": "g-6bd9875d",
