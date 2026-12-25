@@ -1,0 +1,82 @@
+{
+  "version": 2,
+  "players": [
+    { "id": "p-ada", "name": "Ada", "color": 0 },
+    { "id": "p-ben", "name": "Ben", "color": 1 },
+    { "id": "p-cleo", "name": "Cleo", "color": 2 },
+    { "id": "p-dev", "name": "Dev", "color": 3 },
+    { "id": "p-eli", "name": "Eli", "color": 4 },
+    { "id": "p-fay", "name": "Fay", "color": 5 }
+  ],
+  "tournaments": [
+    { "id": "s-season", "name": "Season", "kind": "season", "players": ["p-ada", "p-ben", "p-cleo", "p-dev"], "open": true },
+    { "id": "t-weekend", "name": "Weekend", "kind": "tournament", "players": ["p-ada", "p-ben", "p-cleo", "p-dev", "p-eli", "p-fay"], "open": true },
+    { "id": "t-old", "name": "Old cup", "kind": "tournament", "players": ["p-ada", "p-ben"], "open": false }
+  ],
+  "library": [
+    { "id": "g-azul", "name": "Azul", "minPlayers": 2, "maxPlayers": 4, "playTime": 40, "owners": ["p-ada", "p-ben"], "sharedCopies": [["p-ada", "p-ben"]] },
+    {
+      "id": "g-root", "name": "Root", "minPlayers": 2, "maxPlayers": 4, "playTime": 90, "owners": ["p-cleo"],
+      "expansions": ["Riverfolk"], "roleLabel": "Faction", "roles": ["Marquise", "Eyrie", "Alliance"],
+      "setup": [{ "label": "Map", "options": ["Autumn", "Winter"] }]
+    },
+    { "id": "g-wing", "name": "Wingspan", "minPlayers": 1, "maxPlayers": 5, "playTime": 70, "owners": ["p-dev", "p-ada"] },
+    {
+      "id": "g-bomb", "name": "Bomb Busters", "minPlayers": 2, "maxPlayers": 5, "coop": true, "owners": ["p-eli"],
+      "scenarioLabel": "Mission", "scenarioCount": 66, "campaigns": [{ "id": "c-crew", "players": ["p-ada", "p-ben", "p-eli"], "name": "Crew" }]
+    },
+    { "id": "g-skib", "name": "Skibbo", "minPlayers": 2, "maxPlayers": 6, "playTime": 30, "winnerOnly": true, "owners": ["p-fay"] },
+    { "id": "g-pairs", "name": "Pairs Game", "minPlayers": 4, "maxPlayers": 8, "teamSize": 2, "owners": ["p-ben"] },
+    { "id": "g-cards", "name": "Amerikaner", "kind": "cards", "decks": 2, "jokers": true, "minPlayers": 3, "maxPlayers": 4, "playTime": 45 },
+    { "id": "g-cab", "name": "Al Cabohne", "family": "Bohnanza", "minPlayers": 1, "maxPlayers": 2, "playTime": 60, "owners": ["p-cleo"] }
+  ],
+  "games": [
+    {
+      "id": "r-1", "date": "2026-12-20", "gameId": "g-azul", "tournaments": ["t-weekend", "s-season"],
+      "results": [
+        { "playerId": "p-ada", "rank": 1, "points": 1, "turn": 2 },
+        { "playerId": "p-ben", "rank": 2, "points": 2, "turn": 1 },
+        { "playerId": "p-cleo", "rank": 3, "points": 3, "turn": 3 }
+      ]
+    },
+    {
+      "id": "r-2", "date": "2026-12-21", "gameId": "g-root", "tournaments": ["s-season"], "setup": { "Map": "Winter" }, "expansions": ["Riverfolk"],
+      "results": [
+        { "playerId": "p-cleo", "rank": 1, "points": 1, "role": "Marquise" },
+        { "playerId": "p-dev", "rank": 2, "points": 2, "role": "Eyrie" }
+      ]
+    },
+    {
+      "id": "r-3", "date": "2026-12-21", "gameId": "g-bomb", "tournaments": ["t-weekend"], "coop": { "won": true }, "scenarios": [1, 2, 3], "campaign": "c-crew",
+      "results": [{ "playerId": "p-ada" }, { "playerId": "p-ben" }, { "playerId": "p-eli" }]
+    },
+    {
+      "id": "r-4", "date": "2026-12-22", "gameId": "g-skib", "tournaments": ["t-weekend"], "winnerOnly": true,
+      "results": [
+        { "playerId": "p-fay", "rank": 1, "points": 1 },
+        { "playerId": "p-ada", "rank": 2, "points": 2 },
+        { "playerId": "p-ben", "rank": 2, "points": 2 }
+      ]
+    },
+    {
+      "id": "r-5", "date": "2026-12-22", "gameId": "g-pairs", "tournaments": ["t-weekend"],
+      "results": [
+        { "playerId": "p-ada", "rank": 1, "points": 1, "team": "A" },
+        { "playerId": "p-ben", "rank": 1, "points": 1, "team": "A" },
+        { "playerId": "p-cleo", "rank": 2, "points": 2, "team": "B" },
+        { "playerId": "p-dev", "rank": 2, "points": 2, "team": "B" }
+      ]
+    },
+    {
+      "id": "r-6", "date": "2026-12-23", "gameId": "g-cab", "tournaments": ["t-weekend"], "coop": { "won": false, "score": 12 },
+      "results": [{ "playerId": "p-cleo" }]
+    },
+    {
+      "id": "r-7", "date": "2026-12-15", "gameId": "g-azul", "tournaments": ["t-old"],
+      "results": [
+        { "playerId": "p-ada", "rank": 1, "points": 1 },
+        { "playerId": "p-ben", "rank": 2, "points": 2 }
+      ]
+    }
+  ]
+}

@@ -154,4 +154,4 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 - **Adding a co-owner** who has already claimed their player isn't allowed for others: they add themselves. Revisit if that's annoying.
 - **Login emails** from Supabase's built-in sender are limited to a few per hour. Fine for a handful of claims; Google sign-in avoids it, or a free email sender can be plugged in.
 - **Free plan:** two projects; a free project can pause after about a week without use. The nightly backup visits the real project, which should keep it awake; otherwise unpause it from the dashboard. The test project may pause; that's fine.
-- **Tests:** the schema, the import, the round trip and the rules were checked in PGlite (Postgres in Node) with a stand-in for Supabase's sign-in. Adding that test to the repo is part of step 2.
+- **Tests:** [`tests/`](../tests/README.md): the database (the real SQL in PGlite, Postgres inside Node), the site in a browser (on that database or in local test mode), and live tests against the test project. Run them before pushing a change to the database or to saving.

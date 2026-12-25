@@ -1,0 +1,90 @@
+// The site in local test mode (no database), with tests/fixtures/sample.json loaded through ?test=.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { startServer, launch, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { FIXTURE } from '../helpers/database.mjs';
+import { computeStandings } from '../../js/scoring.js';
+
+const data = JSON.parse(readFileSync(FIXTURE, 'utf8'));
+let server, browser;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser.close();
+  await server.close();
+});
+const open = () => openPage(browser, server.url, { path: '?db=off&test=tests/fixtures/sample.json#home' });
+const table = (page) => page.locator('.standings tbody tr').evaluateAll((rows) => rows.map((r) => `${r.querySelector('.player-cell > span:last-child').textContent} ${r.querySelector('.pts-big').textContent}`));
+/** What scoring.js says a tournament's table is. */
+function expected(tournamentId, games = data.games) {
+  const counted = games.filter((g) => g.tournaments.includes(tournamentId) && !g.coop);
+  return computeStandings(counted, data.players).map((r) => `${r.name} ${r.avg.toFixed(2)}`);
+}
+
+test('every page loads on a phone without errors or sideways scrolling', async () => {
+  const page = await open();
+  for (const view of ['#home', '#record', '#history', '#tournaments', '#library', '#tonight', '#players']) {
+    await go(page, view);
+    assert.equal(await overflow(page), 0, `${view} fits`);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('the leaderboard shows what the scoring rules work out', async () => {
+  const page = await open();
+  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Weekend');
+  assert.deepEqual(await table(page), expected('t-weekend'));
+  await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+  await page.waitForTimeout(200);
+  assert.deepEqual(await table(page), expected('s-season'));
+});
+
+test('recording a game updates the leaderboard and History', async () => {
+  const page = await open();
+  await recordGame(page, { tournament: 'Weekend', game: 'Azul', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });
+  assert.match(await toast(page), /Saved! Cleo wins Azul/);
+  const added = { id: 'x', date: '2026-12-31', gameId: 'g-azul', tournaments: ['t-weekend'], results: [{ playerId: 'p-cleo', rank: 1 }, { playerId: 'p-dev', rank: 2 }] };
+  assert.deepEqual(await table(page), expected('t-weekend', [...data.games, added]));
+  await go(page, '#history');
+  assert.equal(await page.locator('.game-card .game-title').first().textContent(), 'Azul');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the library: copies, families and card games', async () => {
+  const page = await open();
+  await go(page, '#library');
+  const card = (name) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: name }) });
+  assert.match(await card('Azul').locator('.owners').innerText(), /Co-owned by Ada & Ben/);
+  assert.match(await card('Wingspan').locator('.owners').innerText(), /2 copies: Dev · Ada/);
+  await card('Al Cabohne').locator('[data-action="show-family"]').click();
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne']);
+  await page.locator('input[name="lib-kind"][value="cards"]').check({ force: true });
+  await page.waitForTimeout(200);
+  await page.fill('#lib-search', '');
+  await page.locator('#lib-search').dispatchEvent('input');
+  assert.match(await card('Amerikaner').innerText(), /2 decks/);
+});
+
+test('Game night: what fits who’s coming, and Play this', async () => {
+  const page = await open();
+  await go(page, '#tonight');
+  assert.equal(await page.locator('.tn-n').textContent(), '6', 'starts with the Weekend players');
+  const names = () => page.locator('.tn-card .tn-name').allTextContents();
+  // Six players: only owned games that take six (Bomb Busters stops at 5; the card game is for 3–4).
+  assert.deepEqual((await names()).sort(), ['Pairs Game', 'Skibbo']);
+  await page.click('[data-action="tonight-none"]');
+  for (const who of ['Ada', 'Ben', 'Cleo']) await page.locator('.tn-who label.owner-opt', { hasText: who }).locator('input').check();
+  await page.waitForTimeout(200);
+  assert.deepEqual((await names()).sort(), ['Amerikaner', 'Azul', 'Root', 'Wingspan']);
+  const azul = page.locator('.tn-card', { hasText: 'Azul' });
+  assert.match(await azul.innerText(), /Brought by\s+Ada & Ben/i);
+  await azul.locator('[data-action="play-tonight"]').click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#record-game option:checked').textContent(), 'Azul');
+  const playing = await page.locator('#place-grid .place-row:not(.is-out) .player-cell > span:last-child').allTextContents();
+  assert.deepEqual(playing, ['Ada', 'Ben', 'Cleo']);
+  assert.deepEqual(page.errors, []);
+});

@@ -1,0 +1,175 @@
+// The site on the shared database (?db=test), answered by a local database with the real SQL: visitors, signing in,
+// recording, the duplicate warning, editing, conflicts, buttons that follow the rules, invites and Game night.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDatabase } from '../helpers/database.mjs';
+import { startServer, launch, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+
+let server, browser, db, ada, ben;
+before(async () => {
+  server = await startServer();
+  browser = await launch();
+});
+after(async () => {
+  await browser.close();
+  await server.close();
+});
+beforeEach(async () => {
+  db = await createDatabase(); // Ada is the group's admin, Ben a plain member
+  ada = { id: await db.login('ada@example.test'), email: 'ada@example.test' };
+  ben = { id: await db.login('ben@example.test'), email: 'ben@example.test' };
+  await db.link(ada.id, 'Ada');
+  await db.link(ben.id, 'Ben');
+});
+const as = (login, path) => openPage(browser, server.url, { db, login, path });
+const playerCard = (page, name) => page.locator('.player-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) });
+async function cardButtons(page, name) {
+  const card = playerCard(page, name);
+  if (!(await card.evaluate((d) => d.open))) await card.locator('summary').click();
+  return card.locator('.lib-actions button').allTextContents();
+}
+const playCount = async (game) => Number((await db.query('select count(*) n from public.plays where game_id = $1', [game])).rows[0].n);
+
+test('a visitor reads, but sees no edit buttons and no owners', async () => {
+  const page = await as(null);
+  assert.equal(await page.locator('.needs-edit:visible').count(), 0);
+  await go(page, '#record');
+  assert.equal((await page.locator('.empty h2').textContent()).trim(), 'Sign in to record');
+  await go(page, '#library');
+  assert.equal(await page.locator('.lib-card .owners').count(), 0);
+  await go(page, '#tonight');
+  assert.match(await page.locator('.tn-note').textContent(), /Sign in to see who owns/);
+  await go(page, '#players');
+  assert.deepEqual(await page.locator('.crew-grid h2').allTextContents(), ['Sign in', 'Backups']);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('recording: saved as Ada’s, logged, and a second identical one is questioned', async () => {
+  const page = await as(ada);
+  const before = await playCount('g-root');
+  await recordGame(page, { tournament: 'Weekend', game: 'Root', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });
+  assert.match(await toast(page), /Saved! Cleo wins Root/);
+  assert.equal(await playCount('g-root'), before + 1);
+  const mine = (await db.query(`select recorded_by = $1 as mine from public.plays where game_id = 'g-root' order by created_at desc limit 1`, [ada.id])).rows[0];
+  assert.equal(mine.mine, true);
+  assert.match((await db.query('select summary from public.changes order by id desc limit 1')).rows[0].summary, /^Record Root .* Cleo wins$/);
+
+  page.answer = false; // "Record it again anyway?" → no
+  await recordGame(page, { tournament: 'Weekend', game: 'Root', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });
+  assert.match(page.dialogs.at(-1), /You recorded Root with the same players \d+ minutes? ago\. Record it again anyway\?/);
+  assert.equal(await playCount('g-root'), before + 1);
+  assert.deepEqual(page.errors, []);
+});
+
+test('editing in History, and a stale edit refused', async () => {
+  const page = await as(ada);
+  await go(page, '#history');
+  await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+  const editRoot = () => page.locator('.game-card', { hasText: 'Root' }).first().locator('[data-action="edit-result"]').click();
+  await editRoot();
+  await page.fill('#record-form textarea', 'Close game');
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(800);
+  assert.match(await toast(page), /Saved changes to Root/);
+  assert.deepEqual((await db.query(`select notes, version from public.plays where id = 'r-2'`)).rows[0], { notes: 'Close game', version: 2 });
+
+  await db.query(`update public.plays set notes = 'Changed on another phone' where id = 'r-2'`); // someone else, meanwhile
+  await go(page, '#history');
+  await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+  await editRoot();
+  await page.fill('#record-form textarea', 'Mine');
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(800);
+  assert.match(await toast(page), /Someone else changed this just now/);
+  assert.equal((await db.query(`select notes from public.plays where id = 'r-2'`)).rows[0].notes, 'Changed on another phone');
+  assert.deepEqual(page.errors, []);
+});
+
+test('buttons follow the rules: a member edits only their own games and players without a login', async () => {
+  const page = await as(ben);
+  await go(page, '#history');
+  await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
+  assert.equal(await page.locator('.game-card .gc-actions').count(), 0, 'imported games are for admins');
+  await go(page, '#players');
+  assert.deepEqual(await cardButtons(page, 'Ben'), ['Edit']);
+  assert.deepEqual(await cardButtons(page, 'Ada'), []);
+  assert.deepEqual(await cardButtons(page, 'Cleo'), ['Edit', 'Invite']);
+
+  const admin = await as(ada);
+  await go(admin, '#players');
+  assert.deepEqual(await cardButtons(admin, 'Cleo'), ['Edit', 'Invite', 'Remove']);
+  assert.deepEqual(await cardButtons(admin, 'Ben'), ['Unlink login']);
+  await go(admin, '#library');
+  await admin.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').click();
+  const benChip = admin.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input');
+  assert.equal(await benChip.isChecked(), true);
+  assert.equal(await benChip.isDisabled(), true, 'Ben looks after his own library');
+  assert.deepEqual([...page.errors, ...admin.errors], []);
+});
+
+test('a login that isn’t a player yet can look but not record', async () => {
+  const page = await as({ id: await db.login('new@example.test'), email: 'new@example.test' });
+  await go(page, '#players');
+  assert.match(await page.locator('.crew-grid .card').first().innerText(), /isn’t linked to a player yet/);
+  assert.equal(await page.locator('.needs-edit:visible').count(), 0);
+  await go(page, '#record');
+  assert.equal((await page.locator('.empty h2').textContent()).trim(), 'Sign in to record');
+});
+
+test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used up', async () => {
+  const page = await as(ada);
+  await go(page, '#players');
+  await cardButtons(page, 'Cleo');
+  await playerCard(page, 'Cleo').locator('[data-action="invite-player"]').click();
+  await page.waitForSelector('#invite-dialog[open]');
+  const link = new URL(await page.inputValue('#invite-link'));
+  assert.match(await page.locator('#invite-note').textContent(), /It works once, until/);
+  const path = `?db=test&invite=${link.searchParams.get('invite')}`;
+
+  const visitor = await as(null, path);
+  await visitor.waitForSelector('.claim h1');
+  await visitor.waitForTimeout(300);
+  assert.equal(await visitor.locator('.claim h1').textContent(), 'Hi Cleo!');
+  assert.match(await visitor.locator('.claim').innerText(), /Ada invited you to BBBGBB/);
+  assert.equal(await visitor.locator('#email-form').count(), 1, 'asks her to sign in first');
+
+  const cleo = await as({ id: await db.login('cleo@example.test'), email: 'cleo@example.test' }, path);
+  await cleo.waitForSelector('[data-action="claim-invite"]');
+  await cleo.click('[data-action="claim-invite"]');
+  await cleo.waitForTimeout(800);
+  assert.match(await toast(cleo), /Welcome, Cleo!/);
+  assert.equal(await playerCard(cleo, 'Cleo').locator('.pc-note').textContent(), 'You');
+  assert.equal((await db.loadAll(null)).people.find((p) => p.name === 'Cleo').claimed, true);
+
+  await page.reload();
+  await page.waitForSelector('.player-card');
+  assert.equal(await playerCard(page, 'Cleo').locator('.pc-note').textContent(), 'Joined');
+  assert.deepEqual(await cardButtons(page, 'Cleo'), ['Unlink login']);
+
+  const again = await as(null, path);
+  await again.waitForSelector('.claim h1');
+  await again.waitForTimeout(300);
+  assert.equal(await again.locator('.claim h1').textContent(), 'This invite has been used');
+  assert.deepEqual([...page.errors, ...cleo.errors], []);
+});
+
+test('Game night, signed in: who brings what', async () => {
+  const page = await as(ada);
+  await go(page, '#tonight');
+  await page.click('[data-action="tonight-none"]');
+  for (const who of ['Ada', 'Ben', 'Cleo']) await page.locator('.tn-who label.owner-opt', { hasText: who }).locator('input').check();
+  await page.waitForTimeout(200);
+  assert.deepEqual((await page.locator('.tn-card .tn-name').allTextContents()).sort(), ['Amerikaner', 'Azul', 'Root', 'Wingspan']);
+  assert.match(await page.locator('.tn-card', { hasText: 'Root' }).innerText(), /Brought by\s+Cleo/i);
+});
+
+test('signing out', async () => {
+  const page = await as(ada);
+  await go(page, '#players');
+  await page.click('[data-action="sign-out"]');
+  await page.waitForTimeout(1000);
+  await page.waitForSelector('.view-head');
+  await go(page, '#players');
+  assert.equal(await page.locator('.crew-grid h2').first().textContent(), 'Sign in');
+});

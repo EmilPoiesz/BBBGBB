@@ -1,0 +1,86 @@
+// Who may read and change what: the row-level security rules in supabase/migrations.
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDatabase } from '../helpers/database.mjs';
+
+let db, ada, ben, stranger, ids;
+before(async () => {
+  db = await createDatabase(); // Ada is the group's admin
+  [ada, ben, stranger] = [await db.login(), await db.login(), await db.login()];
+  await db.link(ada, 'Ada');
+  await db.link(ben, 'Ben');
+  ids = await db.ids();
+});
+const count = (who, table) => db.value(who, `select count(*)::int from public.${table}`);
+const record = (who, id, extra = '') =>
+  db.as(who, `insert into public.plays (id, group_id, game_id, date${extra ? ', recorded_by' : ''}) values ($1, 'grp-bbbgbb', 'g-azul', '2026-12-26'${extra})`, [id]);
+
+test('visitors read results, but not who owns what', async () => {
+  assert.equal(await count(null, 'people'), 6);
+  assert.equal(await count(null, 'plays'), 7);
+  assert.equal(await count(null, 'results') > 0, true);
+  assert.equal(await count(null, 'copies'), 0);
+  assert.equal(await count(null, 'copy_owners'), 0);
+});
+
+test('visitors can’t change anything', async () => {
+  await assert.rejects(record(null, 'r-visitor'), /permission denied/);
+  await assert.rejects(db.as(null, `update public.people set name = 'X' where name = 'Cleo'`), /permission denied/);
+});
+
+test('members see the libraries of the people they play with', async () => {
+  assert.equal(await count(ben, 'copies'), 8);
+});
+
+test('a member records a game; it’s marked as theirs', async () => {
+  await record(ben, 'r-ben');
+  assert.equal((await db.query(`select recorded_by = $1 as mine from public.plays where id = 'r-ben'`, [ben])).rows[0].mine, true);
+});
+
+test('someone else’s recorded game: only the recorder and admins change it', async () => {
+  await record(ada, 'r-ada');
+  assert.equal((await db.as(ben, `update public.plays set notes = 'x' where id = 'r-ada'`)).affectedRows, 0);
+  assert.equal((await db.as(ben, `delete from public.plays where id = 'r-ada'`)).affectedRows, 0);
+  assert.equal((await db.as(ada, `update public.plays set notes = 'fine' where id = 'r-ben'`)).affectedRows, 1, 'admin edits Ben’s');
+  // Imported games have no recorder: admins only.
+  assert.equal((await db.as(ben, `update public.plays set notes = 'x' where id = 'r-1'`)).affectedRows, 0);
+  assert.equal((await db.as(ada, `update public.plays set notes = 'x' where id = 'r-1'`)).affectedRows, 1);
+});
+
+test('nobody claims a player by editing account_id', async () => {
+  await assert.rejects(db.as(ada, `update public.people set account_id = $1 where name = 'Cleo'`, [stranger]), /permission denied/);
+});
+
+test('players without a login are looked after by the people they play with; claimed players by themselves', async () => {
+  assert.equal((await db.as(ben, `update public.people set name = name where name = 'Cleo'`)).affectedRows, 1);
+  assert.equal((await db.as(ben, `update public.people set name = 'Adaa' where name = 'Ada'`)).affectedRows, 0);
+  assert.equal((await db.as(ben, `update public.people set name = name where name = 'Ben'`)).affectedRows, 1);
+});
+
+test('only admins change roles; members can’t make themselves admin', async () => {
+  assert.equal((await db.as(ben, `update public.memberships set role = 'admin' where person_id = $1`, [ids.Ben])).affectedRows, 0);
+});
+
+test('a stranger (signed in, in no group) reads public results but changes nothing', async () => {
+  assert.equal(await count(stranger, 'plays') > 0, true);
+  assert.equal(await count(stranger, 'copies'), 0);
+  await assert.rejects(record(stranger, 'r-x', `, '${stranger}'`), /row-level security/);
+  await assert.rejects(db.as(stranger, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', $1)`, [ids.Cleo]), /row-level security/);
+});
+
+test('a private group is hidden from visitors', async () => {
+  await db.query(`update public.groups set public_results = false`);
+  assert.equal(await count(null, 'plays'), 0);
+  assert.equal(await count(null, 'people'), 0);
+  assert.equal(await count(ben, 'plays') > 0, true);
+  await db.query(`update public.groups set public_results = true`);
+});
+
+test('load_all tells who you are, without login ids', async () => {
+  const visitor = await db.loadAll(null);
+  assert.deepEqual(visitor.me, { person: null, signed_in: false });
+  const mine = await db.loadAll(ada);
+  assert.equal(mine.me.person, ids.Ada);
+  assert.equal(mine.people.find((p) => p.name === 'Ada').claimed, true);
+  assert.equal('account_id' in mine.people[0], false);
+});

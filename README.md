@@ -61,6 +61,10 @@ To try things out on another test copy of the data, put a backup file in the sit
 
 To run the site on the shared database instead, add `?db=test` (the test copy) or `?db=live` to the address, e.g. <http://localhost:8123/?db=test>. The tab remembers it; `?db=off` goes back. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Tests
+
+[`tests/`](tests/README.md) has tests for the database and the site: `cd tests && npm run setup` once, then `npm test`.
+
 ## Where the data lives
 
 The data lives in a shared database (Supabase): players, groups, tournaments (seasons included), the game library with who owns which copy, and every recorded game. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's organised and who may do what. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB.
@@ -92,6 +96,7 @@ js/vendor/          supabase-js, bundled (no build step)
 js/pictures.js      picture search for library games (Wikipedia, Openverse)
 supabase/           database tables and rules (migrations), test-only helpers
 tools/              import, backup and restore scripts
+tests/              database, site and live tests (see tests/README.md)
 data/bbbgbb.json    readable nightly copy of what visitors see (before the switch: all the data)
 manifest.webmanifest, icons/   home-screen app icon
 serve.py            local test server that never serves stale files

@@ -1,0 +1,17 @@
+{
+  "name": "bbbgbb-tests",
+  "private": true,
+  "type": "module",
+  "description": "Tests for BBBGBB. See tests/README.md.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 db/ site/",
+    "test:db": "node --test db/",
+    "test:site": "node --test --test-concurrency=1 site/",
+    "test:live": "node --test --test-concurrency=1 live/",
+    "setup": "npm install && npx playwright install chromium"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "playwright": "1.66.1"
+  }
+}

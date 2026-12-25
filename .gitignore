@@ -3,3 +3,6 @@ data/local-test.json
 
 # Import SQL made by tools/import-sql.mjs (a copy of the data, to paste into Supabase)
 supabase/*.generated.sql
+
+# Test tools (cd tests && npm run setup)
+tests/node_modules/
