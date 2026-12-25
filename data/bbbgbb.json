@@ -372,7 +372,8 @@
       ],
       "minPlayers": 1,
       "maxPlayers": 2,
-      "playTime": 60
+      "playTime": 60,
+      "family": "Bohnanza"
     },
     {
       "id": "g-da5b303a",
