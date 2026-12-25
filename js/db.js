@@ -1,0 +1,110 @@
+// The shared database (Supabase): loading, saving and signing in. See docs/ARCHITECTURE.md.
+//
+// Everyone loads the same way (load_all returns what the database's rules let them see). Saving sends the
+// changes to apply_changes, which applies all of them or none. Signing in is by email: the email has a
+// 6-digit code (works everywhere, also in the home-screen app) and a link (works in the same browser).
+import { SUPABASE } from './config.js';
+
+let client = null;
+let project = null;
+
+/** Messages from the database that mean something to the person saving. */
+export class DbError extends Error {
+  constructor(message, kind = 'error') {
+    super(message);
+    this.kind = kind; // 'conflict' (someone else changed it first), 'denied' (not allowed), or 'error'
+  }
+}
+
+/** Connect to the live or the test project. Finishes a sign-in link (?code=… in the address) if there is one. */
+export async function connect(which) {
+  const { createClient } = await import('./vendor/supabase-2.121.0.js');
+  project = which;
+  const { url, key } = SUPABASE[which];
+  client = createClient(url, key, {
+    auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: `bbbgbb-${which}-auth` },
+  });
+  await client.auth.getSession();
+  // Tidy the address after a sign-in link, keeping the page (#…) the person was on.
+  const here = new URL(location.href);
+  if (here.searchParams.has('code')) {
+    here.searchParams.delete('code');
+    history.replaceState(null, '', here);
+  }
+  return which;
+}
+
+export const projectName = () => project;
+
+/** The signed-in login: { email } or null. */
+export async function account() {
+  const { data } = await client.auth.getSession();
+  const user = data.session?.user;
+  return user ? { email: user.email ?? '', anonymous: Boolean(user.is_anonymous) } : null;
+}
+
+export function onSignInChange(callback) {
+  client.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') callback(event);
+  });
+}
+
+function failure(error, doing) {
+  const text = `${error?.message ?? ''} ${error?.details ?? ''}`;
+  if (text.includes('BBBGBB_CONFLICT')) {
+    return new DbError('Someone else changed this just now, so your change wasn’t saved. Check the latest (in History), then try again.', 'conflict');
+  }
+  if (text.includes('BBBGBB_DENIED') || error?.code === '42501') {
+    const play = /plays|results|play_tournaments/.test(text);
+    return new DbError(
+      play
+        ? 'Only whoever recorded that game, or a group admin, can change it.'
+        : 'You’re not allowed to change that. (A player who has claimed their name looks after it themselves.)',
+      'denied'
+    );
+  }
+  if (error?.message === 'Failed to fetch' || /network/i.test(error?.message ?? '')) {
+    return new DbError(`Couldn’t reach the database to ${doing}. Check your connection and try again.`);
+  }
+  return new DbError(`Couldn’t ${doing}: ${error?.message ?? 'unknown error'}`);
+}
+
+/** Every row the caller may see, plus { me: { signed_in, person } }. */
+export async function loadAll() {
+  const { data, error } = await client.rpc('load_all');
+  if (error) throw failure(error, 'load the scores');
+  return data;
+}
+
+/** Save a list of changes (see dbshape.changesFor) in one go, with a summary for the change log. */
+export async function applyChanges(ops, summary, groupId) {
+  const { error } = await client.rpc('apply_changes', { p_ops: ops, p_summary: summary, p_group: groupId });
+  if (error) throw failure(error, 'save');
+}
+
+/** Email a sign-in code (and link). New addresses get a login made for them. */
+export async function sendSignInEmail(email) {
+  // Back to this site: on localhost with ?db=…, so the link (which opens in a new tab) finds the same database.
+  const back = new URL(location.href);
+  back.search = '';
+  back.hash = '';
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) back.searchParams.set('db', project);
+  const { error } = await client.auth.signInWithOtp({ email, options: { emailRedirectTo: back.href, shouldCreateUser: true } });
+  if (error) {
+    throw new DbError(
+      /rate|security purposes/i.test(error.message)
+        ? 'Too many sign-in emails just now. Wait a minute (or use the code from the last email) and try again.'
+        : `Couldn’t send the email: ${error.message}`
+    );
+  }
+}
+
+/** Sign in with the 6-digit code from the email. */
+export async function verifyCode(email, code) {
+  const { error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+  if (error) throw new DbError(/expired|invalid/i.test(error.message) ? 'That code is wrong or has expired. Ask for a new email.' : error.message);
+}
+
+export async function signOut() {
+  await client.auth.signOut();
+}

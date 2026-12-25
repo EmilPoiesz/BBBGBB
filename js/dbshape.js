@@ -77,7 +77,7 @@ function copiesOf(game, known) {
  * Returns { rows: { table: [row…] }, warnings: [text…] }. Links to people, tournaments or games that don't
  * exist are dropped (with a warning) rather than breaking the import.
  */
-export function rowsFromDocument(doc, { groupId, groupName, adminIds = [] }) {
+export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], groupOfTournament = new Map() }) {
   const warnings = [];
   const rows = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
   const personIds = new Set(doc.players.map((p) => p.id));
@@ -92,7 +92,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [] }) {
   });
 
   doc.tournaments.forEach((t, i) => {
-    rows.tournaments.push({ id: t.id, group_id: groupId, name: t.name, kind: t.kind, open: t.open !== false, created_at: stamp(i) });
+    rows.tournaments.push({ id: t.id, group_id: groupOfTournament.get(t.id) ?? groupId, name: t.name, kind: t.kind, open: t.open !== false, created_at: stamp(i) });
     t.players.filter(knownPerson(`Tournament ${t.name}`)).forEach((pid, j) => {
       rows.roster.push({ tournament_id: t.id, person_id: pid, created_at: stamp(j) });
     });
@@ -134,7 +134,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [] }) {
     if (Object.keys(extra).length) warnings.push(`Recorded game ${r.id}: kept extra fields ${Object.keys(extra).join(', ')}`);
     rows.plays.push({
       id: r.id,
-      group_id: groupId,
+      group_id: groupOfTournament.get((r.tournaments ?? [])[0]) ?? groupId, // a recorded game belongs to its tournaments' group
       game_id: r.gameId,
       date: r.date,
       notes: has(r.notes) ? r.notes : null,
@@ -163,8 +163,13 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [] }) {
   return { rows, warnings };
 }
 
-const byCreated = (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at);
-const byCreatedAt = (a, b) => Date.parse(a.at) - Date.parse(b.at);
+// Creation times to the microsecond: rows saved together get times microseconds apart (clock_timestamp in the database).
+const micros = (s) => {
+  const fraction = /\.(\d+)/.exec(s)?.[1] ?? '';
+  return Date.parse(s.replace(/\.\d+/, '')) * 1000 + Number(fraction.padEnd(6, '0').slice(0, 6));
+};
+const byCreated = (a, b) => micros(a.created_at) - micros(b.created_at);
+const byCreatedAt = (a, b) => micros(a.at) - micros(b.at);
 const groupBy = (list, key) => {
   const map = new Map();
   for (const row of [...list].sort(byCreated)) {
@@ -185,7 +190,13 @@ export function documentFromRows(rows) {
   const owners = groupBy(get('copy_owners'), 'copy_id');
   const scenarioGroups = groupBy(get('scenario_groups'), 'game_id');
   const playTournaments = groupBy(get('play_tournaments'), 'play_id');
-  const results = groupBy(get('results'), 'play_id');
+  // Results best first, the way the site saves them: by place, then team, then the order they were saved in.
+  const results = new Map(
+    [...groupBy(get('results'), 'play_id')].map(([id, list]) => [
+      id,
+      [...list].sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.team ?? '').localeCompare(b.team ?? '')),
+    ])
+  );
 
   const players = [...get('people')].sort(byCreated).map((p) => ({ id: p.id, name: p.name, ...(p.color != null && { color: p.color }) }));
 
@@ -267,4 +278,99 @@ export function sqlLiteral(value, type) {
     default:
       return quote(value); // text, date, timestamptz
   }
+}
+
+/* ---------- Saving: what changed between two sets of rows ---------- */
+
+/** Each table's key columns. */
+export const KEYS = {
+  people: ['id'], groups: ['id'], memberships: ['group_id', 'person_id'], tournaments: ['id'],
+  roster: ['tournament_id', 'person_id'], games: ['id'], copies: ['id'], copy_owners: ['copy_id', 'person_id'],
+  scenario_groups: ['id'], plays: ['id'], play_tournaments: ['play_id', 'tournament_id'], results: ['play_id', 'person_id'],
+};
+// Tables the site changes through the document. (Groups and memberships are managed separately.)
+const SAVED = ['people', 'tournaments', 'roster', 'games', 'copies', 'copy_owners', 'scenario_groups', 'plays', 'play_tournaments', 'results'];
+const VERSIONED = ['games', 'plays'];
+
+/** JSON with object keys sorted, to compare values the way the database stores them (jsonb sorts keys). */
+const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+const same = (a, b) => canonical(a ?? null) === canonical(b ?? null);
+const keyOf = (table, row) => KEYS[table].map((k) => row[k]).join('\u0000');
+const pickCols = (row, cols) => Object.fromEntries(cols.map((c) => [c, row[c] ?? null]));
+
+/**
+ * The rows to save for a document the site has changed: like rowsFromDocument, but tournaments and recorded games
+ * keep their group, new ones go into `groupId`, and copies keep their ids when the same people still own them.
+ */
+export function rowsForSave(doc, loaded, { groupId, newId }) {
+  const groupOfTournament = new Map((loaded.tournaments ?? []).map((t) => [t.id, t.group_id]));
+  const { rows } = rowsFromDocument(doc, { groupId, groupName: '', groupOfTournament });
+  const ownersKey = (set, copyId) => set.copy_owners.filter((o) => o.copy_id === copyId).map((o) => o.person_id).sort().join(',');
+  const pool = new Map();
+  for (const c of loaded.copies ?? []) {
+    const k = `${c.game_id}|${ownersKey(loaded, c.id)}`;
+    pool.set(k, [...(pool.get(k) ?? []), c.id]);
+  }
+  const rename = new Map(rows.copies.map((c) => [c.id, pool.get(`${c.game_id}|${ownersKey(rows, c.id)}`)?.shift() ?? newId('cp')]));
+  for (const c of rows.copies) c.id = rename.get(c.id);
+  for (const o of rows.copy_owners) o.copy_id = rename.get(o.copy_id);
+  return rows;
+}
+
+/**
+ * The changes that turn `before` rows into `after` rows, for the database's apply_changes: deletes first (children
+ * before parents), then inserts and updates (parents before children). Updates to games and recorded games carry
+ * the version they were based on, so a save never overwrites someone else's newer change. Creation times are left
+ * to the database, which hands out increasing times, so new rows keep the order they're listed in.
+ */
+export function diffRows(before, after, tables = SAVED) {
+  const ops = [];
+  for (const table of [...tables].reverse()) {
+    const kept = new Set((after[table] ?? []).map((r) => keyOf(table, r)));
+    for (const r of before[table] ?? []) {
+      if (!kept.has(keyOf(table, r))) ops.push({ table, op: 'delete', key: pickCols(r, KEYS[table]) });
+    }
+  }
+  for (const table of tables) {
+    const was = new Map((before[table] ?? []).map((r) => [keyOf(table, r), r]));
+    const columns = Object.keys(TABLES[table]).filter((c) => c !== 'created_at' && !KEYS[table].includes(c));
+    for (const r of after[table] ?? []) {
+      const old = was.get(keyOf(table, r));
+      const key = pickCols(r, KEYS[table]);
+      if (!old) {
+        ops.push({ table, op: 'insert', key, row: pickCols(r, columns) });
+        continue;
+      }
+      const changed = Object.fromEntries(columns.filter((c) => !same(old[c], r[c])).map((c) => [c, r[c] ?? null]));
+      if (Object.keys(changed).length) {
+        ops.push({ table, op: 'update', key, row: changed, ...(VERSIONED.includes(table) && old.version != null && { version: old.version }) });
+      }
+    }
+  }
+  // A recorded game whose results or tournaments changed, but not the game row itself: check its version too, so
+  // two people editing the places at once can't overwrite each other.
+  const plays = new Map((before.plays ?? []).map((p) => [p.id, p]));
+  const updated = new Set(ops.filter((o) => o.table === 'plays').map((o) => o.key.id));
+  const touched = new Set(ops.filter((o) => o.table === 'results' || o.table === 'play_tournaments').map((o) => o.key.play_id));
+  for (const id of touched) {
+    const play = plays.get(id);
+    if (play && !updated.has(id) && play.version != null) ops.unshift({ table: 'plays', op: 'check', key: { id }, version: play.version });
+  }
+  return ops;
+}
+
+/**
+ * Everything to send to apply_changes after the site changed the document: the row changes, plus a membership in
+ * the group for every new player (so they show up there). `loaded` is what load_all returned.
+ */
+export function changesFor(loaded, doc, { groupId, newId }) {
+  const after = rowsForSave(doc, loaded, { groupId, newId });
+  const ops = diffRows(loaded, after);
+  const known = new Set((loaded.people ?? []).map((p) => p.id));
+  const joins = after.people
+    .filter((p) => !known.has(p.id))
+    .map((p) => ({ table: 'memberships', op: 'insert', key: { group_id: groupId, person_id: p.id }, row: { role: 'member' } }));
+  const lastPerson = ops.map((o) => o.table === 'people' && o.op !== 'delete').lastIndexOf(true);
+  ops.splice(lastPerson + 1, 0, ...joins);
+  return ops;
 }

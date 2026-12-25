@@ -7,7 +7,21 @@
 //   Visitor      Reads the file the site serves. Read-only.
 //   Local test   Running on localhost without a key. Changes stay in this browser (for trying things out).
 
+import { SITE_DATA } from './config.js';
+
 export const GITHUB = { owner: 'EmilPoiesz', repo: 'BBBGBB', branch: 'main', path: 'data/bbbgbb.json' };
+
+/**
+ * Where this page gets its data: 'live' or 'test' (the shared database, see db.js) or 'files' (the GitHub file,
+ * local test mode). The published site follows SITE_DATA; on localhost, ?db=test|live|off picks, per tab.
+ */
+export function dataSource() {
+  if (!isLocalhost) return SITE_DATA === 'live' ? 'live' : 'files';
+  const asked = new URLSearchParams(location.search).get('db');
+  if (asked) sessionStorage.setItem('bbbgbb:db', asked);
+  const pick = asked ?? sessionStorage.getItem('bbbgbb:db');
+  return pick === 'test' || pick === 'live' ? pick : 'files';
+}
 
 const SITE_FILE = 'data/bbbgbb.json';
 const LOCAL_KEY = 'bbbgbb:data:v2';

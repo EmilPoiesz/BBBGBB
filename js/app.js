@@ -1,4 +1,6 @@
 import * as store from './store.js';
+import * as db from './db.js';
+import { changesFor, documentFromRows } from './dbshape.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
 import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore } from './scoring.js';
 
@@ -7,7 +9,8 @@ const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e0
 const IMAGE_MAX_PX = 320; // pictures are shrunk so their longest side is at most this (plenty for the thumbnails)
 
 const state = {
-  mode: 'readonly',  // 'github' (scorekeeper), 'local' (testing on localhost) or 'readonly' (visitors)
+  mode: 'readonly',  // 'db' (the shared database), 'github' (scorekeeper), 'local' (testing on localhost) or 'readonly' (visitors)
+  db: null,          // 'db' mode: { which: 'live' | 'test', rows (what load_all returned), account: { email } | null, email (code sent to) }
   data: null,        // what the site shows
   siteData: null,    // data/bbbgbb.json as this site serves it
   sha: null,         // GitHub's version id of the data file (scorekeeper)
@@ -33,7 +36,8 @@ let dialogCredit = '';  // who made that picture, when it came from the picture 
 let pictureResults = [];
 let pictureSearch = null; // AbortController of the search in progress
 
-const canEdit = () => state.mode !== 'readonly';
+// In the shared database, changes need a login linked to a player; the database's rules decide the rest.
+const canEdit = () => (state.mode === 'db' ? Boolean(state.db?.rows?.me?.person) : state.mode !== 'readonly');
 
 /* =========================================================================
    Helpers
@@ -397,6 +401,7 @@ function setSaving(on) {
   state.saving = on;
   document.body.classList.toggle('is-saving', on);
   if (on && state.mode === 'github') toast('Saving to GitHub…', 'pending', 30000);
+  if (on && state.mode === 'db') toast('Saving…', 'pending', 30000);
 }
 
 /**
@@ -407,7 +412,7 @@ function setSaving(on) {
  */
 async function persist(message, change) {
   if (!canEdit()) {
-    toast('Only the scorekeeper can make changes.', 'error');
+    toast(state.mode === 'db' ? 'Sign in on the Players page to make changes.' : 'Only the scorekeeper can make changes.', 'error');
     return false;
   }
   if (state.saving) return false;
@@ -420,10 +425,16 @@ async function persist(message, change) {
   try {
     state.data = apply(before);
     if (state.mode === 'github') await commitToGitHub(message, apply);
+    else if (state.mode === 'db') await saveToDatabase(message);
     else if (!store.saveLocal(state.data)) throw new Error('This browser’s storage is full. Try smaller pictures.');
     return true;
   } catch (err) {
     state.data = before;
+    if (err.kind === 'conflict') {
+      // Someone else changed it first: show the latest, so the change can be made again on top.
+      await refreshFromDatabase().catch(() => {});
+      render();
+    }
     toast(err.message, 'error');
     return false;
   } finally {
@@ -442,6 +453,30 @@ async function commitToGitHub(message, apply) {
     state.data = apply(latest.data);
     state.sha = await store.saveToGitHub(token, state.data, latest.sha, message);
   }
+}
+
+/**
+ * Shared database: send what changed (compared with what was loaded) in one go, then load again, which also brings
+ * in what others saved. Updates carry the version they were based on, so someone else's newer change is never
+ * overwritten: the database refuses with a conflict instead.
+ */
+async function saveToDatabase(message) {
+  const groupId = currentGroupId();
+  const ops = changesFor(state.db.rows, state.data, { groupId, newId: store.newId });
+  if (ops.length) await db.applyChanges(ops, message, groupId);
+  await refreshFromDatabase();
+}
+
+async function refreshFromDatabase() {
+  const rows = await db.loadAll();
+  state.db.rows = rows;
+  state.data = documentFromRows(rows);
+}
+
+/** The group new tournaments, players and games go into: the first one the signed-in player is in. */
+function currentGroupId() {
+  const { memberships, groups, me } = state.db.rows;
+  return memberships.find((m) => m.person_id === me.person)?.group_id ?? groups[0]?.id ?? null;
 }
 
 function localIsChanged() {
@@ -804,7 +839,10 @@ function checkPlaces() {
 
 function renderRecord(root) {
   if (!canEdit()) {
-    root.innerHTML = emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Players page.', '#players', 'Go to sign-in');
+    root.innerHTML =
+      state.mode === 'db'
+        ? emptyState('Sign in to record', 'Recording games needs a login linked to your player. Sign in on the Players page.', '#players', 'Go to sign-in')
+        : emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Players page.', '#players', 'Go to sign-in');
     return;
   }
   const editing = state.editingRecord;
@@ -1425,6 +1463,10 @@ async function saveRecord() {
     location.hash = '#history';
     return;
   }
+  if (state.mode === 'db') {
+    const twin = await recentTwin(record);
+    if (twin && !confirm(twin)) return;
+  }
   const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
     data.games.push(record);
     if (groupPlan) assignGroup(data, record.gameId, record, groupPlan);
@@ -1435,6 +1477,32 @@ async function saveRecord() {
   // Put the tournament this game counted for on top of the Leaderboard.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
   location.hash = '#home';
+}
+
+/**
+ * Shared database: has someone just recorded this same game (same game, day and players, in the last few hours)?
+ * Then say who and when, so the same game isn't saved twice. Loads the latest first, so it sees other phones' saves.
+ */
+async function recentTwin(record) {
+  try {
+    await refreshFromDatabase();
+  } catch {
+    return null; // can't check now; saving will report the connection problem
+  }
+  const { plays, results, me } = state.db.rows;
+  const players = gamePlayers(record).sort().join();
+  const twin = plays.find(
+    (p) =>
+      p.game_id === record.gameId &&
+      p.date === record.date &&
+      Date.now() - Date.parse(p.created_at) < 3 * 3600e3 &&
+      results.filter((r) => r.play_id === p.id).map((r) => r.person_id).sort().join() === players
+  );
+  if (!twin) return null;
+  const minutes = Math.max(1, Math.round((Date.now() - Date.parse(twin.created_at)) / 60000));
+  const ago = minutes < 90 ? plural(minutes, 'minute') : plural(Math.round(minutes / 60), 'hour');
+  const who = twin.recorded_by_person === me.person ? 'You' : twin.recorded_by_person ? playerName(twin.recorded_by_person) : 'Someone';
+  return `${who} recorded ${gameName(record.gameId)} with the same players ${ago} ago. Record it again anyway?`;
 }
 
 /** Open a game from History in the record form, filled in as it was recorded. */
@@ -2456,7 +2524,43 @@ async function removeGame(id) {
 /* =========================================================================
    Scorekeeper sign-in and backups (shown on the Players page)
    ========================================================================= */
+/** Shared database: sign in by email (a code, or the link in the email), or who you're signed in as. */
+function accountHTML() {
+  const { account, rows, email } = state.db;
+  const me = rows.me.person ? playerById(rows.me.person) : null;
+  if (account) {
+    return `<section class="card pad">
+      <h2>Signed in</h2>
+      <div class="data-status clean">${esc(account.email || 'Signed in')}${me ? `, playing as <strong>${esc(me.name)}</strong>` : ''}.</div>
+      ${
+        me
+          ? '<p class="muted small">You can record games in your groups. Every change is saved straight away, for everyone.</p>'
+          : '<p class="muted small">Your login isn’t linked to a player yet, so you can look but not record. Ask the group’s admin to link you (invites are coming).</p>'
+      }
+      <div class="btn-row"><button class="btn ghost danger" data-action="sign-out">Sign out on this device</button></div>
+    </section>`;
+  }
+  return `<section class="card pad">
+    <h2>Sign in</h2>
+    ${
+      email
+        ? `<p>We emailed <strong>${esc(email)}</strong>. Open the link in the email on this device, or type the code if the email has one.</p>
+      <form class="inline-add" id="code-form">
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="6-digit code" aria-label="Code from the email">
+        <button class="btn small primary">Sign in</button>
+      </form>
+      <p class="muted small"><button type="button" class="link-btn" data-action="sign-in-again">Use another email</button></p>`
+        : `<p>Sign in to record games. No password: we email you a sign-in link.</p>
+      <form class="inline-add" id="email-form">
+        <input type="email" name="email" autocomplete="email" placeholder="you@example.com" aria-label="Your email">
+        <button class="btn small primary">Email me a link</button>
+      </form>`
+    }
+  </section>`;
+}
+
 function scorekeeperHTML() {
+  if (state.mode === 'db') return accountHTML();
   const repo = `${store.GITHUB.owner}/${store.GITHUB.repo}`;
   if (state.mode === 'github') {
     return `<section class="card pad">
@@ -2487,6 +2591,13 @@ function scorekeeperHTML() {
 }
 
 function dataHTML() {
+  if (state.mode === 'db') {
+    return `<section class="card pad">
+      <h2>Backups</h2>
+      <p>The scores live in the shared database${state.db.which === 'test' ? ' (the <strong>test</strong> copy)' : ''}. Every change is saved straight away and logged, with who made it.</p>
+      <div class="btn-row"><button class="btn" data-action="export">Download a backup</button></div>
+    </section>`;
+  }
   const where = {
     github: 'The scores live in <code>data/bbbgbb.json</code> in the repo. Each change you make is a commit, so the full history is on GitHub.',
     local: `You’re running the site locally. Changes are saved in this browser only, so you can try things out safely.${
@@ -2584,6 +2695,14 @@ function renderPlayers(root) {
   $('#sign-in-form', root)?.addEventListener('submit', (e) => {
     e.preventDefault();
     signIn(e.target.elements.token.value);
+  });
+  $('#email-form', root)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendSignInEmail(e.target.elements.email.value);
+  });
+  $('#code-form', root)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    signInWithCode(e.target.elements.code.value);
   });
 }
 
@@ -3023,9 +3142,50 @@ async function signIn(rawToken) {
 }
 
 function signOut() {
+  if (state.mode === 'db') {
+    if (!confirm('Sign out on this device?')) return;
+    db.signOut().then(() => location.reload());
+    return;
+  }
   if (!confirm('Sign out on this device? You’ll need your GitHub key to sign in again.')) return;
   store.clearToken();
   location.reload();
+}
+
+async function sendSignInEmail(raw) {
+  const email = raw.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Type your email address first.', 'error');
+  toast('Sending…', 'pending', 30000);
+  try {
+    await db.sendSignInEmail(email);
+    state.db.email = email;
+    toast(`Sent! Check ${email}.`);
+    render();
+    $('#code-form input')?.focus();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function signInWithCode(raw) {
+  const code = raw.replace(/\s/g, '');
+  if (!code) return toast('Type the code from the email.', 'error');
+  try {
+    await db.verifyCode(state.db.email, code);
+    await afterSignInChange();
+    toast(canEdit() ? 'Signed in. You can record games now.' : 'Signed in.');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/** Signed in or out (here, or with the link in the email): load what this login may see. */
+async function afterSignInChange() {
+  state.db.account = await db.account();
+  state.db.email = '';
+  await refreshFromDatabase();
+  applyMode();
+  render();
 }
 
 /* =========================================================================
@@ -3041,7 +3201,8 @@ const VIEWS = {
 };
 
 function applyMode() {
-  document.body.dataset.mode = state.mode;
+  // Edit buttons show only for those who can edit (in the database: a login linked to a player).
+  document.body.dataset.mode = canEdit() ? state.mode : 'readonly';
 }
 
 function render() {
@@ -3093,6 +3254,10 @@ document.addEventListener('click', async (e) => {
       break;
     case 'sign-out':
       signOut();
+      break;
+    case 'sign-in-again':
+      state.db.email = '';
+      render();
       break;
     case 'add-game-from-record':
       e.preventDefault();
@@ -3278,7 +3443,38 @@ async function loadTestFile() {
   }
 }
 
+/** The shared database: connect, finish a sign-in link if this is one, and load what this login may see. */
+async function initDatabase(which) {
+  try {
+    await db.connect(which);
+    state.mode = 'db';
+    state.db = { which, rows: null, account: await db.account(), email: '' };
+    await refreshFromDatabase();
+  } catch (err) {
+    $('#view').innerHTML = `<section class="card empty">${DIE}<h2>Couldn’t load the scores</h2><p>${esc(err.message)}</p>
+      <p><button class="btn primary" data-action="reload">Try again</button></p></section>`;
+    return false;
+  }
+  // A sign-in or sign-out elsewhere (the link in the email, another tab): reload what this login may see.
+  // (Deferred: the sign-in library mustn't be called back from inside its own event.)
+  db.onSignInChange(() => setTimeout(() => afterSignInChange().catch((err) => toast(err.message, 'error')), 0));
+  // Back to the tab (say, the phone was in a pocket): show what others have saved since.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || state.saving || document.querySelector('dialog[open]')) return;
+    refreshFromDatabase().then(render, () => {});
+  });
+  return true;
+}
+
 async function init() {
+  const source = store.dataSource();
+  if (source === 'live' || source === 'test') {
+    if (!(await initDatabase(source))) return;
+    applyMode();
+    updateBanner();
+    route();
+    return;
+  }
   const token = store.getToken();
   let test = null; // a test file loaded with ?test= (local testing only)
   if (token) {

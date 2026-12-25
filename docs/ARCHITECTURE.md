@@ -77,9 +77,11 @@ A player's `account_id` can never be set by an ordinary edit; claiming goes thro
 ## Several people at once
 
 - **Separate rows.** Each recorded game is its own row, so two phones saving two games at the same moment simply add two rows. Today both would rewrite the one data file.
-- **Versions.** `games` and `plays` have a `version` that goes up on every change. A save says "only if it's still version 7"; if someone else saved first, nothing is overwritten and the site shows their version so the change can be redone on top.
-- **Duplicates (step 2).** Before saving, the site looks for the same game, date and players in the last hour, and asks: "Inger recorded this 2 minutes ago, open it?"
-- **Change log (step 2).** A `changes` table records who changed what and when, with before and after, so History can say "edited by Ernesto" and changes can be undone. It replaces the git history the data file had.
+- **One save, one request.** The site keeps the rows it loaded. When something changes, `changesFor` in [`js/dbshape.js`](../js/dbshape.js) compares them with the rows of the changed document and sends only the difference to the database function `apply_changes` ([step 2 migration](../supabase/migrations/20261226000001_step2_saving.sql)). It applies all of the changes or none, as the signed-in user, so every rule holds. Then the site loads again (`load_all`), which also brings in what others saved.
+- **Versions.** `games` and `plays` have a `version` that goes up on every change; a change to a recorded game's results or tournaments counts as a change to the game. A save says "only if it's still version 7"; if someone else saved first, nothing is saved, the site loads the latest and says so, and the change can be made again on top.
+- **Duplicates.** Before recording a game, the site loads the latest and looks for the same game, date and players recorded in the last three hours, and asks: "Inger recorded Azul with the same players 2 minutes ago. Record it again anyway?"
+- **Change log.** Every save adds a row to `changes`: who, when, the same summary the GitHub commits had ("Record Azul on 2026-12-26 …"), and each row before and after. Members of the group can read it. Later: "edited by Ernesto" in History, and undo.
+- **Fresh data.** When the site comes back into view (a phone out of a pocket), it loads the latest.
 
 ## Claiming a player (step 3)
 
@@ -93,6 +95,14 @@ If the same person exists twice (two groups each made a "Emil"), claiming the se
 ## Game night view (step 4)
 
 Tick who's coming; the site lists the games from their libraries that fit that many players, with owner, play time, co-op or solo, how often and when it was last played, and who hasn't played it yet.
+
+## Signing in
+
+By email, no password. The site emails a 6-digit code, which works everywhere, including the site added to a phone's home screen; the same email also has a link that signs in when opened in the same browser. New email addresses get a login made for them. A login only gets to record once it's linked to a player (for now an admin links it in the SQL Editor; step 3 adds invites).
+
+## Which data the site uses
+
+[`js/config.js`](../js/config.js) holds both projects' public keys and `SITE_DATA`, which decides what the published site uses: `'github'` (the data file, as before) until the switch, then `'live'`. On localhost, `?db=test` or `?db=live` in the address picks a database for that tab, and `?db=off` goes back to local test mode. The test project also has [`supabase/test-only/test_claim.sql`](../supabase/test-only/test_claim.sql), which lets automated tests sign in as any test player; it refuses to install or run anywhere else.
 
 ## Applying database changes
 
@@ -117,7 +127,7 @@ Until step 2 goes live, `data/bbbgbb.json` on GitHub stays the real data. Just b
 ## Plan
 
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
-2. **The site on the database:** sign-in for recorders; saving each recorded game on its own, with versions and a change log; visitors read as now; duplicate check; nightly backup to GitHub.
+2. **The site on the database** (built and tested locally; next: the test project, then switching the real site): sign-in by email code; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check. Still to do: a nightly backup to GitHub, and the switch itself (fresh import, link Emil's login, `SITE_DATA = 'live'`).
 3. **Claiming:** invite links, the claim page, My library.
 4. **Game night view, then live updates** (everyone's leaderboard refreshes when a game is saved).
 

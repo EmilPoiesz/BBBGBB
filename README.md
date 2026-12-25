@@ -55,6 +55,8 @@ If `data/local-test.json` exists, local test mode starts from that file instead 
 
 To try things out on another test copy of the data, put a backup file in the site folder and open `http://localhost:8123/?test=that-file.json`. It becomes this browser's test data. **Players → Backups → Reset test data** goes back to the real file. This only works on localhost when you're not signed in, so it can never change the scores on GitHub.
 
+To run the site on the shared database instead, add `?db=test` (the test copy) or `?db=live` to the address, e.g. <http://localhost:8123/?db=test>. The tab remembers it; `?db=off` goes back. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Where the data lives
 
 > **Moving to a shared database.** The data is moving from this file to a hosted database (Supabase), so several people can record and players can claim their history. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Until that switch, everything below still applies.
