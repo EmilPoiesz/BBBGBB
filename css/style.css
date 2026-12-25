@@ -1086,7 +1086,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tn-off ul { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .25rem; }
 
 /* Your page (profile) */
-.pf-head { justify-content: flex-start; align-items: center; gap: 1rem; }
+.pf-head { justify-content: flex-start; align-items: center; gap: 1rem; flex-wrap: nowrap; }
+.pf-head > div:last-child { flex: 1; min-width: 0; }
 .pf-tile { width: 4rem; flex: none; }
 .pf-tile .lib-fallback { font-size: 1.5rem; }
 .pf-head h1 { margin: 0; }
@@ -1125,3 +1126,5 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-game { flex-wrap: wrap; }
 .pf-game-text { flex: 1 1 0; min-width: 9rem; } /* next to the badge; only the Edit buttons drop below when tight */
 .pf-game-actions { display: flex; gap: .35rem; margin-left: auto; }
+.pf-together { font-weight: 700; font-size: .9rem; }
+.pf-actions { margin: -.25rem 0 .25rem; }

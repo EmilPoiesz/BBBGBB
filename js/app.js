@@ -30,6 +30,8 @@ const state = {
   claim: null,          // the invite page: { token, info } once looked up
   tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
   libMine: false,       // Library shows only your games ("My library")
+  viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
+  friendAll: false,     // a friend's page lists every game you played together, not just the latest
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -668,6 +670,118 @@ function renderProfile(root) {
           ? `<ol class="pf-games">${shown.map((g) => profileGameHTML(g, me.id)).join('')}</ol>
              <a class="card pf-row pf-all" href="#mygames"><span class="pf-row-text"><strong>See all ${plural(games.length, 'game')}</strong><span class="muted">Your full history</span></span><span class="pf-arrow" aria-hidden="true">›</span></a>`
           : '<p class="muted">No games recorded yet.</p>'
+      }
+    </section>`;
+}
+
+/* =========================================================================
+   A friend's page: their games library, the tournaments you're both in, and the games you played together
+   ========================================================================= */
+
+/** How a game you played together went between the two of you. */
+function togetherLine(game, them, me) {
+  if (game.coop) return coopOutcome(game);
+  const a = game.results.find((r) => r.playerId === them);
+  const b = game.results.find((r) => r.playerId === me);
+  const name = playerName(them);
+  if (a.team && a.team === b.team) return `Same team, ${ordinal(a.rank)}`;
+  if (game.winnerOnly) {
+    if (a.rank === 1 && b.rank === 1) return 'You both won';
+    if (b.rank === 1) return 'You won';
+    if (a.rank === 1) return `${name} won`;
+    return `${winnersOf(game)} won`;
+  }
+  return `${name} ${ordinal(a.rank)}, you ${ordinal(b.rank)}`;
+}
+
+/** Head to head: in competitive games, how often each of you finished ahead. */
+function headToHead(games, them, me) {
+  let mine = 0;
+  let theirs = 0;
+  for (const g of games) {
+    if (g.coop) continue;
+    const a = g.results.find((r) => r.playerId === them);
+    const b = g.results.find((r) => r.playerId === me);
+    if (!a?.rank || !b?.rank || (a.team && a.team === b.team)) continue;
+    if (b.rank < a.rank) mine++;
+    else if (a.rank < b.rank) theirs++;
+  }
+  return { mine, theirs };
+}
+
+function renderFriend(root) {
+  const them = playerById(state.viewParam);
+  const me = myPerson();
+  if (!them || !me) {
+    root.innerHTML = !them
+      ? emptyState('No such player', 'They may have been removed.', '#home', 'Go to your page')
+      : emptyState('Sign in to see this page', 'It shows what you’ve played together.', '#home', 'Go to the front page');
+    return;
+  }
+  if (them.id === me) {
+    location.hash = '#home';
+    return;
+  }
+  const together = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(them.id) && gamePlayers(g).includes(me))).reverse();
+  const { mine, theirs } = headToHead(together, them.id, me);
+  const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(byName);
+  const shared = tournamentsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
+  const running = shared.filter((t) => t.open);
+  const completed = shared.filter((t) => !t.open);
+  const placeIn = (t, id) => {
+    const row = computeStandings(competitive(tournamentGames(t.id)), state.data.players).find((r) => r.playerId === id);
+    return row ? ordinal(row.position) : '–';
+  };
+  const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
+      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${esc(them.name)} ${placeIn(t, them.id)} · you ${placeIn(t, me)}</span></span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </button>`;
+  const shown = state.friendAll ? together : together.slice(0, PROFILE_GAMES);
+  const gameRow = (g) => {
+    const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map((t) => t.name);
+    return `<li class="pf-game" style="--accent:${gameColor(g.gameId)}">
+      <span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
+        <span class="pf-together">${esc(togetherLine(g, them.id, me))}</span>
+        <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span>
+    </li>`;
+  };
+
+  root.innerHTML = `
+    <div class="view-head pf-head" style="--accent:${playerColor(them.id)}">
+      <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(them.name))}</div></div>
+      <div>
+        <h1>${esc(them.name)}</h1>
+        <p class="pf-sum">${isClaimed(them.id) ? 'Joined' : 'Not joined yet'} · ${plural(together.length, 'game')} together${
+          mine + theirs ? ` · head to head: you ${mine}, ${esc(them.name)} ${theirs}` : ''
+        }</p>
+      </div>
+    </div>
+    ${playerActionsHTML(them).replace('lib-actions', 'lib-actions pf-actions')}
+
+    <section class="pf-section">
+      <div class="pf-section-head"><h2>${esc(them.name)}’s games library</h2></div>
+      ${library.length ? `<div class="chips">${ownsChips(them.id, library)}</div>` : '<p class="muted">No games yet.</p>'}
+    </section>
+
+    <section class="pf-section">
+      <div class="pf-section-head"><h2>Tournaments you’re both in</h2></div>
+      ${running.length ? `<div class="pf-list">${running.map(tournamentRow).join('')}</div>` : completed.length ? '' : '<p class="muted">None yet.</p>'}
+      ${
+        completed.length
+          ? `<details class="pf-done"><summary>Completed tournaments (${completed.length})</summary><div class="pf-list">${completed.map(tournamentRow).join('')}</div></details>`
+          : ''
+      }
+    </section>
+
+    <section class="pf-section">
+      <div class="pf-section-head"><h2>Games together</h2></div>
+      ${
+        together.length
+          ? `<ol class="pf-games">${shown.map(gameRow).join('')}</ol>${
+              together.length > shown.length ? `<button type="button" class="btn ghost" data-action="friend-all">Show all ${together.length}</button>` : ''
+            }`
+          : '<p class="muted">You haven’t played together yet.</p>'
       }
     </section>`;
 }
@@ -2928,7 +3042,7 @@ function ownsChips(playerId, games) {
   return games
     .map((g) => {
       const others = (copiesOf(g).find((c) => c.includes(playerId)) ?? []).filter((id) => id !== playerId);
-      const shared = others.length ? ` <em>with ${esc(joinNames(others.map(playerName)))}</em>` : '';
+      const shared = others.length ? ` <em>with ${esc(joinNames(others.map((id) => (id === myPerson() ? 'you' : playerName(id)))))}</em>` : '';
       return `<span class="chip owned">${esc(g.name)}${shared}</span>`;
     })
     .join('');
@@ -3803,6 +3917,7 @@ const VIEWS = {
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
   mygames: { title: 'My games', render: renderMyGames },
+  player: { title: 'Player', render: renderFriend },
 };
 
 function applyMode() {
@@ -3819,13 +3934,15 @@ function render() {
 }
 
 function route() {
-  const hash = location.hash.slice(1);
+  const [hash, param = null] = location.hash.slice(1).split('/'); // "#player/p-ada": a view and what it's about
   const renamed = { crew: 'players' }; // old addresses from bookmarks
   const name = renamed[hash] ?? hash;
   state.view = VIEWS[name] ? name : 'home';
+  state.viewParam = param && decodeURIComponent(param);
+  state.friendAll = false; // a friend's page starts with the latest games
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
   if (state.view !== 'tournaments') state.startFromHome = false;
-  document.title = `${VIEWS[state.view].title} · BBBGBB`;
+  document.title = `${state.view === 'player' ? playerName(state.viewParam) : VIEWS[state.view].title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
@@ -3878,8 +3995,11 @@ document.addEventListener('click', async (e) => {
       location.hash = '#library';
       break;
     case 'show-player':
-      openPanels.add(`player:${id}`);
-      location.hash = '#players';
+      location.hash = id === myPerson() ? '#home' : `#player/${encodeURIComponent(id)}`;
+      break;
+    case 'friend-all':
+      state.friendAll = true;
+      render();
       break;
 
     case 'tonight-roster':
