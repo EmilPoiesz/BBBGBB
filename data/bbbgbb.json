@@ -305,7 +305,13 @@
       "minPlayers": 2,
       "maxPlayers": 6,
       "playTime": 30,
-      "winnerOnly": true
+      "winnerOnly": true,
+      "sharedCopies": [
+        [
+          "p-066ee793",
+          "p-02f979d1"
+        ]
+      ]
     },
     {
       "id": "g-902e644d",
