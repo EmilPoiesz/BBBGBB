@@ -823,6 +823,10 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .sc-group .muted { grid-column: 1 / -1; margin: 0; }
 .sc-group-name { display: grid; font-weight: 800; }
 .sc-members { font-weight: 500; font-size: .78rem; color: var(--muted); }
+/* Labelled facts: a lighter label, then the value in bold ("Completed missions: 1–4", "Group: Orreveien crew") */
+.session-facts { display: grid; gap: .15rem; margin: .9rem 0 0; }
+.fact-label { color: var(--muted); font-weight: 600; }
+.fact-value { color: var(--ink); font-weight: 800; }
 @media (max-width: 560px) { .sc-group { grid-template-columns: 1fr; } }
 #scenario-picker:not(:empty) { display: grid; gap: .8rem; }
 .sc-campaign-box { display: grid; gap: .4rem; }

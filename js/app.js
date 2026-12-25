@@ -128,6 +128,18 @@ function coopOutcome(game) {
 }
 /** Co-op sessions of a scenario-driven game: they record missions completed, not a win or a loss. */
 const isScenarioSession = (game) => Boolean(game.coop && scenarioList(game).length);
+/** History's result line for a co-op game. A completed scenario session gets labelled facts:
+ * "Completed missions: 1–4" and "Group: Orreveien crew" (when the group has a name). */
+function coopOutcomeHTML(game) {
+  if (!(isScenarioSession(game) && game.coop.won)) return `<p class="coop-outcome ${game.coop.won ? 'won' : 'lost'}">${esc(coopOutcome(game))}</p>`;
+  const lib = gameById(game.gameId);
+  const list = scenarioList(game);
+  const group = groupOfRecord(groupsOf(lib), game);
+  const fact = (label, value) => `<span class="fact"><span class="fact-label">${esc(label)}:</span> <span class="fact-value">${esc(value)}</span></span>`;
+  return `<p class="session-facts">${fact(`Completed ${scenarioLabel(lib).toLowerCase()}${list.length > 1 ? 's' : ''}`, numberRuns(list))}${
+    group?.name ? fact('Group', group.name) : ''
+  }</p>`;
+}
 /** "3 won, 1 lost" for a set of co-op games. */
 function coopTally(games) {
   const won = games.filter((g) => g.coop.won).length;
@@ -1474,7 +1486,7 @@ function historyCardHTML(game, t, upTo) {
     </header>
     ${
       game.coop
-        ? `<p class="coop-outcome ${game.coop.won ? 'won' : 'lost'}">${esc(coopOutcome(game))}</p>
+        ? `${coopOutcomeHTML(game)}
     <ul class="result-list coop-list">${game.results
       .map(
         (r) =>
@@ -1627,7 +1639,9 @@ function scenarioBoxHTML(g) {
       .join('');
     const members = group?.name ? `<span class="sc-members">${esc(groupNames(group))}</span>` : '';
     return `<div class="sc-campaign-box">
-      <div class="sc-head"><span class="sc-group-name">${esc(group ? groupLabel(group) : `${label}s`)}${members}</span><span><b>${done.size}</b> of ${count} done</span></div>
+      <div class="sc-head"><span class="sc-group-name">${
+        group ? `<span><span class="fact-label">Group:</span> <span class="fact-value">${esc(groupLabel(group))}</span></span>` : esc(`${label}s`)
+      }${members}</span><span><b>${done.size}</b> of ${count} done</span></div>
       <div class="sc-bar" aria-hidden="true"><span style="width:${(100 * done.size) / count}%"></span></div>
       <details class="sc-details" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
         <summary>Show all</summary>
