@@ -189,7 +189,19 @@
         "p-aa778702",
         "p-03e36b71",
         "p-11579f94"
-      ]
+      ],
+      "sharedCopies": [
+        [
+          "p-robin",
+          "p-11579f94"
+        ],
+        [
+          "p-aa778702",
+          "p-03e36b71"
+        ]
+      ],
+      "minPlayers": 2,
+      "maxPlayers": 6
     },
     {
       "id": "g-9be6d00e",
