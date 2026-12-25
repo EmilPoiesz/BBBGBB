@@ -121,8 +121,8 @@ const competitive = (games) => games.filter((g) => !g.coop);
 function coopOutcome(game) {
   if (isScenarioSession(game) && game.coop.won) {
     const lib = gameById(game.gameId);
-    const campaign = campaignsOf(lib).length > 1 ? ` · ${campaignOf(lib, game.campaign).name}` : '';
-    return `Completed ${scenarioText(lib, scenarioList(game)).toLowerCase()}${campaign}`;
+    const name = groupOfRecord(groupsOf(lib), game)?.name;
+    return `Completed ${scenarioText(lib, scenarioList(game)).toLowerCase()}${name ? ` · ${name}` : ''}`;
   }
   return `${game.coop.won ? 'Won together' : 'Lost'}${game.coop.score != null ? ` · score ${game.coop.score}` : ''}`;
 }
@@ -141,11 +141,16 @@ function winLine(game) {
 /* Scenario-driven games (like the missions in Bomb Busters): numbered 1…scenarioCount.
    A recorded session lists the scenarios it covered (`scenarios: [2, 5, 6, 7, 9]`; older sessions have a range
    `scenario`…`scenarioTo`). They all count as done, except that in an old co-op session that was lost, the last
-   one only counts as tried. Progress can be split into campaigns (`campaigns: [{ id, name, done }]`, say Family
-   and Friends): a session belongs to one (`campaign`), and sessions or hand-ticks without one belong to the first.
-   The scorekeeper can tick scenarios off by hand (campaign.done, or scenariosDone without campaigns). */
+   one only counts as tried.
+   Progress is kept per group of players: the people who played a session are its group, so the same people again
+   carry on where they left off. Groups are stored on the library game (`campaigns: [{ id, name?, players, done? }]`)
+   when a session is recorded, and can be named. A session can be counted for another group by hand (`campaign`),
+   for when someone is missing or joins. Sessions recorded before groups existed belong to the group of exactly
+   their players (an unsaved "implicit" group until a session or a tick saves it). The scorekeeper can tick
+   scenarios off by hand (group.done; scenariosDone on the game, from before groups, belongs to the first group). */
 const scenarioLabel = (libraryGame) => libraryGame?.scenarioLabel || 'Scenario';
 const campaignsOf = (libraryGame) => libraryGame?.campaigns ?? [];
+const playerKey = (ids) => [...ids].sort();
 /** The scenarios a recorded session covered. */
 function scenarioList(record) {
   if (Array.isArray(record.scenarios)) return record.scenarios;
@@ -169,51 +174,103 @@ function scenarioText(libraryGame, numbers) {
   const label = scenarioLabel(libraryGame);
   return `${label}${new Set(numbers).size > 1 ? 's' : ''} ${numberRuns(numbers)}`;
 }
-/** Which campaign a session (or a hand-tick) belongs to: its own, else the game's first. */
-function campaignOf(libraryGame, campaignId) {
-  const campaigns = campaignsOf(libraryGame);
-  return campaigns.find((c) => c.id === campaignId) ?? campaigns[0] ?? null;
+/** Every group of a scenario game: the saved ones, then the implicit ones from sessions recorded before groups. */
+function groupsOf(libraryGame) {
+  const saved = campaignsOf(libraryGame);
+  const implicit = [];
+  for (const r of state.data.games) {
+    if (r.gameId !== libraryGame?.id || r.campaign || !scenarioList(r).length) continue;
+    const players = playerKey(gamePlayers(r));
+    if (saved.some((g) => g.players && sameIds(g.players, players))) continue;
+    const id = `p:${players.join(',')}`;
+    if (!implicit.some((g) => g.id === id)) implicit.push({ id, players, implicit: true });
+  }
+  return [...saved, ...implicit];
 }
-/** Progress for one campaign (or the whole game when it has no campaigns). */
-function scenarioProgress(libraryGame, campaignId) {
+/** The group a recorded session counts for: the one it was assigned to, else the one of exactly its players. */
+function groupOfRecord(groups, record) {
+  if (record.campaign) return groups.find((g) => g.id === record.campaign) ?? null;
+  const players = gamePlayers(record);
+  return groups.find((g) => g.players && sameIds(g.players, players)) ?? null;
+}
+/** A group's players, by name, in the order of the Players page. */
+const groupNames = (group) => joinNames(state.data.players.filter((p) => group?.players?.includes(p.id)).map((p) => p.name));
+/** "Family" or, unnamed, "Emil, Ida & Inger". */
+function groupLabel(group) {
+  return group?.name || groupNames(group) || 'Group';
+}
+/** Progress for one group (or the whole game while there are no groups yet). 'new' is a group not saved yet. */
+function scenarioProgress(libraryGame, groupId) {
   const count = libraryGame?.scenarioCount ?? 0;
-  const campaign = campaignOf(libraryGame, campaignId);
+  const groups = groupsOf(libraryGame);
+  const group = groups.find((g) => g.id === groupId) ?? null;
   const byGame = new Set();
   const tried = new Map(); // scenario → times played
-  for (const g of state.data.games) {
-    if (g.gameId !== libraryGame?.id) continue;
-    const list = scenarioList(g);
-    if (!list.length || campaignOf(libraryGame, g.campaign) !== campaign) continue;
-    const lostLast = g.coop && !g.coop.won ? Math.max(...list) : null; // old lost sessions: the last one was only tried
-    for (const n of list) {
-      tried.set(n, (tried.get(n) ?? 0) + 1);
-      if (n !== lostLast) byGame.add(n);
+  if (groupId !== 'new') {
+    for (const g of state.data.games) {
+      if (g.gameId !== libraryGame?.id) continue;
+      const list = scenarioList(g);
+      if (!list.length || (groups.length && groupOfRecord(groups, g) !== group)) continue;
+      const lostLast = g.coop && !g.coop.won ? Math.max(...list) : null; // old lost sessions: the last one was only tried
+      for (const n of list) {
+        tried.set(n, (tried.get(n) ?? 0) + 1);
+        if (n !== lostLast) byGame.add(n);
+      }
     }
   }
-  const ticked = campaign ? [...(campaign.done ?? []), ...(campaign === campaignsOf(libraryGame)[0] ? libraryGame.scenariosDone ?? [] : [])] : libraryGame?.scenariosDone ?? [];
-  const byHand = new Set(ticked.filter((n) => !byGame.has(n)));
+  // Ticked off by hand: on the group, plus the game's list from before groups for the first group (or a first new one).
+  const legacy = !groups.length || group === groups[0] ? libraryGame?.scenariosDone ?? [] : [];
+  const byHand = new Set([...(group?.done ?? []), ...legacy].filter((n) => !byGame.has(n)));
   const done = new Set([...byGame, ...byHand].filter((n) => n >= 1 && n <= count));
-  return { count, done, byGame, byHand, tried, campaign };
+  return { count, done, byGame, byHand, tried, group };
 }
-/** The first scenario not done yet in a campaign, to start the record form on. */
-function nextScenario(libraryGame, campaignId) {
-  const { count, done } = scenarioProgress(libraryGame, campaignId);
+/** The first scenario not done yet for a group, to start the record form on. */
+function nextScenario(libraryGame, groupId) {
+  const { count, done } = scenarioProgress(libraryGame, groupId);
   for (let n = 1; n <= count; n++) if (!done.has(n)) return n;
   return null;
 }
-/** Where the record form starts: the campaign last played in these tournaments, else the first. */
-function defaultCampaign(libraryGame, tournamentIds) {
-  const campaigns = campaignsOf(libraryGame);
-  if (!campaigns.length) return null;
-  const last = sortGames(state.data.games.filter((g) => g.gameId === libraryGame.id && g.tournaments?.some((t) => tournamentIds.includes(t)))).at(-1);
-  return campaignOf(libraryGame, last?.campaign).id;
-}
-/** Start the form's scenario picker for the chosen game: its campaign, and the next scenario pre-picked. */
-function resetDraftScenarios() {
+/** The group of exactly the players ticked as playing in the form, or 'new' when they've never played it together. */
+function autoGroup() {
   const game = gameById(draft.gameId);
-  draft.campaign = defaultCampaign(game, countsFor());
-  const next = nextScenario(game, draft.campaign);
+  const players = playerKey(draftPlaying().map((p) => p.id));
+  return groupsOf(game).find((g) => g.players && sameIds(g.players, players))?.id ?? 'new';
+}
+/** Follow the players: unless a group was picked by hand, switch to the group of whoever is playing now. */
+function syncGroup(force = false) {
+  const game = gameById(draft.gameId);
+  if (!game?.scenarioCount || (draft.campaignManual && !force)) return;
+  const id = autoGroup();
+  if (!force && id === draft.campaign) return;
+  draft.campaign = id;
+  draft.campaignName = groupsOf(game).find((g) => g.id === id)?.name ?? '';
+  const next = nextScenario(game, id);
   draft.scenarios = next ? [next] : [];
+}
+/** Start the form's scenario picker for the chosen game: the group of these players, the next scenario pre-picked. */
+function resetDraftScenarios() {
+  draft.campaignManual = false;
+  draft.campaign = null;
+  draft.scenarios = [];
+  syncGroup(true);
+}
+/** Save a session's group: the picked one, else the one of exactly its players (created if new); then its name. */
+function assignGroup(data, gameId, record, plan) {
+  const lib = data.library.find((x) => x.id === gameId);
+  if (!lib) return;
+  lib.campaigns ??= [];
+  let group = lib.campaigns.find((c) => c.id === plan.choice);
+  if (!group) {
+    const players = plan.choice?.startsWith('p:') ? plan.choice.slice(2).split(',') : plan.players;
+    group = lib.campaigns.find((c) => c.players && sameIds(c.players, players));
+    if (!group) {
+      group = { id: store.newId('c'), players: playerKey(players) };
+      lib.campaigns.push(group);
+    }
+  }
+  if (plan.name) group.name = plan.name;
+  else delete group.name;
+  record.campaign = group.id;
 }
 function winnersOf(game) {
   return joinNames(game.results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId)));
@@ -517,7 +574,9 @@ function newDraft(previous) {
     coopWon: null, // co-op games: true = won together, false = lost, null = not picked yet
     coopScore: '', // co-op games: optional team score
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
-    campaign: null, // scenario-driven games: which campaign (Family, Friends…) when the game has them
+    campaign: null, // scenario-driven games: the group it counts for (an id, 'p:…' for an unsaved group, or 'new')
+    campaignManual: false, // picked by hand (someone missing or joining), so it no longer follows who's playing
+    campaignName: '', // the group's name, typed in the form
     scenarios: [], // …and the scenarios played this session
     notes: '',
   };
@@ -753,6 +812,7 @@ function renderRecord(root) {
     const { name, value } = e.target;
     if (['date', 'gameId', 'notes'].includes(name)) draft[name] = value;
     if (name === 'coop-score') draft.coopScore = value;
+    if (name === 'campaign-name') draft.campaignName = value;
     if (name === 'gameId') {
       draft.expansions = null; // a different game: tick all of its expansions again
       draft.roles = {};
@@ -778,6 +838,8 @@ function renderRecord(root) {
     if (t.dataset.role === 'tournament') {
       draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
       renderTournamentPicker();
+      syncGroup();
+      renderScenarioPicker();
       renderPlaceGrid();
       return;
     }
@@ -817,6 +879,8 @@ function renderRecord(root) {
     if (t.dataset.role === 'sat-out') {
       draft.out = t.checked ? [...new Set([...draft.out, t.dataset.player])] : draft.out.filter((id) => id !== t.dataset.player);
       $('#record-error').textContent = '';
+      syncGroup();
+      renderScenarioPicker();
       renderPlaceGrid();
       return;
     }
@@ -833,8 +897,11 @@ function renderRecord(root) {
       return;
     }
     if (t.dataset.role === 'campaign') {
+      const game = gameById(draft.gameId);
       draft.campaign = t.value;
-      const next = nextScenario(gameById(draft.gameId), draft.campaign);
+      draft.campaignManual = t.value !== autoGroup(); // back on the players' own group = follow the players again
+      draft.campaignName = groupsOf(game).find((g) => g.id === t.value)?.name ?? '';
+      const next = nextScenario(game, draft.campaign);
       draft.scenarios = next ? [next] : [];
       renderScenarioPicker();
       updatePlaces();
@@ -1105,12 +1172,21 @@ function renderScenarioPicker() {
     return;
   }
   const label = scenarioLabel(game);
-  const campaigns = campaignsOf(game);
-  const campaign = campaigns.length
-    ? `<label class="field sc-campaign"><span>Campaign</span><select data-role="campaign">${campaigns
-        .map((c) => `<option value="${esc(c.id)}" ${c.id === draft.campaign ? 'selected' : ''}>${esc(c.name)}</option>`)
-        .join('')}</select></label>`
-    : '';
+  // The group: whoever is playing, or another group picked by hand (someone missing or joining).
+  const groups = groupsOf(game);
+  const own = autoGroup();
+  const players = draftPlaying();
+  const option = (id, text) => `<option value="${esc(id)}" ${id === draft.campaign ? 'selected' : ''}>${esc(text)}</option>`;
+  const ownOption =
+    own === 'new'
+      ? option('new', players.length ? `New group: ${joinNames(players.map((p) => p.name))}` : 'New group')
+      : option(own, `${groupLabel(groups.find((g) => g.id === own))} (these players)`);
+  const others = groups.filter((g) => g.id !== own).map((g) => option(g.id, `Count it for ${groupLabel(g)}${g.name ? ` (${groupNames(g)})` : ''}`));
+  const campaign = `<div class="sc-group">
+    <label class="field"><span>Group</span><select data-role="campaign">${ownOption}${others.join('')}</select></label>
+    <label class="field"><span>Group name <em>(optional)</em></span><input name="campaign-name" value="${esc(draft.campaignName)}" placeholder="e.g. Family" maxlength="30" autocomplete="off"></label>
+    <p class="muted small">Progress is kept per group of players. Someone missing or joining? Pick the group this counts for.</p>
+  </div>`;
   const numbers = Array.from({ length: count }, (_, i) => i + 1)
     .map(
       (n) => `<label class="sc-num sc-pick ${done.has(n) ? 'done' : ''}" title="${esc(label)} ${n}${done.has(n) ? ', done' : ''}">
@@ -1253,9 +1329,10 @@ async function saveRecord() {
   for (const c of setupOf(gameById(draft.gameId))) if (c.options.includes(draft.setup[c.label])) setup[c.label] = draft.setup[c.label];
   const played = gameById(draft.gameId);
   const scenarios = draft.scenarios.filter((n) => n >= 1 && n <= (played?.scenarioCount ?? 0));
+  let groupPlan = null;
   if (scenarios.length) {
     record.scenarios = [...new Set(scenarios)].sort((a, b) => a - b);
-    if (campaignsOf(played).length) record.campaign = campaignOf(played, draft.campaign).id;
+    groupPlan = { choice: draft.campaign, name: draft.campaignName.trim(), players: record.results.map((r) => r.playerId) };
   }
   if (Object.keys(setup).length) record.setup = setup;
   if (draft.notes.trim()) record.notes = draft.notes.trim();
@@ -1274,6 +1351,7 @@ async function saveRecord() {
       const i = data.games.findIndex((g) => g.id === editing.id);
       if (i < 0) throw new Error('That game was deleted on another device, so there’s nothing to change.');
       data.games[i] = record; // same spot, so games on the same day keep their order
+      if (groupPlan) assignGroup(data, record.gameId, record, groupPlan);
     });
     if (!saved) return;
     toast(`Saved changes to ${name}.`);
@@ -1283,6 +1361,7 @@ async function saveRecord() {
   }
   const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
     data.games.push(record);
+    if (groupPlan) assignGroup(data, record.gameId, record, groupPlan);
   });
   if (!saved) return;
   toast(coop ? `Saved! ${name}: ${lowerFirst(coopOutcome(record))}.` : `Saved! ${winLine(record)} ${name}.`);
@@ -1324,7 +1403,9 @@ function editResult(id) {
     turnsOn: game.results.some((r) => r.turn),
     turnOrder: game.results.filter((r) => r.turn).sort((a, b) => a.turn - b.turn).map((r) => r.playerId),
     setup: { ...(game.setup ?? {}) },
-    campaign: campaignOf(gameById(game.gameId), game.campaign)?.id ?? null,
+    campaign: groupOfRecord(groupsOf(gameById(game.gameId)), game)?.id ?? null,
+    campaignManual: true,
+    campaignName: groupOfRecord(groupsOf(gameById(game.gameId)), game)?.name ?? '',
     scenarios: [...scenarioList(game)],
     notes: game.notes ?? '',
   };
@@ -1522,15 +1603,15 @@ function playerRange(g) {
   return '';
 }
 
-/** Scenario progress on a library card: per campaign (Family, Friends…) when the game has them. Each shows how
- * many are done, and every number to look through or tick off by hand. */
+/** Scenario progress on a library card: one block per group of players (named, or by their names). Each shows
+ * how many are done, and every number to look through or tick off by hand. */
 function scenarioBoxHTML(g) {
   if (!g.scenarioCount) return '';
-  const campaigns = campaignsOf(g);
+  const groups = groupsOf(g);
   const label = scenarioLabel(g);
-  const parts = (campaigns.length ? campaigns : [null]).map((c) => {
-    const { count, done, byGame, tried } = scenarioProgress(g, c?.id);
-    const key = `sc:${g.id}:${c?.id ?? ''}`;
+  const parts = (groups.length ? groups : [null]).map((group) => {
+    const { count, done, byGame, tried } = scenarioProgress(g, group?.id);
+    const key = `sc:${g.id}:${group?.id ?? ''}`;
     const numbers = Array.from({ length: count }, (_, i) => i + 1)
       .map((n) => {
         const state = byGame.has(n) ? 'done' : done.has(n) ? 'done by-hand' : tried.has(n) ? 'tried' : '';
@@ -1541,11 +1622,12 @@ function scenarioBoxHTML(g) {
             : tried.has(n)
               ? `${label} ${n}: tried ${plural(tried.get(n), 'time')}, not done yet`
               : `${label} ${n}: not played`;
-        return `<button type="button" class="sc-num ${state}" data-action="toggle-scenario" data-id="${esc(g.id)}" data-campaign="${esc(c?.id ?? '')}" data-n="${n}" title="${esc(title)}" ${canEdit() ? '' : 'disabled'}>${n}</button>`;
+        return `<button type="button" class="sc-num ${state}" data-action="toggle-scenario" data-id="${esc(g.id)}" data-campaign="${esc(group?.id ?? '')}" data-n="${n}" title="${esc(title)}" ${canEdit() ? '' : 'disabled'}>${n}</button>`;
       })
       .join('');
+    const members = group?.name ? `<span class="sc-members">${esc(groupNames(group))}</span>` : '';
     return `<div class="sc-campaign-box">
-      <div class="sc-head"><span class="exp-label">${esc(c ? c.name : `${label}s`)}</span><span><b>${done.size}</b> of ${count} done</span></div>
+      <div class="sc-head"><span class="sc-group-name">${esc(group ? groupLabel(group) : `${label}s`)}${members}</span><span><b>${done.size}</b> of ${count} done</span></div>
       <div class="sc-bar" aria-hidden="true"><span style="width:${(100 * done.size) / count}%"></span></div>
       <details class="sc-details" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
         <summary>Show all</summary>
@@ -1559,30 +1641,42 @@ function scenarioBoxHTML(g) {
       </details>
     </div>`;
   });
-  return `<div class="scenario-box">${campaigns.length ? `<span class="exp-label">${esc(label)}s</span>` : ''}${parts.join('')}</div>`;
+  return `<div class="scenario-box">${groups.length ? `<span class="exp-label">${esc(label)}s</span>` : ''}${parts.join('')}</div>`;
 }
 
-/** Tick a scenario off by hand (or untick it), for ones finished before recording games here. */
-async function toggleScenario(gameId, n, campaignId) {
+/** Tick a scenario off by hand (or untick it) for a group, for ones finished before recording games here. */
+async function toggleScenario(gameId, n, groupId) {
   const game = gameById(gameId);
   if (!game) return;
   const label = scenarioLabel(game);
-  const progress = scenarioProgress(game, campaignId);
+  const progress = scenarioProgress(game, groupId);
   if (progress.byGame.has(n)) return toast(`${label} ${n} was done in a recorded game. Edit that game in History to change it.`);
   const on = !progress.byHand.has(n);
-  const where = progress.campaign ? ` (${progress.campaign.name})` : '';
+  const where = progress.group ? ` (${groupLabel(progress.group)})` : '';
+  const firstGroup = groupsOf(game)[0];
   const saved = await persist(`${on ? 'Tick off' : 'Untick'} ${game.name} ${label.toLowerCase()} ${n}${where}`, (data) => {
     const g = data.library.find((x) => x.id === gameId);
     if (!g) return;
-    const campaign = progress.campaign && g.campaigns?.find((c) => c.id === progress.campaign.id);
-    // Hand-ticks live on the campaign; an old list on the game (from before campaigns) belongs to the first one.
-    const lists = campaign ? [campaign, ...(campaign === g.campaigns[0] ? [g] : [])] : [g];
-    const key = (holder) => (holder === g ? 'scenariosDone' : 'done');
-    const set = new Set(lists.flatMap((h) => h[key(h)] ?? []));
+    let holder = g; // no groups yet: the game's own list
+    if (progress.group) {
+      g.campaigns ??= [];
+      holder = g.campaigns.find((c) => c.id === progress.group.id);
+      if (!holder) {
+        // An unsaved group (from sessions recorded before groups): save it now, with its players.
+        holder = { id: store.newId('c'), players: progress.group.players };
+        g.campaigns.push(holder);
+        for (const r of data.games) if (r.gameId === gameId && !r.campaign && sameIds(gamePlayers(r), holder.players)) r.campaign = holder.id;
+      }
+    }
+    const key = holder === g ? 'scenariosDone' : 'done';
+    // The game's list from before groups belongs to the first group: fold it in when that group is ticked.
+    const legacy = holder !== g && progress.group === firstGroup ? g.scenariosDone ?? [] : [];
+    const set = new Set([...(holder[key] ?? []), ...legacy]);
     if (on) set.add(n);
     else set.delete(n);
-    for (const h of lists) delete h[key(h)];
-    if (set.size) lists[0][key(lists[0])] = [...set].sort((a, b) => a - b);
+    if (legacy.length) delete g.scenariosDone;
+    if (set.size) holder[key] = [...set].sort((a, b) => a - b);
+    else delete holder[key];
   });
   if (saved) render();
 }
@@ -1949,7 +2043,6 @@ async function pastePicture() {
 const NAME_LISTS = {
   expansion: { list: '#exp-list', input: '#exp-new', what: 'expansion' },
   role: { list: '#role-list', input: '#role-new', what: 'role' },
-  campaign: { list: '#campaign-list', input: '#campaign-new', what: 'campaign' },
 };
 const editorFor = (kind) => ({ list: $(NAME_LISTS[kind].list), input: $(NAME_LISTS[kind].input), what: NAME_LISTS[kind].what });
 
@@ -2073,7 +2166,6 @@ function openGameDialog(id = null, kind = 'board') {
   form.elements.winnerOnly.checked = game?.winnerOnly === true;
   form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
-  loadList(editorFor('campaign'), campaignsOf(game).map((c) => c.name));
   $('#scenario-section').open = Boolean(game?.scenarioCount);
   form.elements.teamSize.value = teamSizeOf(game) || 2;
   setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
@@ -2107,7 +2199,6 @@ async function saveGameFromDialog() {
   const duplicate = state.data.library.some((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== state.editingGameId);
 
   const expansions = readList(editorFor('expansion'));
-  const campaignList = readList(editorFor('campaign'));
   const roles = readList(editorFor('role'));
   const setup = readSetup();
 
@@ -2121,9 +2212,7 @@ async function saveGameFromDialog() {
           ? `The expansion “${expansions.duplicate}” is on the list twice.`
           : roles.duplicate
             ? `“${roles.duplicate}” is on the roles list twice.`
-            : campaignList.duplicate
-              ? `The campaign “${campaignList.duplicate}” is on the list twice.`
-              : setup.problem;
+            : setup.problem;
   $('#game-error').textContent = problem;
   if (problem) return;
 
@@ -2160,25 +2249,6 @@ async function saveGameFromDialog() {
     if (!game) {
       game = { id };
       data.library.push(game);
-    }
-    // Campaigns keep their id (and hand-ticks) through a rename; recorded sessions point at the id.
-    if (fields.scenarioCount) {
-      const old = game.campaigns ?? [];
-      const byName = (name) => old.find((c) => c.name === name);
-      const originalOf = (name) => [...campaignList.renamed].find(([, now]) => now === name)?.[0] ?? name;
-      const campaigns = campaignList.names.map((name) => {
-        const was = byName(originalOf(name));
-        return { id: was?.id ?? store.newId('c'), name, ...(was?.done?.length && { done: was.done }) };
-      });
-      if (campaigns.length && game.scenariosDone?.length) {
-        // Ticked off before there were campaigns: they belong to the first one now.
-        campaigns[0].done = [...new Set([...(campaigns[0].done ?? []), ...game.scenariosDone])].sort((a, b) => a - b);
-        delete game.scenariosDone;
-      }
-      if (campaigns.length) game.campaigns = campaigns;
-      else delete game.campaigns;
-    } else {
-      delete game.campaigns;
     }
     for (const [key, value] of Object.entries(fields)) {
       if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete game[key];

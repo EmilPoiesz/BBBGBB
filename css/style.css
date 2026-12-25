@@ -818,7 +818,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .sc-pick:has(input:checked) { background: var(--yellow); border-color: var(--ink); color: var(--ink); box-shadow: var(--shadow-sm); }
 .sc-pick:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 1px; }
 .scenario-pick .sc-grid { margin-top: .2rem; }
-.sc-campaign select { max-width: 14rem; }
+.sc-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 12rem); gap: .6rem 1rem; align-items: end; }
+.sc-group select { width: 100%; }
+.sc-group .muted { grid-column: 1 / -1; margin: 0; }
+.sc-group-name { display: grid; font-weight: 800; }
+.sc-members { font-weight: 500; font-size: .78rem; color: var(--muted); }
+@media (max-width: 560px) { .sc-group { grid-template-columns: 1fr; } }
 #scenario-picker:not(:empty) { display: grid; gap: .8rem; }
 .sc-campaign-box { display: grid; gap: .4rem; }
 .scenario-box > .sc-campaign-box + .sc-campaign-box { margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--line-soft); }

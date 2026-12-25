@@ -17,17 +17,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-25.6">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-25.8">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-25.6",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-25.6",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-25.6"
+        "./js/store.js": "./js/store.js?v=2026-12-25.8",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-25.8",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-25.8"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-25.6"></script>
+  <script type="module" src="js/app.js?v=2026-12-25.8"></script>
 </head>
 <body>
   <header class="site-header">
@@ -133,14 +133,6 @@
         <div class="form-grid two">
           <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
           <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
-        </div>
-        <div class="field">
-          <span>Campaigns <em>(optional: separate progress per group, e.g. Family and Friends)</em></span>
-          <ul class="exp-list" id="campaign-list"></ul>
-          <div class="inline-add">
-            <input id="campaign-new" class="list-new" data-list="campaign" placeholder="Add a campaign, e.g. Family" maxlength="60" autocomplete="off" aria-label="New campaign name">
-            <button type="button" class="btn small" data-action="add-to-list" data-list="campaign">Add</button>
-          </div>
         </div>
       </details>
       <label class="owner-opt coop-opt"><input type="checkbox" name="coop"><span>Cooperative <em>everyone plays together against the game</em></span></label>
