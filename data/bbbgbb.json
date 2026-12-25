@@ -202,7 +202,10 @@
       "minPlayers": 2,
       "maxPlayers": 4,
       "scenarioCount": 66,
-      "scenarioLabel": "Mission"
+      "scenarioLabel": "Mission",
+      "scenariosDone": [
+        24
+      ]
     },
     {
       "id": "g-6bd9875d",
