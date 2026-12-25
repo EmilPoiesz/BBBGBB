@@ -812,6 +812,17 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .win-opt span { padding-inline: 1.1rem; }
 .place.unranked { color: var(--muted); border-style: dashed; }
 /* Scenario-driven games: the scenario picker and progress on the library card */
+/* Record form: tap the scenarios played this session */
+.sc-pick { position: relative; display: grid; place-items: center; }
+.sc-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sc-pick:has(input:checked) { background: var(--yellow); border-color: var(--ink); color: var(--ink); box-shadow: var(--shadow-sm); }
+.sc-pick:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 1px; }
+.scenario-pick .sc-grid { margin-top: .2rem; }
+.sc-campaign select { max-width: 14rem; }
+#scenario-picker:not(:empty) { display: grid; gap: .8rem; }
+.sc-campaign-box { display: grid; gap: .4rem; }
+.scenario-box > .sc-campaign-box + .sc-campaign-box { margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--line-soft); }
+.coop-list { grid-template-columns: auto max-content 1fr; }
 .sc-range { display: flex; align-items: center; gap: .5rem; }
 .sc-range select { width: 7rem; }
 .sc-range span { font-weight: 700; }
