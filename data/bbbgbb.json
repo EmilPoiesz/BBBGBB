@@ -413,6 +413,33 @@
           "points": 2
         }
       ]
+    },
+    {
+      "id": "r-fbbb3e87",
+      "date": "2026-12-24",
+      "gameId": "g-9be6d00e",
+      "tournaments": [
+        "t-3507b043"
+      ],
+      "results": [
+        {
+          "playerId": "p-robin"
+        },
+        {
+          "playerId": "p-066ee793"
+        },
+        {
+          "playerId": "p-02f979d1"
+        },
+        {
+          "playerId": "p-11579f94"
+        }
+      ],
+      "coop": {
+        "won": true
+      },
+      "scenario": 1,
+      "scenarioTo": 4
     }
   ]
 }
