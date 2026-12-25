@@ -311,11 +311,18 @@
       "id": "g-902e644d",
       "name": "Sea Salt & Paper",
       "owners": [
-        "p-robin"
+        "p-robin",
+        "p-11579f94"
       ],
       "minPlayers": 2,
       "maxPlayers": 4,
-      "playTime": 30
+      "playTime": 30,
+      "sharedCopies": [
+        [
+          "p-robin",
+          "p-11579f94"
+        ]
+      ]
     }
   ],
   "games": [
