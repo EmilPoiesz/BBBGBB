@@ -1,2 +1,5 @@
 # Test data for local testing only (see README: Run it locally)
 data/local-test.json
+
+# Import SQL made by tools/import-sql.mjs (a copy of the data, to paste into Supabase)
+supabase/*.generated.sql

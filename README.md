@@ -57,6 +57,8 @@ To try things out on another test copy of the data, put a backup file in the sit
 
 ## Where the data lives
 
+> **Moving to a shared database.** The data is moving from this file to a hosted database (Supabase), so several people can record and players can claim their history. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Until that switch, everything below still applies.
+
 All data is in [`data/bbbgbb.json`](data/bbbgbb.json): players, tournaments (seasons included), the game library and every recorded game. Older files with a fixed crew and seasons are converted automatically when they load. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB and stored inside the data file.
 
 Who can change it:

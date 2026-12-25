@@ -1,0 +1,270 @@
+// The bridge between the site's data (the version 2 document, as in data/bbbgbb.json) and the database tables
+// (supabase/migrations). rowsFromDocument splits a document into table rows; documentFromRows puts rows back
+// together. Both are plain functions with no browser or Node parts, so the import tool and the site share them.
+// See docs/ARCHITECTURE.md.
+
+/** Each table's columns and their types, in the order rows are inserted (parents before children). */
+export const TABLES = {
+  people: { id: 'text', name: 'text', color: 'int', created_at: 'timestamptz' },
+  groups: { id: 'text', name: 'text', public_results: 'bool', created_at: 'timestamptz' },
+  memberships: { group_id: 'text', person_id: 'text', role: 'text', created_at: 'timestamptz' },
+  tournaments: { id: 'text', group_id: 'text', name: 'text', kind: 'text', open: 'bool', created_at: 'timestamptz' },
+  roster: { tournament_id: 'text', person_id: 'text', created_at: 'timestamptz' },
+  games: {
+    id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
+    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', scenario_label: 'text',
+    scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb',
+    expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
+  },
+  copies: { id: 'text', game_id: 'text', created_at: 'timestamptz' },
+  copy_owners: { copy_id: 'text', person_id: 'text', created_at: 'timestamptz' },
+  scenario_groups: { id: 'text', game_id: 'text', name: 'text', players: 'text[]', done: 'int[]', created_at: 'timestamptz' },
+  plays: {
+    id: 'text', group_id: 'text', game_id: 'text', date: 'date', notes: 'text', setup: 'jsonb', expansions: 'text[]',
+    winner_only: 'bool', coop_won: 'bool', coop_score: 'numeric', scenarios: 'int[]', scenario_group_id: 'text',
+    extra: 'jsonb', created_at: 'timestamptz',
+  },
+  play_tournaments: { play_id: 'text', tournament_id: 'text', created_at: 'timestamptz' },
+  results: {
+    play_id: 'text', person_id: 'text', rank: 'int', points: 'int', team: 'text', role: 'text', turn: 'int',
+    created_at: 'timestamptz',
+  },
+};
+
+// Library fields that map one-to-one onto a games column; true-or-absent flags; and the rest handled by hand.
+const GAME_COLUMNS = {
+  name: 'name', family: 'family', minPlayers: 'min_players', maxPlayers: 'max_players', playTime: 'play_time',
+  decks: 'decks', teamSize: 'team_size', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
+  scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', expansions: 'expansions',
+  image: 'image', imageCredit: 'image_credit', notes: 'notes',
+};
+const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only' };
+const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'campaigns'];
+// Recorded-game fields handled here; anything else is kept in `extra`.
+const PLAY_KNOWN = ['id', 'date', 'gameId', 'tournaments', 'results', 'notes', 'setup', 'expansions', 'winnerOnly',
+  'coop', 'scenarios', 'scenario', 'scenarioTo', 'campaign'];
+
+// Imported rows get made-up creation times a second apart, in the document's order, so reading them back sorted by
+// created_at gives the same order. Anything added later on the site gets the real time, so it sorts after them.
+const BASE_TIME = Date.parse('2000-01-01T00:00:00Z');
+const stamp = (i) => new Date(BASE_TIME + i * 1000).toISOString();
+
+const has = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+const pick = (obj, skip) => Object.fromEntries(Object.entries(obj).filter(([k, v]) => !skip.includes(k) && v !== undefined));
+
+/** The scenarios of a recorded game as a list; older files stored a range (scenario … scenarioTo). */
+function scenarioListOf(record) {
+  if (Array.isArray(record.scenarios)) return record.scenarios;
+  if (!record.scenario) return null;
+  const to = Math.max(record.scenario, record.scenarioTo ?? record.scenario);
+  return Array.from({ length: to - record.scenario + 1 }, (_, i) => record.scenario + i);
+}
+
+/** A game's copies, each listing its owners: owners in one of `sharedCopies` share a copy; the rest have their own. */
+function copiesOf(game, known) {
+  const owners = (game.owners ?? []).filter(known);
+  const copies = [];
+  for (const id of owners) {
+    if (copies.some((c) => c.includes(id))) continue;
+    const group = (game.sharedCopies ?? []).find((ids) => ids.includes(id));
+    copies.push(group ? owners.filter((o) => group.includes(o) && !copies.some((c) => c.includes(o))) : [id]);
+  }
+  return copies;
+}
+
+/**
+ * Split a version 2 document into table rows, all in one group.
+ * Returns { rows: { table: [row…] }, warnings: [text…] }. Links to people, tournaments or games that don't
+ * exist are dropped (with a warning) rather than breaking the import.
+ */
+export function rowsFromDocument(doc, { groupId, groupName, adminIds = [] }) {
+  const warnings = [];
+  const rows = Object.fromEntries(Object.keys(TABLES).map((t) => [t, []]));
+  const personIds = new Set(doc.players.map((p) => p.id));
+  const tournamentIds = new Set(doc.tournaments.map((t) => t.id));
+  const gameIds = new Set(doc.library.map((g) => g.id));
+  const knownPerson = (where) => (id) => personIds.has(id) || (warnings.push(`${where}: unknown player ${id} left out`), false);
+
+  rows.groups.push({ id: groupId, name: groupName, public_results: true, created_at: stamp(0) });
+  doc.players.forEach((p, i) => {
+    rows.people.push({ id: p.id, name: p.name, color: p.color ?? null, created_at: stamp(i) });
+    rows.memberships.push({ group_id: groupId, person_id: p.id, role: adminIds.includes(p.id) ? 'admin' : 'member', created_at: stamp(i) });
+  });
+
+  doc.tournaments.forEach((t, i) => {
+    rows.tournaments.push({ id: t.id, group_id: groupId, name: t.name, kind: t.kind, open: t.open !== false, created_at: stamp(i) });
+    t.players.filter(knownPerson(`Tournament ${t.name}`)).forEach((pid, j) => {
+      rows.roster.push({ tournament_id: t.id, person_id: pid, created_at: stamp(j) });
+    });
+  });
+
+  let copyCount = 0;
+  doc.library.forEach((g, i) => {
+    const row = { id: g.id, kind: g.kind === 'cards' ? 'cards' : 'board', created_at: stamp(i) };
+    for (const [key, col] of Object.entries(GAME_COLUMNS)) row[col] = has(g[key]) ? g[key] : null;
+    for (const [key, col] of Object.entries(GAME_FLAGS)) row[col] = g[key] === true;
+    row.roles ??= [];
+    row.setup ??= [];
+    row.expansions ??= [];
+    row.extra = pick(g, [...Object.keys(GAME_COLUMNS), ...Object.keys(GAME_FLAGS), ...GAME_BY_HAND]);
+    if (Object.keys(row.extra).length) warnings.push(`${g.name}: kept extra fields ${Object.keys(row.extra).join(', ')}`);
+    rows.games.push(row);
+
+    // Copies: each owner's position in `owners` becomes their created_at, so the owners keep their order.
+    const owners = g.owners ?? [];
+    copiesOf(g, knownPerson(`${g.name} owners`)).forEach((copy) => {
+      const id = `cp-${g.id}-${++copyCount}`;
+      rows.copies.push({ id, game_id: g.id, created_at: stamp(owners.indexOf(copy[0])) });
+      for (const pid of copy) rows.copy_owners.push({ copy_id: id, person_id: pid, created_at: stamp(owners.indexOf(pid)) });
+    });
+
+    (g.campaigns ?? []).forEach((c, j) => {
+      rows.scenario_groups.push({
+        id: c.id, game_id: g.id, name: c.name || null, players: c.players ?? [], done: c.done ?? [], created_at: stamp(j),
+      });
+    });
+  });
+
+  doc.games.forEach((r, i) => {
+    if (!gameIds.has(r.gameId)) {
+      warnings.push(`Recorded game ${r.id} (${r.date}): unknown game ${r.gameId}, left out`);
+      return;
+    }
+    const extra = pick(r, PLAY_KNOWN);
+    if (Object.keys(extra).length) warnings.push(`Recorded game ${r.id}: kept extra fields ${Object.keys(extra).join(', ')}`);
+    rows.plays.push({
+      id: r.id,
+      group_id: groupId,
+      game_id: r.gameId,
+      date: r.date,
+      notes: has(r.notes) ? r.notes : null,
+      setup: r.setup ?? null,
+      expansions: r.expansions ?? null,
+      winner_only: r.winnerOnly === true,
+      coop_won: r.coop ? Boolean(r.coop.won) : null,
+      coop_score: r.coop?.score ?? null,
+      scenarios: scenarioListOf(r),
+      scenario_group_id: r.campaign ?? null,
+      extra,
+      created_at: stamp(i),
+    });
+    (r.tournaments ?? []).forEach((tid, j) => {
+      if (tournamentIds.has(tid)) rows.play_tournaments.push({ play_id: r.id, tournament_id: tid, created_at: stamp(j) });
+      else warnings.push(`Recorded game ${r.id}: unknown tournament ${tid} left out`);
+    });
+    r.results.filter((x) => knownPerson(`Recorded game ${r.id}`)(x.playerId)).forEach((x, j) => {
+      rows.results.push({
+        play_id: r.id, person_id: x.playerId, rank: x.rank ?? null, points: x.points ?? null, team: x.team ?? null,
+        role: x.role ?? null, turn: x.turn ?? null, created_at: stamp(j),
+      });
+    });
+  });
+
+  return { rows, warnings };
+}
+
+const byCreated = (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at);
+const byCreatedAt = (a, b) => Date.parse(a.at) - Date.parse(b.at);
+const groupBy = (list, key) => {
+  const map = new Map();
+  for (const row of [...list].sort(byCreated)) {
+    if (!map.has(row[key])) map.set(row[key], []);
+    map.get(row[key]).push(row);
+  }
+  return map;
+};
+const set = (obj, key, value) => {
+  if (has(value)) obj[key] = value;
+};
+
+/** Put table rows back together into a version 2 document, the shape the site works with. */
+export function documentFromRows(rows) {
+  const get = (t) => rows[t] ?? [];
+  const roster = groupBy(get('roster'), 'tournament_id');
+  const copies = groupBy(get('copies'), 'game_id');
+  const owners = groupBy(get('copy_owners'), 'copy_id');
+  const scenarioGroups = groupBy(get('scenario_groups'), 'game_id');
+  const playTournaments = groupBy(get('play_tournaments'), 'play_id');
+  const results = groupBy(get('results'), 'play_id');
+
+  const players = [...get('people')].sort(byCreated).map((p) => ({ id: p.id, name: p.name, ...(p.color != null && { color: p.color }) }));
+
+  const tournaments = [...get('tournaments')].sort(byCreated).map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    players: (roster.get(t.id) ?? []).map((r) => r.person_id),
+    open: t.open,
+  }));
+
+  const library = [...get('games')].sort(byCreated).map((row) => {
+    const g = { id: row.id, ...(row.extra ?? {}) };
+    if (row.kind === 'cards') g.kind = 'cards';
+    for (const [key, col] of Object.entries(GAME_COLUMNS)) set(g, key, row[col]);
+    for (const [key, col] of Object.entries(GAME_FLAGS)) if (row[col]) g[key] = true;
+    // Owners in the order they were added; copies with two or more owners are shared.
+    const gameCopies = (copies.get(row.id) ?? []).map((c) => (owners.get(c.id) ?? []).map((o) => ({ id: o.person_id, at: o.created_at })));
+    const allOwners = gameCopies.flat().sort(byCreatedAt).map((o) => o.id);
+    set(g, 'owners', allOwners);
+    const shared = gameCopies.filter((c) => c.length > 1).map((c) => [...c].sort(byCreatedAt).map((o) => o.id));
+    shared.sort((a, b) => allOwners.indexOf(a[0]) - allOwners.indexOf(b[0]));
+    set(g, 'sharedCopies', shared);
+    set(
+      g,
+      'campaigns',
+      (scenarioGroups.get(row.id) ?? []).map((c) => ({
+        id: c.id,
+        players: c.players ?? [],
+        ...(c.name && { name: c.name }),
+        ...(c.done?.length && { done: c.done }),
+      }))
+    );
+    return g;
+  });
+
+  const games = [...get('plays')].sort(byCreated).map((row) => {
+    const r = {
+      id: row.id,
+      date: row.date,
+      gameId: row.game_id,
+      tournaments: (playTournaments.get(row.id) ?? []).map((x) => x.tournament_id),
+      results: (results.get(row.id) ?? []).map((x) => {
+        const res = { playerId: x.person_id };
+        for (const key of ['rank', 'points', 'team', 'role', 'turn']) if (x[key] != null) res[key] = x[key];
+        return res;
+      }),
+      ...(row.extra ?? {}),
+    };
+    set(r, 'notes', row.notes);
+    if (row.setup) r.setup = row.setup;
+    if (row.expansions) r.expansions = row.expansions;
+    if (row.winner_only) r.winnerOnly = true;
+    if (row.coop_won != null) r.coop = { won: row.coop_won, ...(row.coop_score != null && { score: Number(row.coop_score) }) };
+    set(r, 'scenarios', row.scenarios);
+    set(r, 'campaign', row.scenario_group_id);
+    return r;
+  });
+
+  return { version: 2, players, tournaments, library, games };
+}
+
+/** A value as an SQL literal of the given column type, for the import file. */
+export function sqlLiteral(value, type) {
+  if (value === null || value === undefined) return 'null';
+  const quote = (s) => `'${String(s).replace(/'/g, "''")}'`;
+  switch (type) {
+    case 'int':
+    case 'numeric':
+      return String(Number(value));
+    case 'bool':
+      return value ? 'true' : 'false';
+    case 'jsonb':
+      return `${quote(JSON.stringify(value))}::jsonb`;
+    case 'text[]':
+      return value.length ? `array[${value.map(quote).join(', ')}]::text[]` : `'{}'::text[]`;
+    case 'int[]':
+      return value.length ? `array[${value.map((n) => String(Number(n))).join(', ')}]::int[]` : `'{}'::int[]`;
+    default:
+      return quote(value); // text, date, timestamptz
+  }
+}

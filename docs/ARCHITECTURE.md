@@ -1,0 +1,130 @@
+# BBBGBB architecture: moving to a shared database
+
+BBBGBB started as one scorekeeper's site: every change was a commit to `data/bbbgbb.json` made with a GitHub token. This document describes where it's going: several people recording games, players who need no login but can claim their history later, and personal game libraries the group can see when choosing what to play.
+
+## Goals
+
+- **Several recorders.** Anyone in a group can record a game on their phone, at the same time as others, without overwriting each other.
+- **Players without logins.** Anyone who records can add a player (Grandma) and record games with them. Nobody needs an account to play.
+- **Claiming.** Later, a person can claim their player: the name, every recorded game and the games they own all come with it.
+- **Shared libraries.** Each person edits their own library, and everyone they play with can see it, so a group can decide what to play and who brings it.
+- **Same workflow for the code.** The site still lives in this repo and deploys from GitHub Pages on every push. Database changes are SQL files in the repo, pushed together with the code that needs them.
+
+## Overview
+
+```
+ GitHub repo ──push──▶ GitHub Pages ──serves──▶  the site (index.html, js/, css/)
+   │                                               │
+   │ supabase/migrations/*.sql                     │ reads and writes over HTTPS,
+   │ (applied to the database)                     │ with a public key + the user's login
+   ▼                                               ▼
+ Supabase project ─────────────────────────────────┘
+   Postgres tables + row-level security (who may read or change what)
+   Auth (email link or Google sign-in)
+```
+
+- **The site** stays static: no server code of our own. It talks to Supabase straight from the browser.
+- **Supabase** is hosted Postgres with sign-in and an HTTP API. Every table has row-level security, so the database itself enforces who may read or change each row. The browser only ever holds the public (publishable) key from [`js/config.js`](../js/config.js), which is safe to publish.
+- **Two projects:** `bbbgbb` holds the real data; `bbbgbb-test` holds test data. Testing never touches the real project.
+
+## Data model
+
+The tables are in [`supabase/migrations/20261225000001_step1_schema.sql`](../supabase/migrations/20261225000001_step1_schema.sql). The ids are the same text ids the site already uses (`p-…`, `g-…`, `t-…`, `r-…`), so links and app logic don't change.
+
+| Table | Holds |
+|---|---|
+| `people` | Everyone who plays. `account_id` is empty until the person claims their player. |
+| `groups` | A crew that plays together (friends, family). Groups decide who may record and see what. |
+| `memberships` | Who is in which group, as `admin` or `member`. |
+| `tournaments`, `roster` | Seasons and tournaments inside a group, each with its own players. |
+| `games` | What a game is and how it's scored: player counts, family, co-op, teams, winner-only, scenarios, roles, setup choices, expansions. |
+| `copies`, `copy_owners` | Physical copies. One copy with two owners is co-owned (a couple); two copies are two boxes. |
+| `scenario_groups` | Scenario progress groups, e.g. "Orreveien crew" in Bomb Busters. |
+| `plays`, `play_tournaments`, `results` | Recorded games (called "games" in the site's data file), which tournaments they count for, and who played and how. |
+
+Three ideas carry the design:
+
+1. **A person is not an account.** Results and copies point at the person, never at a login. Claiming a player just links a login to it; nothing is copied or moved.
+2. **Groups are the permission boundary.** Tournaments, recorded games and memberships belong to a group. "Friends" are simply the people you share a group with.
+3. **A game is not a copy.** The game holds the shared facts; copies say who owns it. A person's library is the copies they own.
+
+### How the site uses the tables
+
+The site's views and scoring work on one in-memory document, the same shape as `data/bbbgbb.json` (version 2). [`js/dbshape.js`](../js/dbshape.js) converts between that document and the table rows, both ways:
+
+- `rowsFromDocument(doc)` splits a document into rows (used by the import).
+- `documentFromRows(rows)` builds the document from rows (used by the site from step 2).
+
+So moving to the database mostly changes [`js/store.js`](../js/store.js) (where data is loaded and saved), not the views. Fields the mapping doesn't know are kept in an `extra` column rather than lost. A round trip (document → rows → document) gives back the same document; this was checked on the real data and the test data.
+
+## Who may do what
+
+These rules are row-level security policies in the schema, so they hold whatever the site does.
+
+| | Visitor (not signed in) | Member | Group admin |
+|---|---|---|---|
+| Read results, tournaments, players | Yes, if the group shares its results (default) | Yes | Yes |
+| See who owns which games | No | Yes, for people they share a group with | Yes |
+| Record a game | No | Yes, in their groups | Yes |
+| Change or delete a recorded game | No | The ones they recorded | Any in the group |
+| Add a player, add them to the group | No | Yes | Yes |
+| Rename a player, edit their library | No | Themselves, and unclaimed players in their groups | Same |
+| Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
+| Change roles, remove members, delete tournaments | No | No | Yes |
+
+A player's `account_id` can never be set by an ordinary edit; claiming goes through an invite (step 3). Games recorded before the move have no recorder, so only admins can change them.
+
+## Several people at once
+
+- **Separate rows.** Each recorded game is its own row, so two phones saving two games at the same moment simply add two rows. Today both would rewrite the one data file.
+- **Versions.** `games` and `plays` have a `version` that goes up on every change. A save says "only if it's still version 7"; if someone else saved first, nothing is overwritten and the site shows their version so the change can be redone on top.
+- **Duplicates (step 2).** Before saving, the site looks for the same game, date and players in the last hour, and asks: "Inger recorded this 2 minutes ago, open it?"
+- **Change log (step 2).** A `changes` table records who changed what and when, with before and after, so History can say "edited by Ernesto" and changes can be undone. It replaces the git history the data file had.
+
+## Claiming a player (step 3)
+
+1. On a player's card, **Invite Ida** makes a one-time link that expires.
+2. Send it, e.g. on WhatsApp.
+3. Ida opens it, signs in with Google or an email link (no password), and confirms it's her.
+4. Her login is linked to the player. From then on she can rename herself, edit her own library, and record games in her groups. Others can no longer edit her library.
+
+If the same person exists twice (two groups each made a "Emil"), claiming the second merges it into the first, history included.
+
+## Game night view (step 4)
+
+Tick who's coming; the site lists the games from their libraries that fit that many players, with owner, play time, co-op or solo, how often and when it was last played, and who hasn't played it yet.
+
+## Applying database changes
+
+- Each change is a new file in `supabase/migrations/`, named with a timestamp, never edited after it's been applied.
+- For now a file is applied by pasting it into each project's **SQL Editor** and running it: test project first, then the real one. (Later this can be the Supabase CLI.)
+
+## Moving the data
+
+[`tools/import-sql.mjs`](../tools/import-sql.mjs) turns a data file into SQL that loads it:
+
+```sh
+node tools/import-sql.mjs data/bbbgbb.json supabase/import-real.generated.sql --group "BBBGBB" --admin "Emil"
+```
+
+- Everything goes into one group; `--admin` players become its admins.
+- The SQL replaces what an earlier import left, so it can be re-run with fresher data.
+- It refuses to run once the new site is in use (a game recorded there or a player claimed), so it can never overwrite data entered on the new site.
+- The generated files hold a copy of the data and are not committed (`supabase/*.generated.sql`).
+
+Until step 2 goes live, `data/bbbgbb.json` on GitHub stays the real data. Just before switching, the import is run once more from the latest file. After that the file is frozen as an archive; a nightly backup from the database to `data/` (a scheduled GitHub job) can keep a readable copy in git, and also keeps the free Supabase project from pausing for lack of use.
+
+## Plan
+
+1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
+2. **The site on the database:** sign-in for recorders; saving each recorded game on its own, with versions and a change log; visitors read as now; duplicate check; nightly backup to GitHub.
+3. **Claiming:** invite links, the claim page, My library.
+4. **Game night view, then live updates** (everyone's leaderboard refreshes when a game is saved).
+
+## Notes and open points
+
+- **Expansions** stay on the game for now; later they may move to copies (Emil's Root has Underworld, Ida's doesn't).
+- **Adding a co-owner** who has already claimed their player isn't allowed for others: they add themselves. Revisit if that's annoying.
+- **Login emails** from Supabase's built-in sender are limited to a few per hour. Fine for a handful of claims; Google sign-in avoids it, or a free email sender can be plugged in.
+- **Free plan:** two projects; a free project can pause after about a week without use. The nightly backup should keep it awake; otherwise unpause it from the dashboard.
+- **Tests:** the schema, the import, the round trip and the rules were checked in PGlite (Postgres in Node) with a stand-in for Supabase's sign-in. Adding that test to the repo is part of step 2.

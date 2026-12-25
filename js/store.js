@@ -13,7 +13,8 @@ const SITE_FILE = 'data/bbbgbb.json';
 const LOCAL_KEY = 'bbbgbb:data:v2';
 const TOKEN_KEY = 'bbbgbb:github-token';
 
-export const isLocalhost = ['localhost', '127.0.0.1', ''].includes(location.hostname);
+// (No `location` outside a browser, e.g. in tools/import-sql.mjs: then it's not localhost.)
+export const isLocalhost = ['localhost', '127.0.0.1', ''].includes(globalThis.location?.hostname);
 // Only for testing on localhost: lets a fake GitHub API stand in for the real one.
 const API = (isLocalhost && localStorage.getItem('bbbgbb:github-api')) || 'https://api.github.com';
 
