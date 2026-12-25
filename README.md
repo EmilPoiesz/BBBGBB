@@ -30,6 +30,8 @@ Scores, standings and the game library for our board game nights, with friends o
 
 The **Library** has two halves: **Board games**, with who owns them, and **Card games**, played with ordinary decks of cards, so nobody owns them. A card game records the number of decks it needs, whether it uses jokers, the player count, play time and notes. To turn an existing game into a card game, open **Edit** and switch it to **Card game**. In **Record game**, the game menu lists board games and card games separately.
 
+**Copies:** two owners normally means two copies. When people share one copy, a couple say, tick them both as owners, then under **Copies** set one to **Shares with** the other. The card then says "Co-owned by Ida & Ken-Jøran" rather than "2 copies: Inger · Ernesto", and their avatars sit together. A game can have both, e.g. "2 copies: Ida & Ken-Jøran · Emil".
+
 ## Players
 
 The scorekeeper adds, renames and removes players on the **Players** page. Each player's card shows the tournaments they play in and the games they own, and both can be changed there. Removing a player who has recorded games also deletes those games. Each change is a commit, so it can be undone from the git history.

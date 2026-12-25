@@ -69,6 +69,34 @@ const gameById = (id) => state.data.library.find((g) => g.id === id);
 const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
 const gameColor = (id) => hashColor(id, GAME_COLORS);
 const ownersOf = (game) => (game.owners ?? []).filter(playerById);
+/**
+ * A game's copies, each listing the owners who share it. Owners in one of the game's `sharedCopies` (a couple, say)
+ * own that copy together; every other owner has a copy of their own.
+ */
+function copiesOf(game) {
+  const owners = ownersOf(game);
+  const shared = game?.sharedCopies ?? [];
+  const copies = [];
+  for (const id of owners) {
+    if (copies.some((c) => c.includes(id))) continue;
+    const group = shared.find((ids) => ids.includes(id));
+    copies.push(group ? owners.filter((o) => group.includes(o) && !copies.some((c) => c.includes(o))) : [id]);
+  }
+  return copies;
+}
+/** "Owned by Emil", "Co-owned by Ida & Ken-Jøran", or "2 copies: Inger · Ernesto". */
+function ownershipText(copies) {
+  const names = (copy) => joinNames(copy.map(playerName));
+  if (copies.length === 1) return `${copies[0].length > 1 ? 'Co-owned' : 'Owned'} by ${names(copies[0])}`;
+  return `${copies.length} copies: ${copies.map(names).join(' · ')}`;
+}
+/** Keep a game's shared copies in step with its owners: only current owners, and only copies two or more share. */
+function tidySharedCopies(game) {
+  const owners = game.owners ?? [];
+  const shared = (game.sharedCopies ?? []).map((ids) => ids.filter((id) => owners.includes(id))).filter((ids) => ids.length > 1);
+  if (shared.length) game.sharedCopies = shared;
+  else delete game.sharedCopies;
+}
 // Card games are played with ordinary decks of cards, so they have no owners. They live in the library too.
 const isCardGame = (game) => game?.kind === 'cards';
 const boardGames = () => state.data.library.filter((g) => !isCardGame(g));
@@ -1849,7 +1877,7 @@ function renderLibraryGrid() {
   grid.innerHTML = games
     .map((g) => {
       const s = stats.get(g.id);
-      const owners = ownersOf(g);
+      const copies = copiesOf(g);
       const players = playerRange(g);
       const card = isCardGame(g);
       const chips = [
@@ -1874,7 +1902,7 @@ function renderLibraryGrid() {
             <div class="lib-info">
               <h2 class="lib-name">${esc(g.name)}</h2>
               ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
-              ${owners.length ? `<div class="owners"><span class="avatar-stack">${owners.map((id) => avatar(id, 'sm')).join('')}</span><span>Owned by ${esc(joinNames(owners.map(playerName)))}</span></div>` : ''}
+              ${copies.length ? `<div class="owners"><span class="copy-stacks">${copies.map((c) => `<span class="avatar-stack">${c.map((id) => avatar(id, 'sm')).join('')}</span>`).join('')}</span><span>${esc(ownershipText(copies))}</span></div>` : ''}
             </div>
           </header>
           ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
@@ -2201,8 +2229,51 @@ function openGameDialog(id = null, kind = 'board') {
       (p) => `<label class="owner-opt"><input type="checkbox" name="owners" value="${esc(p.id)}" ${owners.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
     )
     .join('');
+  dialogCopy = new Map();
+  (game ? copiesOf(game) : []).forEach((copy, i) => copy.forEach((pid) => dialogCopy.set(pid, `c${i}`)));
+  renderCopyOptions();
   $('#game-dialog').showModal();
   form.elements.name.focus();
+}
+
+// While the game dialog is open: which copy each ticked owner has. Owners with the same key share one copy.
+let dialogCopy = new Map();
+let copyKeys = 0;
+const dialogOwners = () => [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value);
+function dialogCopies() {
+  const owners = dialogOwners();
+  const keys = [...new Set(owners.map((id) => dialogCopy.get(id)))];
+  return keys.map((key) => owners.filter((id) => dialogCopy.get(id) === key));
+}
+
+/** With two or more owners: does each have a copy of their own, or do some share one (a couple, say)? */
+function renderCopyOptions() {
+  const box = $('#copy-options');
+  const owners = dialogOwners();
+  for (const id of [...dialogCopy.keys()]) if (!owners.includes(id)) dialogCopy.delete(id);
+  for (const id of owners) if (!dialogCopy.has(id)) dialogCopy.set(id, `n${++copyKeys}`);
+  box.hidden = owners.length < 2;
+  if (box.hidden) {
+    box.innerHTML = '';
+    return;
+  }
+  const copies = dialogCopies();
+  const names = (ids) => joinNames(ids.map(playerName));
+  const rows = owners.map((id) => {
+    const mine = copies.find((c) => c.includes(id));
+    const options = [
+      `<option value="own" ${mine.length === 1 ? 'selected' : ''}>Own copy</option>`,
+      ...copies
+        .filter((c) => c.some((o) => o !== id))
+        .map((c) => {
+          const others = c.filter((o) => o !== id);
+          return `<option value="${esc(dialogCopy.get(c[0]))}" ${c === mine ? 'selected' : ''}>Shares with ${esc(names(others))}</option>`;
+        }),
+    ];
+    return `<label class="copy-row">${avatar(id, 'sm')}<span class="copy-name">${esc(playerName(id))}</span>
+      <select data-copy-owner="${esc(id)}" aria-label="${esc(playerName(id))}’s copy">${options.join('')}</select></label>`;
+  });
+  box.innerHTML = `<p class="copy-head"><span class="exp-label">Copies</span><strong>${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}</strong><span class="muted small">A couple can share one</span></p>${rows.join('')}`;
 }
 
 async function saveGameFromDialog() {
@@ -2246,7 +2317,8 @@ async function saveGameFromDialog() {
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
-    owners: cards ? [] : [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value),
+    owners: cards ? [] : dialogOwners(),
+    sharedCopies: cards ? [] : dialogCopies().filter((c) => c.length > 1),
     expansions: cards ? [] : expansions.names,
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
@@ -2388,6 +2460,18 @@ function keepPanelsOpen(root) {
 const chipList = (items, cls, label) =>
   items.length ? items.map((x) => `<span class="chip ${cls}">${esc(label(x))}</span>`).join('') : '<span class="muted small">None yet</span>';
 
+/** The games someone owns; a copy they share says who with. */
+function ownsChips(playerId, games) {
+  if (!games.length) return chipList([], '', String);
+  return games
+    .map((g) => {
+      const others = (copiesOf(g).find((c) => c.includes(playerId)) ?? []).filter((id) => id !== playerId);
+      const shared = others.length ? ` <em>with ${esc(joinNames(others.map(playerName)))}</em>` : '';
+      return `<span class="chip owned">${esc(g.name)}${shared}</span>`;
+    })
+    .join('');
+}
+
 /** Each player gets a card, like the library's games: just their name. Tapping it shows what they play in and own. */
 function playerCardHTML(p) {
   const key = `player:${p.id}`;
@@ -2404,7 +2488,7 @@ function playerCardHTML(p) {
     </summary>
     <div class="lib-body pc-body">
       <div class="pc-section"><span class="exp-label">Plays in</span><div class="chips">${chipList(playsIn, 'tourney', (t) => t.name)}</div></div>
-      <div class="pc-section"><span class="exp-label">Owns</span><div class="chips">${chipList(owns, 'owned', (g) => g.name)}</div></div>
+      <div class="pc-section"><span class="exp-label">Owns</span><div class="chips">${ownsChips(p.id, owns)}</div></div>
       <div class="lib-actions needs-edit">
         <button class="btn small ghost" data-action="edit-player" data-id="${esc(p.id)}">Edit</button>
         <button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>
@@ -2541,6 +2625,7 @@ async function savePlayerFromDialog() {
       if (drops.some((x) => x.id === g.id)) owners.delete(pid);
       if (owners.size) g.owners = [...owners];
       else delete g.owners;
+      tidySharedCopies(g); // someone who no longer owns it no longer shares a copy
     }
   });
   if (!saved) return;
@@ -2847,6 +2932,7 @@ async function removePlayer(id) {
       if (!g.owners) continue;
       g.owners = g.owners.filter((o) => o !== id);
       if (!g.owners.length) delete g.owners;
+      tidySharedCopies(g);
     }
   });
   if (!saved) return;
@@ -3046,6 +3132,12 @@ $('#game-form').addEventListener('submit', (e) => {
 });
 $('#game-form').addEventListener('change', (e) => {
   if (e.target.name === 'kind') setDialogKind(e.target.value);
+  if (e.target.name === 'owners') renderCopyOptions();
+  const owner = e.target.dataset.copyOwner;
+  if (owner) {
+    dialogCopy.set(owner, e.target.value === 'own' ? `n${++copyKeys}` : e.target.value);
+    renderCopyOptions();
+  }
 });
 $('#player-form').addEventListener('submit', (e) => {
   e.preventDefault();

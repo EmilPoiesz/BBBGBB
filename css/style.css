@@ -538,6 +538,17 @@ legend { padding: 0 .4rem; }
 .owners { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: var(--muted); font-weight: 600; }
 .avatar-stack { display: inline-flex; }
 .avatar-stack .avatar + .avatar { margin-left: -.45rem; }
+.copy-stacks { display: inline-flex; gap: .3rem; flex-shrink: 0; }
+/* Game dialog: which owners share a copy */
+.copy-options { display: grid; gap: .4rem; margin-top: .75rem; padding: .65rem .75rem; border: 2px dashed var(--ink); border-radius: 12px; background: var(--paper-2); }
+.copy-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; margin: 0; }
+.copy-head .exp-label { margin: 0; }
+.copy-head .muted { flex-basis: 100%; }
+/* Name and menu side by side when there's room; on a phone the menu drops below the name */
+.copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-weight: 700; }
+.copy-row + .copy-row { padding-top: .4rem; border-top: 1px dashed rgba(0, 0, 0, .15); }
+.copy-name { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
+.copy-row select { flex: 1 1 12rem; width: auto; min-width: 0; min-height: 2.4rem; padding: .3rem .5rem; font-size: .88rem; }
 .lib-notes { margin: 0; font-size: .88rem; color: var(--muted); }
 .lib-actions { display: flex; gap: .4rem; margin-top: auto; padding-top: .25rem; }
 
@@ -783,6 +794,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .chip.tourney { background: var(--leader-tint); font-size: .76rem; }
 .chip.tourney::before { content: '★ '; }
 .chip.owned { background: #d4f0ea; font-size: .76rem; }
+.chip.owned em { font-style: normal; font-weight: 600; color: var(--muted); }
 
 /* Record form: what the game counts for */
 .form-grid.two { grid-template-columns: 190px minmax(0, 1fr); }
