@@ -67,7 +67,7 @@ The data lives in a shared database (Supabase): players, groups, tournaments (se
 
 | Who | How the site behaves |
 |---|---|
-| **Signed in, linked to a player** | Records games and changes things in their groups. Every change is saved straight away, for everyone, and logged. |
+| **Signed in, linked to a player** | Records games and changes things in their groups. Every change is saved straight away and logged, and shows up on everyone else's screen within a few seconds. |
 | **Visitors** (not signed in) | Read-only: results, tournaments and games, but not who owns what. |
 | **Local testing** (`localhost`) | Without `?db=…`, changes stay in that browser only, so you can try things out safely. |
 

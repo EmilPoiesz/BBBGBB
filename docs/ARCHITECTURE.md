@@ -81,7 +81,7 @@ A player's `account_id` can never be set by an ordinary edit; claiming goes thro
 - **Versions.** `games` and `plays` have a `version` that goes up on every change; a change to a recorded game's results or tournaments counts as a change to the game. A save says "only if it's still version 7"; if someone else saved first, nothing is saved, the site loads the latest and says so, and the change can be made again on top.
 - **Duplicates.** Before recording a game, the site loads the latest and looks for the same game, date and players recorded in the last three hours, and asks: "Inger recorded Azul with the same players 2 minutes ago. Record it again anyway?"
 - **Change log.** Every save adds a row to `changes`: who, when, the same summary the GitHub commits had ("Record Azul on 2026-12-26 …"), and each row before and after. Members of the group can read it. Later: "edited by Ernesto" in History, and undo.
-- **Fresh data.** When the site comes back into view (a phone out of a pocket), it loads the latest.
+- **Live updates.** The change log is in Supabase Realtime's publication ([live updates migration](../supabase/migrations/20261227000002_live_updates.sql)), and the site listens for new rows: when someone else saves, it loads the latest and says what changed ("Just saved: Record Azul …"). Realtime applies the table's rules, so only members of the group hear about it. It waits while you're in the middle of something (a dialog, editing a recorded game, typing) and catches up as soon as you're done, so nothing moves under what you're changing. Visitors, and anyone whose connection dropped, get the latest whenever the site comes back into view.
 
 ## Claiming a player (step 3)
 
@@ -146,7 +146,7 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
 2. **The site on the database** (done, switched on 2026-12-26): sign-in by email; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
 3. **Claiming** (done, 2026-12-27): invite links, the invite page, unlinking; buttons follow who may do what. Later: merging duplicates.
-4. **Game night** (built 2026-12-27), **then live updates** (everyone's leaderboard refreshes when a game is saved).
+4. **Game night and live updates** (2026-12-27): what you can play with who's coming; everyone's screen follows along when someone saves.
 
 ## Notes and open points
 

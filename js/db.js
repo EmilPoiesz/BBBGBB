@@ -131,3 +131,20 @@ export const claimInvite = (token) => call('claim_invite', { token }, 'claim you
 
 /** An admin (or the player) unlinks a player's login. */
 export const unlinkPlayer = (person) => call('unlink_player', { person }, 'unlink the login');
+
+/* ---------- Live updates (step 4) ---------- */
+
+/**
+ * Call back with each new change-log row someone saves (only rows this login may read: its groups). Returns a
+ * function that stops listening. Needs the change log in the supabase_realtime publication (live updates migration).
+ */
+export function onRemoteChange(callback) {
+  const channel = client
+    .channel('bbbgbb-changes')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'changes' }, (payload) => callback(payload.new))
+    .subscribe((status, err) => {
+      // Without live updates the site still loads the latest whenever it comes back into view.
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('Live updates unavailable:', err?.message ?? status);
+    });
+  return () => client.removeChannel(channel);
+}

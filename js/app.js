@@ -1595,6 +1595,7 @@ function stopEditing() {
   state.editingRecord = null;
   draft = newGameDraft;
   newGameDraft = null;
+  if (state.db?.stale) setTimeout(refreshWhenFree, 0); // others saved meanwhile: show it now
 }
 
 /* =========================================================================
@@ -3888,10 +3889,44 @@ async function initDatabase(which) {
   db.onSignInChange(() => setTimeout(() => afterSignInChange().catch((err) => toast(err.message, 'error')), 0));
   // Back to the tab (say, the phone was in a pocket): show what others have saved since.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || state.saving || document.querySelector('dialog[open]')) return;
-    refreshFromDatabase().then(render, () => {});
+    if (document.visibilityState === 'visible') refreshWhenFree();
   });
+  // Live: when someone else saves, load the latest (a moment later, so a burst of saves loads once).
+  let soon = null;
+  db.onRemoteChange((change) => {
+    if (change.account_id && change.account_id === state.db.account?.id) return; // our own save: already loaded
+    clearTimeout(soon);
+    soon = setTimeout(() => refreshWhenFree(change.summary), 400);
+  });
+  // Something was waiting until a dialog closed or typing stopped: load it now.
+  document.addEventListener('close', () => state.db.stale && setTimeout(refreshWhenFree, 0), true);
+  document.addEventListener('focusout', () => state.db.stale && setTimeout(refreshWhenFree, 0));
   return true;
+}
+
+/**
+ * Load the latest from the database and show it, unless the person is in the middle of something: a dialog, a recorded
+ * game being edited, or typing. Then it waits (stale) until they're done, so what they're changing never silently
+ * moves under them (and the version check still catches anyone else's change to the same thing).
+ */
+async function refreshWhenFree(summary = '') {
+  if (state.mode !== 'db') return;
+  const typing = document.activeElement?.matches?.('#view input:not([type=checkbox]):not([type=radio]), #view textarea');
+  if (state.saving || state.editingRecord || document.querySelector('dialog[open]') || typing) {
+    state.db.stale = true;
+    if (summary) state.db.staleSummary = summary;
+    return;
+  }
+  const note = summary || state.db.staleSummary || '';
+  state.db.stale = false;
+  state.db.staleSummary = '';
+  try {
+    await refreshFromDatabase();
+    render();
+    if (note) toast(`Just saved: ${note}`);
+  } catch {
+    /* offline for a moment: the next change or visit tries again */
+  }
 }
 
 async function init() {
