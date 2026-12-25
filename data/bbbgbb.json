@@ -199,7 +199,9 @@
         "p-066ee793",
         "p-02f979d1"
       ],
-      "coop": true
+      "coop": true,
+      "minPlayers": 2,
+      "maxPlayers": 4
     },
     {
       "id": "g-6bd9875d",
