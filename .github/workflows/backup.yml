@@ -1,0 +1,45 @@
+# Every night: back up the shared database into this repo. What it does is in tools/backup.mjs;
+# why, in docs/ARCHITECTURE.md (Backups). Run it by hand: Actions → Nightly backup → Run workflow.
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: write # to commit the backup
+
+concurrency:
+  group: backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Back up the database
+        env:
+          # Set these in GitHub: Settings → Secrets and variables → Actions. Without them only the
+          # readable copy is made (after the switch).
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node tools/backup.mjs
+
+      - name: Commit the backup, if anything changed
+        run: |
+          git add --all data
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "BBBGBB backup"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Nightly backup of the database"
+          git push

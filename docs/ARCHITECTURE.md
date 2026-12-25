@@ -122,12 +122,23 @@ node tools/import-sql.mjs data/bbbgbb.json supabase/import-real.generated.sql --
 - It refuses to run once the new site is in use (a game recorded there or a player claimed), so it can never overwrite data entered on the new site.
 - The generated files hold a copy of the data and are not committed (`supabase/*.generated.sql`).
 
-Until step 2 goes live, `data/bbbgbb.json` on GitHub stays the real data. Just before switching, the import is run once more from the latest file. After that the file is frozen as an archive; a nightly backup from the database to `data/` (a scheduled GitHub job) can keep a readable copy in git, and also keeps the free Supabase project from pausing for lack of use.
+The site switched to the database on 26 December 2026 (`SITE_DATA = 'live'`), with the data exactly as in `data/bbbgbb.json` at that moment. Since then the file is the nightly readable copy (below).
+
+## Backups
+
+Every night [`.github/workflows/backup.yml`](../.github/workflows/backup.yml) runs [`tools/backup.mjs`](../tools/backup.mjs), which commits two things when they've changed:
+
+- **`data/bbbgbb.json`:** what visitors see (results, tournaments, players, games; not who owns what), readable, so git keeps a day-by-day history. Made with the public key. Only after the switch: before it, this file is the real data and the job leaves it alone.
+- **`data/backup/bbbgbb-full.json.enc`:** every row of every table, including libraries, logins' links and the change log, encrypted (AES-256-GCM, key from the passphrase), because the repo is public. Needs two GitHub secrets (Settings → Secrets and variables → Actions): `SUPABASE_SECRET_KEY`, the real project's secret key, which can read everything, and `BACKUP_PASSPHRASE`. Keep the passphrase in a password manager: without it the backup can't be opened.
+
+To restore: `BACKUP_PASSPHRASE=… node tools/backup.mjs --decrypt data/backup/bbbgbb-full.json.enc backup.json`, then `node tools/restore-sql.mjs backup.json restore.sql` and run `restore.sql` in the SQL Editor. It replaces everything. `--no-logins` restores into another project, e.g. a copy of the real data in the test project.
+
+The nightly visit also keeps the free Supabase project from pausing. GitHub pauses scheduled jobs in a repo with no activity for 60 days; switch it back on under Actions if that happens.
 
 ## Plan
 
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
-2. **The site on the database** (built and tested locally; next: the test project, then switching the real site): sign-in by email code; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check. Still to do: a nightly backup to GitHub, and the switch itself (fresh import, link Emil's login, `SITE_DATA = 'live'`).
+2. **The site on the database** (done, switched on 2026-12-26): sign-in by email; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
 3. **Claiming:** invite links, the claim page, My library.
 4. **Game night view, then live updates** (everyone's leaderboard refreshes when a game is saved).
 
@@ -136,5 +147,5 @@ Until step 2 goes live, `data/bbbgbb.json` on GitHub stays the real data. Just b
 - **Expansions** stay on the game for now; later they may move to copies (Emil's Root has Underworld, Ida's doesn't).
 - **Adding a co-owner** who has already claimed their player isn't allowed for others: they add themselves. Revisit if that's annoying.
 - **Login emails** from Supabase's built-in sender are limited to a few per hour. Fine for a handful of claims; Google sign-in avoids it, or a free email sender can be plugged in.
-- **Free plan:** two projects; a free project can pause after about a week without use. The nightly backup should keep it awake; otherwise unpause it from the dashboard.
+- **Free plan:** two projects; a free project can pause after about a week without use. The nightly backup visits the real project, which should keep it awake; otherwise unpause it from the dashboard. The test project may pause; that's fine.
 - **Tests:** the schema, the import, the round trip and the rules were checked in PGlite (Postgres in Node) with a stand-in for Supabase's sign-in. Adding that test to the repo is part of step 2.

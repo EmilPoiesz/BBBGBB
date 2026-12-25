@@ -59,28 +59,19 @@ To run the site on the shared database instead, add `?db=test` (the test copy) o
 
 ## Where the data lives
 
-> **Moving to a shared database.** The data is moving from this file to a hosted database (Supabase), so several people can record and players can claim their history. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Until that switch, everything below still applies.
-
-All data is in [`data/bbbgbb.json`](data/bbbgbb.json): players, tournaments (seasons included), the game library and every recorded game. Older files with a fixed crew and seasons are converted automatically when they load. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB and stored inside the data file.
-
-Who can change it:
+The data lives in a shared database (Supabase): players, groups, tournaments (seasons included), the game library with who owns which copy, and every recorded game. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's organised and who may do what. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB.
 
 | Who | How the site behaves |
 |---|---|
-| **Scorekeeper** (signed in with a GitHub key) | Reads the file from GitHub and saves every change as a commit. GitHub Pages shows it to everyone about a minute later. |
-| **Visitors** | Read-only. No record, edit or delete buttons. |
-| **Local testing** (`localhost`, not signed in) | Changes are saved in that browser only, so you can try things out safely. |
+| **Signed in, linked to a player** | Records games and changes things in their groups. Every change is saved straight away, for everyone, and logged. |
+| **Visitors** (not signed in) | Read-only: results, tournaments and games, but not who owns what. |
+| **Local testing** (`localhost`) | Without `?db=…`, changes stay in that browser only, so you can try things out safely. |
 
-### Scorekeeper setup (once per device)
+**Signing in:** Players → Sign in, type your email, and open the link in the email (or type the code from it). No password. A new login can look but not record until it's linked to a player: for now an admin does that in the Supabase SQL Editor; invites are coming. On a phone, add the site to your home screen first (Safari: Share → *Add to Home Screen*; Chrome: ⋮ → *Add to Home screen*), then sign in there with the code.
 
-1. Create a fine-grained personal access token at <https://github.com/settings/personal-access-tokens/new>:
-   - **Repository access:** only this repository.
-   - **Permissions:** Repository permissions → **Contents: Read and write**.
-2. On the site, open **Players → Scorekeeper sign-in** and paste the token.
+**Backups:** every night a GitHub job writes a readable copy of what visitors see to [`data/bbbgbb.json`](data/bbbgbb.json) and an encrypted copy of everything to `data/backup/` (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#backups)). **Players → Backups → Download a backup** saves a copy from the site.
 
-The token is stored only in that browser. If a device is lost, delete the token on GitHub and it stops working.
-
-On a phone, add the site to your home screen first (Safari: Share → *Add to Home Screen*; Chrome: ⋮ → *Add to Home screen*), then sign in from the home-screen app. On iPhone this also keeps the sign-in from being wiped after a week of not visiting.
+Until 26 December 2026 the scores lived in `data/bbbgbb.json` itself, saved by a scorekeeper with a GitHub key; that history is in git.
 
 ## Project layout
 
@@ -89,9 +80,15 @@ index.html          page shell, header, nav, add-game dialog
 css/style.css       all styling; theme colours and fonts are variables at the top
 js/app.js           views: leaderboard, record game, history, tournaments, library, players
 js/scoring.js       scoring rules and leaderboard calculations
-js/store.js         loading and saving: GitHub API, local test mode, backups
+js/store.js         where data comes from; GitHub file and local test mode, backups
+js/db.js            the shared database: loading, saving, signing in
+js/dbshape.js       converts between the database tables and the data the views use
+js/config.js        the database projects' public keys, and which data the site uses
+js/vendor/          supabase-js, bundled (no build step)
 js/pictures.js      picture search for library games (Wikipedia, Openverse)
-data/bbbgbb.json    all the data
+supabase/           database tables and rules (migrations), test-only helpers
+tools/              import, backup and restore scripts
+data/bbbgbb.json    readable nightly copy of what visitors see (before the switch: all the data)
 manifest.webmanifest, icons/   home-screen app icon
 serve.py            local test server that never serves stale files
 ```

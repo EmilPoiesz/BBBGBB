@@ -7,7 +7,7 @@ export const SUPABASE = {
 };
 
 // Where the published site keeps its data: 'github' (data/bbbgbb.json, saved by the scorekeeper with a GitHub key)
-// or 'live' (the shared database). Switching to 'live' is step 2's last move.
+// or 'live' (the shared database, since 26 December 2026).
 // On localhost, add ?db=test or ?db=live to the address to use a database (remembered for that tab); ?db=off goes back
 // to local test mode.
-export const SITE_DATA = 'github';
+export const SITE_DATA = 'live';
