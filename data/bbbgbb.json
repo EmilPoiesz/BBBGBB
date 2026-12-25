@@ -389,6 +389,26 @@
         }
       ],
       "winnerOnly": true
+    },
+    {
+      "id": "r-e0be5296",
+      "date": "2026-12-25",
+      "gameId": "g-902e644d",
+      "tournaments": [
+        "t-3507b043"
+      ],
+      "results": [
+        {
+          "playerId": "p-066ee793",
+          "rank": 1,
+          "points": 1
+        },
+        {
+          "playerId": "p-robin",
+          "rank": 2,
+          "points": 2
+        }
+      ]
     }
   ]
 }
