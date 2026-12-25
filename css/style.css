@@ -429,7 +429,8 @@ legend { padding: 0 .4rem; }
 .place-row.is-out .player-cell { opacity: .55; }
 .place-row.is-out .sat-out { background: var(--ink); color: var(--paper); }
 .place-row.is-out .place-options, .place-row.is-out .role-slot { display: none; }
-.place-status { margin: .9rem 0 0; font-weight: 700; }
+.place-status { margin: -.5rem 0 0; font-weight: 700; } /* right under what it's about */
+.place-status:empty { display: none; }
 .place-status.wait { color: var(--muted); font-weight: 600; }
 .place-status.bad { color: var(--bad); }
 .place-status.good { color: var(--good); }

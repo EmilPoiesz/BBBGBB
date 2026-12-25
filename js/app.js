@@ -785,7 +785,6 @@ function renderRecord(root) {
 
       <div id="tournament-picker"></div>
       <div id="setup-picker"></div>
-      <div id="scenario-picker"></div>
       <div id="expansion-picker"></div>
 
       <fieldset>
@@ -798,8 +797,10 @@ function renderRecord(root) {
         </div>
         <div class="place-grid" id="place-grid"></div>
         <div class="team-places" id="team-places"></div>
-        <p class="place-status" id="place-status" aria-live="polite"></p>
       </fieldset>
+
+      <div id="scenario-picker"></div>
+      <p class="place-status" id="place-status" aria-live="polite"></p>
 
       <label class="field"><span>Notes <em>(optional)</em></span>
         <textarea name="notes" rows="2" maxlength="300" placeholder="Epic comebacks, table flips, disputed rules…">${esc(draft.notes)}</textarea>
