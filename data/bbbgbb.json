@@ -437,8 +437,12 @@
       "coop": {
         "won": true
       },
-      "scenario": 1,
-      "scenarioTo": 4
+      "scenarios": [
+        1,
+        2,
+        3,
+        4
+      ]
     }
   ]
 }
