@@ -388,7 +388,7 @@
         ]
       ],
       "minPlayers": 2,
-      "maxPlayers": 7,
+      "maxPlayers": 5,
       "playTime": 60
     }
   ],
