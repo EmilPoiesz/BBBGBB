@@ -82,6 +82,7 @@ function setupChips(setup) {
     .join('');
 }
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 function expansionChips(names) {
   return names.map((n) => `<span class="chip exp">${esc(n)}</span>`).join('');
 }
@@ -118,8 +119,11 @@ const isCoopGame = (libraryGame) => libraryGame?.coop === true;
 const competitive = (games) => games.filter((g) => !g.coop);
 /** "Won together · score 23" or "Lost". */
 function coopOutcome(game) {
+  if (game.scenario && game.coop.won) return `Completed ${scenarioText(gameById(game.gameId), ...scenarioRange(game)).toLowerCase()}`;
   return `${game.coop.won ? 'Won together' : 'Lost'}${game.coop.score != null ? ` · score ${game.coop.score}` : ''}`;
 }
+/** Co-op sessions of a scenario-driven game: they record missions completed, not a win or a loss. */
+const isScenarioSession = (game) => Boolean(game.coop && game.scenario);
 /** "3 won, 1 lost" for a set of co-op games. */
 function coopTally(games) {
   const won = games.filter((g) => g.coop.won).length;
@@ -351,7 +355,17 @@ function boardSectionHTML(t) {
   const games = tournamentGames(t.id);
   const rows = standingsWithMovement(competitive(games), state.data.players);
   const coop = games.filter((g) => g.coop);
-  const coopNote = coop.length ? `<p class="coop-note"><strong>Co-op games:</strong> ${coopTally(coop)}</p>` : '';
+  const plainCoop = coop.filter((g) => !isScenarioSession(g));
+  const completed = new Map(); // library game → scenarios completed in this tournament
+  for (const g of coop.filter(isScenarioSession)) {
+    const [from, to] = scenarioRange(g);
+    completed.set(g.gameId, (completed.get(g.gameId) ?? 0) + (g.coop.won ? to - from + 1 : to - from));
+  }
+  const coopParts = [
+    ...(plainCoop.length ? [`<strong>Co-op games:</strong> ${coopTally(plainCoop)}`] : []),
+    ...[...completed].map(([id, n]) => `<strong>${esc(gameName(id))}:</strong> ${plural(n, scenarioLabel(gameById(id)).toLowerCase())} completed`),
+  ];
+  const coopNote = coopParts.length ? `<p class="coop-note">${coopParts.join(' · ')}</p>` : '';
   let body;
   if (!games.length) {
     const names = joinNames(rosterIds(t).map(playerName));
@@ -538,6 +552,8 @@ function teamLetters() {
   const size = draftTeamSize();
   return size ? 'ABCDEFGHIJ'.slice(0, Math.ceil(draftPlaying().length / size)).split('') : [];
 }
+/** A co-op game with scenarios: the session records the scenarios completed, with no won/lost to pick. */
+const draftCompletes = () => draftIsCoop() && (gameById(draft.gameId)?.scenarioCount ?? 0) > 0;
 /** How many places to offer: one per player who played, but never more than the game is for. Co-op games have
  * none, and in team games the teams are placed instead (renderTeamPlaces). */
 function placeCount() {
@@ -561,6 +577,10 @@ function checkPlaces() {
   }
   if (game?.minPlayers && playing.length < game.minPlayers) return { problem: `${game.name} needs at least ${plural(game.minPlayers, 'player')}.` };
   if (coop) {
+    if (draftCompletes()) {
+      if (!draft.scenario) return { waiting: true, problem: `Pick the ${scenarioLabel(game).toLowerCase()}s you completed.` };
+      return { results: playing.map((p) => ({ playerId: p.id })) };
+    }
     if (draft.coopWon == null) return { waiting: true, problem: 'Did you win or lose?' };
     return { results: playing.map((p) => ({ playerId: p.id })) };
   }
@@ -761,11 +781,13 @@ function renderRecord(root) {
       draft.scenario = t.value ? Number(t.value) : '';
       if (!draft.scenario || !(draft.scenarioTo >= draft.scenario)) draft.scenarioTo = draft.scenario; // "to" can't be before "from"
       renderScenarioPicker();
+      updatePlaces();
       return;
     }
     if (t.dataset.role === 'scenario-to') {
       draft.scenarioTo = Number(t.value);
       renderScenarioPicker();
+      updatePlaces();
       return;
     }
     if (t.dataset.role === 'setup') {
@@ -916,7 +938,7 @@ function renderTeamPlaces() {
 function renderCoopResult() {
   const box = $('#coop-result');
   if (!box) return;
-  if (!draftIsCoop()) {
+  if (!draftIsCoop() || draftCompletes()) {
     box.innerHTML = '';
     return;
   }
@@ -1036,15 +1058,15 @@ function renderScenarioPicker() {
   const to = from ? Math.max(from, Number(draft.scenarioTo) || from) : 0;
   const option = (n, selected) => `<option value="${n}" ${selected ? 'selected' : ''}>${n}${done.has(n) ? ' ✓' : ''}</option>`;
   const numbers = (first) => Array.from({ length: count - first + 1 }, (_, i) => first + i);
-  const coop = draftIsCoop();
+  const completes = draftCompletes();
   const hint = !from
     ? `${done.size} of ${count} done.`
-    : to > from
-      ? coop
-        ? `${label}s ${from}–${to - 1} count as done, since you had to win them to move on. ${label} ${to} counts as done if you won.`
-        : `${label}s ${from}–${to} all count as played.`
-      : `${done.size} of ${count} done. It starts on the first one you haven’t done yet; pick a later “to” if you played several.`;
-  box.innerHTML = `<div class="field scenario-pick"><span>${esc(label)}s played</span>
+    : completes
+      ? `${scenarioText(game, from, to)} will be marked as completed. ${done.size} of ${count} done so far.`
+      : to > from
+        ? `${label}s ${from}–${to} all count as played.`
+        : `${done.size} of ${count} done. It starts on the first one you haven’t done yet; pick a later “to” if you played several.`;
+  box.innerHTML = `<div class="field scenario-pick"><span>${esc(label)}s ${completes ? 'completed' : 'played'}</span>
     <div class="sc-range">
       <select data-role="scenario" aria-label="First ${esc(label.toLowerCase())}">
         <option value="">Not noted</option>
@@ -1123,7 +1145,11 @@ function updatePlaces() {
 
   const status = $('#place-status');
   const { waiting, problem, results } = checkPlaces();
-  if (results && draftIsCoop()) {
+  if (results && draftCompletes()) {
+    const from = Number(draft.scenario);
+    status.className = 'place-status good';
+    status.textContent = `${scenarioText(gameById(draft.gameId), from, Math.max(from, Number(draft.scenarioTo) || from))} completed!`;
+  } else if (results && draftIsCoop()) {
     status.className = `place-status ${draft.coopWon ? 'good' : 'wait'}`;
     status.textContent = draft.coopWon ? 'You won together!' : 'The game wins this time.';
   } else if (results) {
@@ -1167,7 +1193,7 @@ async function saveRecord() {
   if (!coop && draftWinnerOnly()) record.winnerOnly = true;
   if (coop) {
     const score = draft.coopScore === '' ? null : Number(draft.coopScore);
-    record.coop = { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
+    record.coop = draftCompletes() ? { won: true } : { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
   }
   const owned = expansionsOf(gameById(draft.gameId));
   const used = owned.filter((e) => (draft.expansions ?? owned).includes(e));
@@ -1208,7 +1234,7 @@ async function saveRecord() {
     data.games.push(record);
   });
   if (!saved) return;
-  toast(coop ? `Saved! ${name}: ${coopOutcome(record).toLowerCase()}.` : `Saved! ${winLine(record)} ${name}.`);
+  toast(coop ? `Saved! ${name}: ${lowerFirst(coopOutcome(record))}.` : `Saved! ${winLine(record)} ${name}.`);
   draft = newDraft(draft);
   // Put the tournament this game counted for on top of the Leaderboard.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
@@ -1296,7 +1322,10 @@ function historyCardHTML(game, t, upTo) {
     .filter(Boolean)
     .map((x) => `<span class="chip tourney">${esc(x.name)}</span>`)
     .join('');
-  const scenario = game.scenario ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), ...scenarioRange(game)))}</span>` : '';
+  const scenario =
+    game.scenario && !(isScenarioSession(game) && game.coop.won)
+      ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), ...scenarioRange(game)))}</span>`
+      : '';
   const choices = also + scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
 
   return `<article class="card game-card" style="--accent:${gameColor(game.gameId)}">
@@ -1497,7 +1526,8 @@ async function toggleScenario(gameId, n) {
 }
 
 /** A co-op game's record on its library card: how often the group won, and the best team score. */
-function coopBoardHTML(s) {
+function coopBoardHTML(stats) {
+  const s = { ...stats, coop: stats.coop.filter((g) => !isScenarioSession(g)) }; // scenario progress is shown above
   if (!s.coop.length) return '';
   const won = s.coop.filter((g) => g.coop.won).length;
   const scores = s.coop.map((g) => g.coop.score).filter((x) => x != null);
