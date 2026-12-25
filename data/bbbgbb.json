@@ -127,7 +127,14 @@
       "maxPlayers": 4,
       "playTime": 40,
       "owners": [
-        "p-robin"
+        "p-robin",
+        "p-11579f94"
+      ],
+      "sharedCopies": [
+        [
+          "p-robin",
+          "p-11579f94"
+        ]
       ]
     },
     {
