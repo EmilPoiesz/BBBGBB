@@ -50,16 +50,17 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.equal(await page.locator('h1').first().textContent(), 'Ada');
   assert.equal(await page.locator('.pf-sum').textContent(), '5 games · 3 wins');
   assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
-  const rows = (await page.locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(rows, [
-    'Weekend Tournament · 2nd of 5 · avg 1.75 ›',
-    'Season Season · 1st of 4 · avg 1.00 ›',
-    'Old cup Tournament, finished · 1st of 2 · avg 1.00 ›',
-  ]);
+  const rows = async () => (await page.locator('.pf-list:visible .pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.match(await page.locator('.pf-library').innerText(), /My games library/i);
+  assert.deepEqual(await rows(), ['Weekend Tournament · 2nd of 5 · avg 1.75 ›', 'Season Season · 1st of 4 · avg 1.00 ›'], 'running ones');
+  assert.equal(await page.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
+  await page.locator('.pf-done summary').click();
+  assert.deepEqual((await rows()).at(-1), 'Old cup Tournament · 1st of 2 · avg 1.00 ›');
   const friends = page.locator('.pf-section', { hasText: 'Friends' });
   assert.match(await friends.innerText(), /Joined\s+B\s+Ben\s+Not joined yet\s+C\s+Cleo\s+D\s+Dev\s+E\s+Eli\s+F\s+Fay/i);
   const games = await page.locator('.pf-game .pf-game-text strong').allTextContents();
-  assert.deepEqual(games, ['Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul', 'Azul'], 'newest first');
+  assert.deepEqual(games, ['Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul', 'Azul'], 'the five latest, newest first');
+  assert.match(await page.locator('.pf-all').innerText(), /See all 5 games/);
   assert.match(await page.locator('.pf-game', { hasText: 'Bomb Busters' }).innerText(), /Completed missions 1–3/);
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
@@ -70,7 +71,7 @@ test('My library: only your games, and the Mine switch shows everyone’s', asyn
   await page.click('.pf-library');
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#library');
-  assert.equal(await page.locator('h1').textContent(), 'My library');
+  assert.equal(await page.locator('h1').textContent(), 'My games library');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Wingspan']);
   await page.locator('#lib-mine').uncheck();
   await page.waitForTimeout(200);
@@ -90,6 +91,53 @@ test('a tournament on your page opens its leaderboard; a friend opens their card
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#players');
   assert.equal(await playerCard(page, 'Cleo').evaluate((d) => d.open), true);
+});
+
+test('+ New: record a game, plan a game night, start a tournament; no tabs', async () => {
+  const page = await as(ada, '?db=test#home');
+  assert.equal(await page.locator('.tabs').isVisible(), false, 'the tabs are only for local test mode');
+  const pick = async (item) => {
+    await page.click('.new-btn');
+    await page.locator('#new-menu [role="menuitem"]', { hasText: item }).click();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#new-menu:popover-open').count(), 0, 'the menu closes');
+    return page.evaluate(() => location.hash);
+  };
+  await page.click('.new-btn');
+  assert.deepEqual(await page.locator('#new-menu [role="menuitem"] strong').allTextContents(), ['Record a game', 'Plan a game night', 'Start a new tournament']);
+  const box = await page.locator('#new-menu').boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 345, 'the menu is on screen');
+  await page.keyboard.press('Escape');
+  assert.equal(await pick('Record a game'), '#record');
+  assert.equal(await pick('Plan a game night'), '#tonight');
+  assert.equal(await pick('Start a new tournament'), '#tournaments');
+  assert.equal(await page.evaluate(() => document.activeElement?.name), 'tourney-name', 'straight to the name of the new one');
+  const visitor = await as(null, '?db=test#home');
+  assert.equal(await visitor.locator('.new-btn').isVisible(), false, 'nothing to make for visitors');
+});
+
+test('See all: every game you played, with Edit and Delete where you may', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.click('.pf-all');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#mygames');
+  assert.equal(await page.locator('.pf-game').count(), 5);
+  assert.equal(await page.locator('.pf-game [data-action="edit-result"]').count(), 5, 'Ada is admin');
+  const mine = await as(ben, '?db=test#mygames');
+  assert.equal(await mine.locator('.pf-game').count(), 5);
+  assert.equal(await mine.locator('.pf-game [data-action="edit-result"]').count(), 0, 'imported games are for admins');
+  assert.equal(await overflow(mine), 0);
+});
+
+test('a leaderboard links to its History', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.locator('.pf-row', { hasText: 'Season' }).click();
+  await page.waitForTimeout(300);
+  await page.click('.view-head a[href="#history"]');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#history');
+  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Season (season)');
+  assert.deepEqual((await page.locator('.game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
 });
 
 test('the front page for visitors and logins that aren’t a player: sign in, or how to join', async () => {

@@ -25,12 +25,11 @@ const state = {
   editingGameId: null,
   editingPlayerId: null,
   editingRecord: null, // a game from History open in the record form: { id, tournaments, players } as it was
-  startFromHome: false, // "+ New tournament" on the home page: go back there once it's started
+  startFromHome: false, // started from + New: show its leaderboard once it has begun
   returnToRecord: false,
   claim: null,          // the invite page: { token, info } once looked up
   tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
   libMine: false,       // Library shows only your games ("My library")
-  profileAll: false,    // your page lists all your games, not just the latest
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -579,7 +578,7 @@ function renderHome(root) {
 /* =========================================================================
    Your page (the front page when you're signed in as a player)
    ========================================================================= */
-const PROFILE_GAMES = 15; // games listed before "Show all"
+const PROFILE_GAMES = 5; // your latest games on your page; "See all" opens My games
 
 /** Your place in a tournament: "2nd of 4 · avg 2.20", or why there's none yet. */
 function standingIn(t, personId) {
@@ -612,10 +611,18 @@ function renderProfile(root) {
   const wins = games.filter((g) => !g.coop && g.results.some((r) => r.playerId === me.id && r.rank === 1)).length;
   const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(byName);
   const tournaments = tournamentsInOrder().filter((t) => t.players.includes(me.id));
+  const running = tournaments.filter((t) => t.open);
+  const completed = tournaments.filter((t) => !t.open);
   const friends = state.data.players.filter((p) => p.id !== me.id && sharesGroup(p.id));
   const joined = friends.filter((p) => isClaimed(p.id));
   const notYet = friends.filter((p) => !isClaimed(p.id));
-  const shown = state.profileAll ? games : games.slice(0, PROFILE_GAMES);
+  const shown = games.slice(0, PROFILE_GAMES);
+  const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
+      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${isSeason(t) ? 'Season' : 'Tournament'} · ${esc(standingIn(t, me.id))}</span></span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </button>`;
+  const heading = (title, href, link) => `<div class="pf-section-head"><h2>${title}</h2>${href ? `<a href="${href}">${link} ›</a>` : ''}</div>`;
   const chip = (p) =>
     `<button type="button" class="pf-friend" data-action="show-player" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></button>`;
 
@@ -630,7 +637,7 @@ function renderProfile(root) {
 
     <button type="button" class="card pf-library" data-action="my-library">
       <span class="pf-library-text">
-        <span class="exp-label">My library</span>
+        <span class="exp-label">My games library</span>
         <strong>${library.length ? plural(library.length, 'game') : 'No games yet'}</strong>
         <span class="muted">${library.length ? esc(shortList(library.map((g) => g.name))) : 'Add the games you own'}</span>
       </span>
@@ -638,39 +645,57 @@ function renderProfile(root) {
     </button>
 
     <section class="pf-section">
-      <h2>My tournaments</h2>
+      ${heading('My tournaments', '#tournaments', 'All tournaments')}
+      ${running.length ? `<div class="pf-list">${running.map(tournamentRow).join('')}</div>` : '<p class="muted">Nothing running right now.</p>'}
       ${
-        tournaments.length
-          ? `<div class="pf-list">${tournaments
-              .map(
-                (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
-                  <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
-                  <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${isSeason(t) ? 'Season' : 'Tournament'}${t.open ? '' : ', finished'} · ${esc(standingIn(t, me.id))}</span></span>
-                  <span class="pf-arrow" aria-hidden="true">›</span>
-                </button>`
-              )
-              .join('')}</div>`
-          : '<p class="muted">You’re not in a tournament yet.</p>'
+        completed.length
+          ? `<details class="pf-done"><summary>Completed tournaments (${completed.length})</summary><div class="pf-list">${completed.map(tournamentRow).join('')}</div></details>`
+          : ''
       }
     </section>
 
     <section class="pf-section">
-      <h2>Friends</h2>
+      ${heading('Friends', '#players', 'All players')}
       ${joined.length ? `<p class="exp-label">Joined</p><div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
       ${notYet.length ? `<p class="exp-label">Not joined yet</p><div class="pf-friends">${notYet.map(chip).join('')}</div>` : ''}
       ${friends.length ? '' : '<p class="muted">Nobody yet: add players on the Players page.</p>'}
     </section>
 
     <section class="pf-section">
-      <h2>My games</h2>
+      ${heading('My games', '', '')}
       ${
         games.length
-          ? `<ol class="pf-games">${shown.map((g) => profileGameHTML(g, me.id)).join('')}</ol>${
-              games.length > shown.length ? `<button type="button" class="btn ghost" data-action="profile-all">Show all ${games.length}</button>` : ''
-            }`
+          ? `<ol class="pf-games">${shown.map((g) => profileGameHTML(g, me.id)).join('')}</ol>
+             <a class="card pf-row pf-all" href="#mygames"><span class="pf-row-text"><strong>See all ${plural(games.length, 'game')}</strong><span class="muted">Your full history</span></span><span class="pf-arrow" aria-hidden="true">›</span></a>`
           : '<p class="muted">No games recorded yet.</p>'
       }
     </section>`;
+}
+
+/** Every game you've played, newest first, with Edit and Delete where you're allowed. */
+function renderMyGames(root) {
+  const me = myPerson() && playerById(myPerson());
+  if (!me) {
+    root.innerHTML = emptyState('Sign in to see your games', 'Your page lists every game you’ve played.', '#home', 'Go to the front page');
+    return;
+  }
+  const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse();
+  root.innerHTML = `
+    <div class="view-head"><div><h1>My games</h1></div></div>
+    ${
+      games.length
+        ? `<ol class="pf-games">${games
+            .map((g) =>
+              profileGameHTML(g, me.id).replace(
+                '</li>',
+                canEditPlay(g)
+                  ? `<span class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(g.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(g.id)}">Delete</button></span></li>`
+                  : '</li>'
+              )
+            )
+            .join('')}</ol>`
+        : emptyState('No games yet', 'Record one with + New.')
+    }`;
 }
 
 /** The front page for visitors and logins that aren't a player yet. */
@@ -688,7 +713,8 @@ function renderWelcome(root) {
              ${signInFormHTML()}`
       }
     </section>
-    <p class="welcome-more"><a href="#tournaments">See the tournaments and their leaderboards ›</a></p>`;
+    <p class="welcome-more"><a href="#tournaments">See the tournaments and their leaderboards ›</a></p>
+    <p class="welcome-more"><a href="#library">See the games library ›</a></p>`;
   bindSignInForms(root);
 }
 
@@ -702,7 +728,7 @@ function renderLeaderboard(root) {
       </div>
       <div class="head-tools">
         ${t ? tournamentPickerHTML(t) : ''}
-        <button class="btn primary needs-edit" data-action="new-tournament" aria-label="Start a new tournament">+ New<span class="wide-only"> tournament</span></button>
+        ${t ? '<a class="btn" href="#history">History</a>' : ''}
       </div>
     </div>`;
 
@@ -808,6 +834,19 @@ function fitNameLists(root = document) {
     else box.title = joinNames(all);
   }
 }
+/* The "+ New" menu (a popover: closes on a tap outside or Escape), placed just under its button. */
+const newMenu = document.querySelector('#new-menu');
+newMenu?.addEventListener('toggle', (e) => {
+  if (e.newState !== 'open') return;
+  const r = document.querySelector('.new-btn').getBoundingClientRect();
+  newMenu.style.top = `${r.bottom + 8}px`;
+  // Under the button, moved left only as far as needed to stay on screen.
+  newMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - newMenu.offsetWidth - 8))}px`;
+});
+newMenu?.addEventListener('click', (e) => {
+  if (e.target.closest('[role="menuitem"]')) newMenu.hidePopover();
+});
+
 let refitSoon = null;
 addEventListener('resize', () => {
   clearTimeout(refitSoon);
@@ -1914,7 +1953,7 @@ function renderLibrary(root) {
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>${state.libMine && myPerson() && !cards ? 'My library' : 'Game library'}</h1>
+        <h1>${state.libMine && myPerson() && !cards ? 'My games library' : 'Game library'}</h1>
       </div>
       <button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>
     </div>
@@ -3254,7 +3293,7 @@ async function startTournament() {
   toast(`${name} has begun! Good luck, everyone.`);
   if (state.startFromHome) {
     state.startFromHome = false;
-    location.hash = '#leaderboard'; // started from a leaderboard: show the new one there
+    location.hash = '#leaderboard'; // started from + New: show its leaderboard
   } else {
     render();
   }
@@ -3763,11 +3802,13 @@ const VIEWS = {
   players: { title: 'Players & data', render: renderPlayers },
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
+  mygames: { title: 'My games', render: renderMyGames },
 };
 
 function applyMode() {
   // Edit buttons show only for those who can edit (in the database: a login linked to a player).
   document.body.dataset.mode = canEdit() ? state.mode : 'readonly';
+  document.body.dataset.source = state.mode === 'db' ? 'db' : 'files'; // the shared database has your page instead of tabs
 }
 
 function render() {
@@ -3840,10 +3881,7 @@ document.addEventListener('click', async (e) => {
       openPanels.add(`player:${id}`);
       location.hash = '#players';
       break;
-    case 'profile-all':
-      state.profileAll = true;
-      render();
-      break;
+
     case 'tonight-roster':
       tonight().coming = rosterIds(tournamentById(id));
       saveTonight();

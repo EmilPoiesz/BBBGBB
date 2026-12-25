@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-27.7">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-27.8">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-27.7",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-27.7",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-27.7",
-        "./js/config.js": "./js/config.js?v=2026-12-27.7",
-        "./js/db.js": "./js/db.js?v=2026-12-27.7",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-27.7"
+        "./js/store.js": "./js/store.js?v=2026-12-27.8",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-27.8",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-27.8",
+        "./js/config.js": "./js/config.js?v=2026-12-27.8",
+        "./js/db.js": "./js/db.js?v=2026-12-27.8",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-27.8"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-27.7"></script>
+  <script type="module" src="js/app.js?v=2026-12-27.8"></script>
 </head>
 <body>
   <header class="site-header">
@@ -41,14 +41,21 @@
         </span>
         <span class="tagline">Big Boy BoardGame Battle Bonanza</span>
       </a>
-      <nav class="tabs" aria-label="Sections">
-        <a class="tab tab-cta needs-edit" data-view="record" href="#record">Record game</a>
-        <a class="tab" data-view="history" href="#history">History</a>
-        <a class="tab" data-view="tournaments" href="#tournaments">Tournaments</a>
-        <a class="tab" data-view="library" href="#library">Library</a>
-        <a class="tab" data-view="tonight" href="#tonight">Game night</a>
-        <a class="tab" data-view="players" href="#players">Players</a>
-      </nav>
+      <div class="header-tools">
+        <!-- Local test mode only (no logins, so no page of your own to reach these from) -->
+        <nav class="tabs files-only" aria-label="Sections">
+          <a class="tab" data-view="history" href="#history">History</a>
+          <a class="tab" data-view="tournaments" href="#tournaments">Tournaments</a>
+          <a class="tab" data-view="library" href="#library">Library</a>
+          <a class="tab" data-view="players" href="#players">Players</a>
+        </nav>
+        <button type="button" class="new-btn needs-edit" popovertarget="new-menu" aria-haspopup="menu">+ New</button>
+        <div id="new-menu" class="new-menu" popover role="menu" aria-label="New">
+          <a role="menuitem" href="#record"><strong>Record a game</strong><span>Places, scores, who played</span></a>
+          <a role="menuitem" href="#tonight"><strong>Plan a game night</strong><span>What can we play with who’s coming?</span></a>
+          <button type="button" role="menuitem" data-action="new-tournament"><strong>Start a new tournament</strong><span>A night, a weekend or a season</span></button>
+        </div>
+      </div>
     </div>
   </header>
 

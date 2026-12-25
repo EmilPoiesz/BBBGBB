@@ -113,6 +113,24 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
   color: var(--yellow);
 }
 
+.header-tools { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+body[data-source="db"] .files-only { display: none !important; }
+.new-btn {
+  font: inherit; font-weight: 800; padding: .5rem 1.1rem; border-radius: 999px; cursor: pointer;
+  border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+.new-btn:hover { transform: translateY(-1px); }
+.new-menu {
+  position: fixed; inset: auto; margin: 0; padding: .4rem; min-width: 15rem; max-width: calc(100vw - 1rem);
+  border: var(--border); border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow);
+}
+.new-menu:popover-open { display: grid; gap: .2rem; }
+.new-menu [role="menuitem"] {
+  display: grid; gap: .1rem; padding: .65rem .8rem; border: 0; border-radius: 10px; background: none;
+  font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.new-menu [role="menuitem"]:hover, .new-menu [role="menuitem"]:focus-visible { background: var(--paper-2); outline: none; }
+.new-menu [role="menuitem"] span { font-size: .85rem; color: var(--muted); }
 .tabs { display: flex; gap: .35rem; overflow-x: auto; scrollbar-width: none; }
 .tab {
   white-space: nowrap;
@@ -1100,3 +1118,10 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .welcome-more { margin: 1rem 0 0; font-weight: 700; }
 .welcome-more a { color: var(--blue); }
 .lib-mine { min-height: 2.6rem; padding-left: .6rem; }
+.pf-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.pf-section-head a { font-weight: 700; color: var(--blue); white-space: nowrap; }
+.pf-done summary { cursor: pointer; font-weight: 700; margin: .2rem 0 .5rem; }
+.pf-all { text-decoration: none; }
+.pf-game { flex-wrap: wrap; }
+.pf-game-text { flex: 1 1 0; min-width: 9rem; } /* next to the badge; only the Edit buttons drop below when tight */
+.pf-game-actions { display: flex; gap: .35rem; margin-left: auto; }

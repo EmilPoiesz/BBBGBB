@@ -33,6 +33,12 @@ test('every page loads on a phone without errors or sideways scrolling', async (
   assert.deepEqual(page.errors, []);
 });
 
+test('local test mode keeps its tabs (no page of your own there), plus + New', async () => {
+  const page = await open();
+  assert.deepEqual(await page.locator('.tabs .tab').allTextContents(), ['History', 'Tournaments', 'Library', 'Players']);
+  assert.equal(await page.locator('.new-btn').isVisible(), true);
+});
+
 test('the leaderboard shows what the scoring rules work out', async () => {
   const page = await open();
   assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Weekend');

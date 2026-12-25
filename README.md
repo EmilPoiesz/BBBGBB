@@ -6,10 +6,11 @@ Scores, standings and the game library for our board game nights, with friends o
 
 - Every game counts for one or more **tournaments**. Each has its own players and its own leaderboard.
 - A tournament is short: a game night, a weekend, a Christmas. A **season** is a tournament that runs for months.
-- Start them, pick who's in and finish them on the **Tournaments** tab. **+ New tournament** on a leaderboard takes you straight to the start form. You can add or remove players at any time.
+- Start them with **+ New → Start a new tournament**; pick who's in and finish them on the **Tournaments** page (**All tournaments ›** on your page). You can add or remove players at any time.
 - A game counts for the tournaments it's ticked for, and you can only place players who are in all of them. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.
-- **Your page:** the BBBGBB banner at the top leads to your page, once you're signed in: **My library** (your games), your tournaments with your place in each, your friends (everyone you play with, joined or not yet), and all your games, newest first. Signed out, it's a page to sign in, with a link to the tournaments.
-- **Leaderboards:** tap a tournament (on your page or the Tournaments tab) to see its leaderboard. Its **Showing** menu switches to another one: running ones first, then finished ones. History has the same menu. (In local test mode, without logins, the banner leads to the leaderboard.)
+- **Your page:** the BBBGBB banner at the top leads to your page, once you're signed in: **My games library** (your games), your running tournaments with your place in each (finished ones folded under **Completed tournaments**), your friends (everyone you play with, joined or not yet), and your five latest games, with **See all** for your full history (with Edit and Delete where you may). **All tournaments ›** and **All players ›** lead to those pages. Signed out, it's a page to sign in, with links to the tournaments and the games library.
+- **+ New** (at the top) is where things start: **Record a game**, **Plan a game night**, **Start a new tournament**. (Local test mode, which has no logins, also keeps tabs for History, Tournaments, Library and Players.)
+- **Leaderboards:** tap a tournament (on your page or the Tournaments page) to see its leaderboard; its **History** button lists its games. Its **Showing** menu switches to another one: running ones first, then finished ones. History has the same menu. (In local test mode, without logins, the banner leads to the leaderboard.)
 - Made a mistake? On **History**, the scorekeeper can **Edit** a game (date, game, places, who sat out, what it counts for, roles, setup, notes) or **Delete** it, even after its tournament has finished.
 - **Finish** a tournament to crown the winner. After that, new games stop counting for it.
 
