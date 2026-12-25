@@ -202,7 +202,19 @@
       "minPlayers": 2,
       "maxPlayers": 4,
       "scenarioCount": 66,
-      "scenarioLabel": "Mission"
+      "scenarioLabel": "Mission",
+      "campaigns": [
+        {
+          "id": "c-be095b11",
+          "players": [
+            "p-02f979d1",
+            "p-066ee793",
+            "p-11579f94",
+            "p-robin"
+          ],
+          "name": "Orreveien"
+        }
+      ]
     },
     {
       "id": "g-6bd9875d",
@@ -442,7 +454,8 @@
         2,
         3,
         4
-      ]
+      ],
+      "campaign": "c-be095b11"
     }
   ]
 }
