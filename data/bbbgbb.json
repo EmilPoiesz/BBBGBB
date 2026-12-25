@@ -240,6 +240,16 @@
       "maxPlayers": 6,
       "playTime": 30,
       "winnerOnly": true
+    },
+    {
+      "id": "g-902e644d",
+      "name": "Sea Salt & Paper",
+      "owners": [
+        "p-robin"
+      ],
+      "minPlayers": 2,
+      "maxPlayers": 4,
+      "playTime": 30
     }
   ],
   "games": [
