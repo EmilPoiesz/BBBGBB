@@ -96,9 +96,11 @@ The site also hides buttons that the rules would refuse: Edit and Delete in Hist
 
 Not yet: merging two players who turn out to be the same person (two groups each made an "Emil").
 
-## Game night view (step 4)
+## Game night (step 4)
 
-Tick who's coming; the site lists the games from their libraries that fit that many players, with owner, play time, co-op or solo, how often and when it was last played, and who hasn't played it yet.
+The **Game night** page: tick who's coming (it starts with the players of the tournament on the home page, and this browser remembers the choice for 12 hours), and it lists the games you can play: board games someone coming owns, and card games (they only need a deck). Each shows who brings it ("Ida & Ken-Jøran or Emil" for a co-owned copy and another), the player count and play time, co-op or solo, how often and when it was last played, and who hasn't played it yet. Filters: how long, card games on or off; order: least played, longest since played, shortest, A–Z. Games owned by someone coming that don't fit (too many players, too long) are listed underneath. **Play this** opens Record game with that game, counting for the running tournament everyone is in, and everyone else marked as sat out.
+
+It uses only what the site already loads, so it needs nothing new in the database. Visitors can't see who owns what, so for them it shows only card games and says to sign in.
 
 ## Signing in
 
@@ -144,7 +146,7 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
 2. **The site on the database** (done, switched on 2026-12-26): sign-in by email; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
 3. **Claiming** (done, 2026-12-27): invite links, the invite page, unlinking; buttons follow who may do what. Later: merging duplicates.
-4. **Game night view, then live updates** (everyone's leaderboard refreshes when a game is saved).
+4. **Game night** (built 2026-12-27), **then live updates** (everyone's leaderboard refreshes when a game is saved).
 
 ## Notes and open points
 

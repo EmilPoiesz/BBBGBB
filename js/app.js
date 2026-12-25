@@ -28,6 +28,7 @@ const state = {
   startFromHome: false, // "+ New tournament" on the home page: go back there once it's started
   returnToRecord: false,
   claim: null,          // the invite page: { token, info } once looked up
+  tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -3271,6 +3272,182 @@ async function afterSignInChange() {
 }
 
 /* =========================================================================
+   Game night: who's coming, and what you can play (step 4)
+   ========================================================================= */
+const TONIGHT_KEY = 'bbbgbb:tonight';
+const TONIGHT_SORTS = [
+  ['fresh', 'Least played'],
+  ['waiting', 'Longest since played'],
+  ['short', 'Shortest first'],
+  ['name', 'A–Z'],
+];
+const TONIGHT_TIMES = [[0, 'Any length'], [30, 'Up to 30 min'], [45, 'Up to 45 min'], [60, 'Up to an hour'], [90, 'Up to 1½ hours'], [120, 'Up to 2 hours']];
+
+/** Who's coming and the filters, remembered in this browser for the evening (12 hours). Starts with the players of
+ * the tournament on the home page. */
+function tonight() {
+  if (!state.tonight) {
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(TONIGHT_KEY)) ?? {};
+    } catch {
+      /* start fresh */
+    }
+    if (!(Date.now() - (saved.at ?? 0) < 12 * 3600e3)) saved = {};
+    const t = selectedTournament();
+    state.tonight = { coming: saved.coming ?? (t ? rosterIds(t) : []), time: saved.time ?? 0, cards: saved.cards ?? true, sort: saved.sort ?? 'fresh', at: saved.at ?? Date.now() };
+  }
+  const known = new Set(state.data.players.map((p) => p.id));
+  state.tonight.coming = state.tonight.coming.filter((id) => known.has(id));
+  return state.tonight;
+}
+function saveTonight() {
+  state.tonight.at = Date.now();
+  localStorage.setItem(TONIGHT_KEY, JSON.stringify(state.tonight));
+}
+
+/** Every game, and whether it works tonight: someone coming owns it (or it's a card game), and it fits the group. */
+function tonightGames(coming, { time, cards }) {
+  const n = coming.length;
+  return state.data.library.map((g) => {
+    const plays = state.data.games.filter((r) => r.gameId === g.id);
+    const playedBy = new Set(plays.flatMap(gamePlayers));
+    const copies = copiesOf(g).filter((copy) => copy.some((id) => coming.includes(id)));
+    const why = isCardGame(g)
+      ? !cards
+        ? 'card games are off'
+        : ''
+      : !copies.length
+        ? 'nobody coming owns it'
+        : '';
+    const fits = (!g.minPlayers || n >= g.minPlayers) && (!g.maxPlayers || n <= g.maxPlayers);
+    const tooLong = time && g.playTime > time;
+    return {
+      g,
+      owned: !why,
+      ok: !why && fits && !tooLong,
+      reason: why || (!fits ? `for ${playerRange(g)}` : tooLong ? `~${g.playTime} min` : ''),
+      // Who brings it: one line per copy, with the owners who are coming ("Ida & Ken-Jøran or Emil").
+      bring: copies.map((copy) => joinNames(copy.filter((id) => coming.includes(id)).map(playerName))).join(' or '),
+      count: plays.length,
+      last: plays.reduce((a, r) => (r.date > a ? r.date : a), ''),
+      newTo: coming.filter((id) => !playedBy.has(id)),
+    };
+  });
+}
+
+function tonightCardHTML(x) {
+  const { g } = x;
+  const card = isCardGame(g);
+  const chips = [
+    playerRange(g),
+    g.playTime ? `~${g.playTime} min` : '',
+    isCoopGame(g) ? 'Co-op' : '',
+    canPlaySolo(g) && tonight().coming.length === 1 ? 'Solo' : '',
+    teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
+    g.winnerOnly ? 'Winner only' : '',
+  ].filter(Boolean);
+  const thumb = card
+    ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
+    : g.image
+      ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy">`
+      : thumbFallback(g.name);
+  const deck = `${plural(g.decks ?? 1, 'deck')} of cards${g.jokers ? ', with jokers' : ''}`;
+  const everyone = x.newTo.length === tonight().coming.length;
+  return `<article class="card tn-card" style="--accent:${gameColor(g.id)}">
+    <div class="lib-thumb tn-thumb">${thumb}</div>
+    <div class="tn-body">
+      <h2 class="tn-name">${esc(g.name)}</h2>
+      ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
+      <p class="tn-line"><span class="exp-label">${card ? 'Needs' : 'Brought by'}</span> ${esc(card ? deck : x.bring)}</p>
+      <p class="tn-line">${x.count ? `Played ${x.count}× · last ${fmtDate(x.last, 'short')}` : 'Never played here'}${
+        x.newTo.length && !everyone ? ` · <span class="tn-new">new to ${esc(joinNames(x.newTo.map(playerName)))}</span>` : ''
+      }${x.count && everyone ? ' · <span class="tn-new">new to all of you</span>' : ''}</p>
+    </div>
+    <button class="btn small primary needs-edit tn-play" data-action="play-tonight" data-id="${esc(g.id)}">Play this</button>
+  </article>`;
+}
+
+function renderTonight(root) {
+  const settings = tonight();
+  const { coming } = settings;
+  const games = tonightGames(coming, settings);
+  const sorters = {
+    fresh: (a, b) => a.count - b.count || a.last.localeCompare(b.last) || byName(a.g, b.g),
+    waiting: (a, b) => a.last.localeCompare(b.last) || a.count - b.count || byName(a.g, b.g),
+    short: (a, b) => (a.g.playTime ?? Infinity) - (b.g.playTime ?? Infinity) || byName(a.g, b.g),
+    name: (a, b) => byName(a.g, b.g),
+  };
+  const ok = games.filter((x) => x.ok).sort(sorters[settings.sort] ?? sorters.fresh);
+  const off = games.filter((x) => x.owned && !x.ok).sort((a, b) => byName(a.g, b.g));
+  // Visitors to the shared database can't see who owns what, so only card games would show up.
+  const hidden = state.mode === 'db' && !myPerson();
+  const running = tournamentsInOrder().filter((t) => t.open && t.players.length);
+  const n = coming.length;
+  root.innerHTML = `
+    <div class="view-head"><div><h1>Game night</h1></div></div>
+    <section class="card pad tn-who">
+      <div class="tn-who-head"><h2>Who’s coming? <span class="tn-n">${n}</span></h2>
+        <div class="btn-row tight">${running
+          .map((t) => `<button type="button" class="btn small ghost" data-action="tonight-roster" data-id="${esc(t.id)}">${esc(t.name)}</button>`)
+          .join('')}${n ? '<button type="button" class="btn small ghost" data-action="tonight-none">Nobody</button>' : ''}</div>
+      </div>
+      <div class="owner-options">${state.data.players
+        .map(
+          (p) => `<label class="owner-opt"><input type="checkbox" data-role="coming" value="${esc(p.id)}" ${coming.includes(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+        )
+        .join('')}</div>
+    </section>
+    <div class="toolbar tn-tools">
+      <select data-role="tonight-time" aria-label="How long">${TONIGHT_TIMES.map(([v, l]) => `<option value="${v}" ${settings.time === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select data-role="tonight-sort" aria-label="Order">${TONIGHT_SORTS.map(([v, l]) => `<option value="${v}" ${settings.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <label class="owner-opt tn-cards"><input type="checkbox" data-role="tonight-cards" ${settings.cards ? 'checked' : ''}><span>Card games</span></label>
+    </div>
+    ${hidden ? '<p class="muted small tn-note">Sign in to see who owns which games: only card games show until then.</p>' : ''}
+    ${
+      !n
+        ? emptyState('Who’s coming?', 'Tick the players above to see what you can play.')
+        : `<p class="tn-count"><strong>${plural(ok.length, 'game')}</strong> for ${plural(n, 'player')}${settings.time ? `, ${TONIGHT_TIMES.find(([v]) => v === settings.time)[1].toLowerCase()}` : ''}</p>
+      <div class="tn-list">${ok.map(tonightCardHTML).join('') || '<p class="muted">Nothing fits. Try fewer limits, or another mix of players.</p>'}</div>
+      ${
+        off.length
+          ? `<details class="tn-off"><summary>Doesn’t fit tonight (${off.length})</summary><ul>${off
+              .map((x) => `<li><strong>${esc(x.g.name)}</strong> <span class="muted">${esc(x.reason)}</span></li>`)
+              .join('')}</ul></details>`
+          : ''
+      }`
+    }`;
+  root.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.role === 'coming') settings.coming = [...root.querySelectorAll('[data-role="coming"]:checked')].map((el) => el.value);
+    else if (t.dataset.role === 'tonight-time') settings.time = Number(t.value);
+    else if (t.dataset.role === 'tonight-sort') settings.sort = t.value;
+    else if (t.dataset.role === 'tonight-cards') settings.cards = t.checked;
+    else return;
+    saveTonight();
+    render();
+  });
+}
+
+/** "Play this": Record game with that game and tonight's players (the rest of the tournament sat out). */
+function playTonight(gameId) {
+  stopEditing();
+  const { coming } = tonight();
+  // The running tournament everyone tonight is in (a tournament before a season), if there is one.
+  const fits = tournamentsInOrder().filter((t) => t.open && isSubset(coming, rosterIds(t)));
+  const best = fits.find((t) => !isSeason(t)) ?? fits[0];
+  draft = newDraft(draft);
+  draft.gameId = gameId;
+  draft.tournaments = best ? [best.id] : null;
+  draft.turnsOn = usedTurnOrder(gameId);
+  draft.out = draftPlayers().map((p) => p.id).filter((id) => !coming.includes(id));
+  resetDraftScenarios();
+  const missing = coming.filter((id) => !draftPlayers().some((p) => p.id === id));
+  location.hash = '#record';
+  if (missing.length) toast(`${joinNames(missing.map(playerName))} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in one running tournament with the others: check what it counts for.`, 'error');
+}
+
+/* =========================================================================
    Invites: a link that lets someone take over their player (step 3)
    ========================================================================= */
 const INVITE_KEY = 'bbbgbb:invite'; // the invite being claimed, kept while the person signs in (the email's link opens a new tab)
@@ -3407,6 +3584,7 @@ const VIEWS = {
   library: { title: 'Game library', render: renderLibrary },
   players: { title: 'Players & data', render: renderPlayers },
   claim: { title: 'Your invite', render: renderClaim },
+  tonight: { title: 'Game night', render: renderTonight },
 };
 
 function applyMode() {
@@ -3470,6 +3648,19 @@ document.addEventListener('click', async (e) => {
       break;
     case 'invite-player':
       openInvite(id);
+      break;
+    case 'play-tonight':
+      playTonight(id);
+      break;
+    case 'tonight-roster':
+      tonight().coming = rosterIds(tournamentById(id));
+      saveTonight();
+      render();
+      break;
+    case 'tonight-none':
+      tonight().coming = [];
+      saveTonight();
+      render();
       break;
     case 'copy-invite':
       copyInvite();

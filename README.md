@@ -37,6 +37,10 @@ The **Library** has two halves: **Board games**, with who owns them, and **Card 
 
 Others are the same game on a new map, like the Ticket to Ride standalones (Europe, Nordic Countries…). You'd still say "we played Ticket to Ride", and results compare. Keep those as one game and add the map under **Game setup** (*Map: USA, Europe…*), chosen each time you record. Add-ons that need the base game go under **Expansions owned**. Rule of thumb: if the rules or player count change, it's its own game in a family. If only the board or map changes, it's a setup choice.
 
+## Game night
+
+Tick who's coming and **Game night** lists what you can play: the games they own (and card games) that fit that many players, with who brings it, how long it takes, how often it's been played and who hasn't played it yet. **Play this** starts recording it with those players.
+
 ## Players
 
 The scorekeeper adds, renames and removes players on the **Players** page. Each player's card shows the tournaments they play in and the games they own, and both can be changed there. Removing a player who has recorded games also deletes those games. Each change is a commit, so it can be undone from the git history.

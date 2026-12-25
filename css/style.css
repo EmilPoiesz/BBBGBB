@@ -1041,3 +1041,27 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .claim { max-width: 36rem; margin: 0 auto; display: grid; gap: .8rem; }
 .claim h1 { margin: 0; }
 .claim p { margin: 0; }
+
+/* Game night */
+.tn-who { display: grid; gap: .75rem; }
+.tn-who-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.tn-who-head h2 { margin: 0; font-size: 1.1rem; }
+.tn-n { display: inline-grid; place-items: center; min-width: 1.7rem; height: 1.7rem; margin-left: .25rem; padding: 0 .4rem; border: 2px solid var(--ink); border-radius: 999px; background: var(--yellow); font-size: .9rem; }
+.tn-tools { flex-wrap: wrap; margin: 1rem 0 .25rem; }
+.tn-tools select { flex: 1 1 9rem; width: auto; }
+.tn-cards { min-height: 2.6rem; padding-left: .6rem; }
+.tn-note, .tn-count { margin: .5rem 0 .75rem; }
+.tn-list { display: grid; gap: .75rem; }
+@media (min-width: 900px) { .tn-list { grid-template-columns: 1fr 1fr; } }
+.tn-card { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); gap: .35rem .85rem; padding: .85rem 1rem; border-left: 8px solid var(--accent); }
+.tn-thumb { width: 3.6rem; align-self: start; }
+.tn-thumb .lib-fallback { font-size: 1.1rem; }
+.tn-body { display: grid; gap: .35rem; min-width: 0; }
+.tn-name { margin: 0; font-size: 1.1rem; font-weight: 800; overflow-wrap: anywhere; }
+.tn-line { margin: 0; font-size: .88rem; color: var(--muted); }
+.tn-line .exp-label { margin-right: .3rem; }
+.tn-new { color: var(--good); font-weight: 700; }
+.tn-play { grid-column: 2; justify-self: start; }
+.tn-off { margin-top: 1rem; }
+.tn-off summary { cursor: pointer; font-weight: 700; }
+.tn-off ul { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .25rem; }
