@@ -66,17 +66,52 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.deepEqual(page.errors, []);
 });
 
-test('My library: only your games, and the Mine switch shows everyone’s', async () => {
+test('My games library: only the board games you own, most played first, no switches', async () => {
+  // Three games of Wingspan, so most played (Wingspan 3, Azul 2) differs from A–Z.
+  for (const n of [1, 2, 3]) {
+    await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-w${n}', 'grp-bbbgbb', 'g-wing', '2026-12-2${n}')`);
+    await db.query(`insert into public.results (play_id, person_id, rank) values ('r-w${n}', 'p-ada', 1), ('r-w${n}', 'p-dev', 2)`);
+  }
   const page = await as(ada, '?db=test#home');
   await page.click('.pf-library');
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => location.hash), '#library');
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
   assert.equal(await page.locator('h1').textContent(), 'My games library');
-  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Wingspan']);
-  await page.locator('#lib-mine').uncheck();
-  await page.waitForTimeout(200);
+  assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites', 'favorites first, then most played');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul']);
+  assert.equal(await page.locator('.lib-kind').count(), 0, 'no card games here');
+  assert.equal(await page.locator('#lib-mine').count(), 0, 'no Mine switch');
+  await page.click('text=Everyone’s games and the card games');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#library');
   assert.equal(await page.locator('h1').textContent(), 'Game library');
-  assert.equal(await page.locator('.lib-card').count(), 7);
+  assert.equal(await page.locator('.lib-card').count(), 7, 'everyone’s board games');
+  assert.equal(await page.locator('.lib-kind').count(), 1, 'board and card games');
+  assert.deepEqual(page.errors, []);
+});
+
+test('favorites: the heart fills, favorites sort first, and your page lists them first', async () => {
+  const page = await as(ada, '?db=test#mylibrary');
+  const heart = (game) => page.locator('.lib-card', { hasText: game }).locator('.fav-btn');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Wingspan'], 'no favorites yet: most played first');
+  assert.equal(await heart('Wingspan').getAttribute('aria-pressed'), 'false');
+  await heart('Wingspan').click();
+  await page.waitForTimeout(300);
+  assert.equal(await heart('Wingspan').getAttribute('aria-pressed'), 'true');
+  assert.equal(await heart('Wingspan').evaluate((b) => getComputedStyle(b.querySelector('path')).fill), 'rgb(224, 79, 57)', 'filled red');
+  assert.deepEqual((await db.loadAll(ada.id)).favorites, ['g-wing'], 'saved');
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul'], 'the favorite first');
+  await go(page, '#home');
+  assert.match(await page.locator('.pf-library').innerText(), /Wingspan & Azul/);
+  await go(page, '#mylibrary');
+  await heart('Wingspan').click();
+  await page.waitForTimeout(300);
+  assert.deepEqual((await db.loadAll(ada.id)).favorites, [], 'un-hearted');
+  const visitor = await as(null, '?db=test#library');
+  assert.equal(await visitor.locator('.fav-btn').count(), 0, 'no hearts for visitors');
+  assert.deepEqual([...page.errors, ...visitor.errors], []);
 });
 
 test('a tournament on your page opens its leaderboard; a friend opens their page', async () => {

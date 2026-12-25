@@ -41,6 +41,7 @@ The tables are in [`supabase/migrations/20261225000001_step1_schema.sql`](../sup
 | `copies`, `copy_owners` | Physical copies. One copy with two owners is co-owned (a couple); two copies are two boxes. |
 | `scenario_groups` | Scenario progress groups, e.g. "Orreveien crew" in Bomb Busters. |
 | `plays`, `play_tournaments`, `results` | Recorded games (called "games" in the site's data file), which tournaments they count for, and who played and how. |
+| `favorites` | Games a player has hearted. Only they can see or change them ([favorites migration](../supabase/migrations/20261228000001_favorites.sql)). |
 
 Three ideas carry the design:
 

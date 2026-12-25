@@ -29,7 +29,8 @@ const state = {
   returnToRecord: false,
   claim: null,          // the invite page: { token, info } once looked up
   tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
-  libMine: false,       // Library shows only your games ("My library")
+  libMine: false,       // the Library page is My games library (#mylibrary): the board games you own
+  mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
 };
@@ -83,6 +84,45 @@ function canAdminPerson(pid) {
   return !dbRows() || (dbRows().memberships ?? []).some((m) => m.person_id === pid && isAdminOf(m.group_id));
 }
 const canInvite = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid);
+
+/* Favorites: games you've hearted (yours alone; in the shared database). */
+const isFavorite = (gameId) => Boolean(dbRows()?.favorites?.includes(gameId));
+function playCounts() {
+  const counts = new Map();
+  for (const g of state.data.games) counts.set(g.gameId, (counts.get(g.gameId) ?? 0) + 1);
+  return counts;
+}
+/** Favorites first, each part most played first, then A–Z. */
+function favoritesFirst(counts = playCounts()) {
+  return (a, b) => isFavorite(b.id) - isFavorite(a.id) || (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || byName(a, b);
+}
+const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.4-9.3C1.3 7.8 3.4 4.5 6.8 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.4 0 5.5 3.3 4.2 6.7-1.8 4.7-7.8 9.3-7.8 9.3z"/></svg>';
+function heartHTML(game) {
+  if (!myPerson()) return '';
+  const on = isFavorite(game.id);
+  return `<button type="button" class="fav-btn ${on ? 'on' : ''}" data-action="favorite" data-id="${esc(game.id)}" aria-pressed="${on}" aria-label="${on ? 'Remove' : 'Add'} ${esc(game.name)} ${on ? 'from' : 'to'} favorites">${HEART}</button>`;
+}
+/** Heart or un-heart: shown straight away, saved behind it (undone if saving fails). The list re-sorts next time. */
+async function toggleFavorite(gameId) {
+  const rows = dbRows();
+  if (!rows || !myPerson()) return;
+  const on = !isFavorite(gameId);
+  const show = (value) => {
+    rows.favorites = value ? [...(rows.favorites ?? []), gameId] : (rows.favorites ?? []).filter((x) => x !== gameId);
+    for (const btn of document.querySelectorAll(`.fav-btn[data-id="${CSS.escape(gameId)}"]`)) {
+      btn.classList.toggle('on', value);
+      btn.setAttribute('aria-pressed', String(value));
+      btn.setAttribute('aria-label', `${value ? 'Remove' : 'Add'} ${gameName(gameId)} ${value ? 'from' : 'to'} favorites`);
+    }
+  };
+  show(on);
+  try {
+    await db.setFavorite(gameId, on);
+  } catch (err) {
+    show(!on);
+    toast(err.message, 'error');
+  }
+}
 
 /* =========================================================================
    Helpers
@@ -611,7 +651,7 @@ function renderProfile(root) {
   const me = playerById(myPerson());
   const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
   const wins = games.filter((g) => !g.coop && g.results.some((r) => r.playerId === me.id && r.rank === 1)).length;
-  const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(byName);
+  const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(favoritesFirst());
   const tournaments = tournamentsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
@@ -2060,36 +2100,47 @@ function familyChip(g) {
   return `<button type="button" class="chip family" data-action="show-family" data-family="${esc(family)}" title="Show the ${esc(family)} family">${esc(family)} family</button>`;
 }
 
-function renderLibrary(root) {
-  const cards = state.libKind === 'cards';
+/**
+ * The Library: everyone's board games and the card games. With mine (My games library, from your page): only the board
+ * games you own (card games need only a deck, so they aren't anyone's), most played first, and a way to the rest.
+ */
+function renderLibrary(root, { mine = false } = {}) {
+  state.libMine = mine && Boolean(myPerson());
+  const cards = !state.libMine && state.libKind === 'cards';
+  const sort = state.libMine ? state.mySort : state.libSort;
   const nBoard = boardGames().length;
   const nCards = state.data.library.length - nBoard;
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>${state.libMine && myPerson() && !cards ? 'My games library' : 'Game library'}</h1>
+        <h1>${state.libMine ? 'My games library' : 'Game library'}</h1>
       </div>
       <button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>
     </div>
-    <div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
+    ${
+      state.libMine
+        ? ''
+        : `<div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
       <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
       <label><input type="radio" name="lib-kind" value="cards" ${cards ? 'checked' : ''}><span>Card games <em>${nCards}</em></span></label>
-    </div>
+    </div>`
+    }
     <div class="toolbar">
-      <input type="search" id="lib-search" placeholder="${cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
+      <input type="search" id="lib-search" placeholder="${state.libMine ? 'Search my games…' : cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
       <select id="lib-sort" aria-label="Sort library">
         ${[
+          ...(myPerson() ? [['favorites', 'Favorites first']] : []),
           ['name', 'A–Z'],
           ['plays', 'Most played'],
           ['recent', 'Recently played'],
           ['time', 'Shortest first'],
         ]
-          .map(([v, label]) => `<option value="${v}" ${state.libSort === v ? 'selected' : ''}>${label}</option>`)
+          .map(([v, label]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${label}</option>`)
           .join('')}
       </select>
-      ${myPerson() && !cards ? `<label class="owner-opt lib-mine"><input type="checkbox" id="lib-mine" ${state.libMine ? 'checked' : ''}><span>Mine</span></label>` : ''}
     </div>
-    <div class="lib-grid" id="lib-grid"></div>`;
+    <div class="lib-grid" id="lib-grid"></div>
+    ${state.libMine ? '<p class="lib-more"><a href="#library">Everyone’s games and the card games ›</a></p>' : ''}`;
 
   keepPanelsOpen(root);
   renderLibraryGrid();
@@ -2098,12 +2149,9 @@ function renderLibrary(root) {
     renderLibraryGrid();
   });
   $('#lib-sort', root).addEventListener('change', (e) => {
-    state.libSort = e.target.value;
+    if (state.libMine) state.mySort = e.target.value;
+    else state.libSort = e.target.value;
     renderLibraryGrid();
-  });
-  $('#lib-mine', root)?.addEventListener('change', (e) => {
-    state.libMine = e.target.checked;
-    render(); // the heading changes too
   });
   root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
     el.addEventListener('change', () => {
@@ -2348,6 +2396,7 @@ function renderLibraryGrid() {
   const stats = libraryStats();
   const q = state.libQuery.trim().toLowerCase();
   const sorters = {
+    favorites: favoritesFirst(new Map([...stats].map(([id, s]) => [id, s.plays]))),
     name: byName,
     plays: (a, b) => stats.get(b.id).plays - stats.get(a.id).plays || byName(a, b),
     recent: (a, b) => (stats.get(b.id).last ?? '').localeCompare(stats.get(a.id).last ?? '') || byName(a, b),
@@ -2359,16 +2408,18 @@ function renderLibraryGrid() {
     familyOf(g).toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
-  const cards = state.libKind === 'cards';
-  const mine = state.libMine && myPerson() && !cards; // "My library": the board games you own
+  const mine = state.libMine; // My games library: the board games you own
+  const cards = !mine && state.libKind === 'cards';
   const ofKind = state.data.library.filter((g) => isCardGame(g) === cards && (!mine || ownersOf(g).includes(myPerson())));
-  const games = ofKind.filter(matches).sort(sorters[state.libSort]);
+  const games = ofKind.filter(matches).sort(sorters[mine ? state.mySort : state.libSort] ?? byName);
 
   if (!ofKind.length) {
     grid.className = '';
-    grid.innerHTML = cards
-      ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
-      : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
+    grid.innerHTML = mine
+      ? emptyState('No games yet', 'Add the games you own with + Add game.')
+      : cards
+        ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
+        : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
     return;
   }
   grid.className = 'lib-grid';
@@ -2399,6 +2450,7 @@ function renderLibraryGrid() {
           : thumbFallback(g.name);
       return `<article class="card lib-card" style="--accent:${gameColor(g.id)}">
         <div class="lib-band"></div>
+        ${heartHTML(g)}
         <div class="lib-body">
           <header class="lib-head">
             <div class="lib-thumb">${thumb}</div>
@@ -3912,7 +3964,8 @@ const VIEWS = {
   record: { title: 'Record a game', render: renderRecord },
   history: { title: 'History', render: renderHistory },
   tournaments: { title: 'Tournaments', render: renderTournaments },
-  library: { title: 'Game library', render: renderLibrary },
+  library: { title: 'Game library', render: (root) => renderLibrary(root) },
+  mylibrary: { title: 'My games library', render: (root) => renderLibrary(root, { mine: true }) },
   players: { title: 'Players & data', render: renderPlayers },
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
@@ -3988,11 +4041,12 @@ document.addEventListener('click', async (e) => {
     case 'play-tonight':
       playTonight(id);
       break;
+    case 'favorite':
+      toggleFavorite(id);
+      break;
     case 'my-library':
-      state.libMine = true;
-      state.libKind = 'board';
       state.libQuery = '';
-      location.hash = '#library';
+      location.hash = '#mylibrary';
       break;
     case 'show-player':
       location.hash = id === myPerson() ? '#home' : `#player/${encodeURIComponent(id)}`;
@@ -4037,7 +4091,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'add-game':
       state.returnToRecord = false;
-      openGameDialog(null, state.libKind);
+      openGameDialog(null, state.libMine ? 'board' : state.libKind);
       break;
     case 'edit-game':
       state.returnToRecord = false;

@@ -148,3 +148,8 @@ export function onRemoteChange(callback) {
     });
   return () => client.removeChannel(channel);
 }
+
+/* ---------- Favorites ---------- */
+
+/** Heart (or un-heart) a game for the signed-in player. */
+export const setFavorite = (game, favorite) => call('set_favorite', { game, favorite }, favorite ? 'save the favorite' : 'remove the favorite');

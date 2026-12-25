@@ -19,7 +19,7 @@ import { serialize } from '../js/store.js';
 const FULL = 'data/backup/bbbgbb-full.json.enc';
 const FULL_HASH = 'data/backup/bbbgbb-full.sha256';
 const MIRROR = 'data/bbbgbb.json';
-export const ALL_TABLES = [...Object.keys(TABLES), 'changes'];
+export const ALL_TABLES = [...Object.keys(TABLES), 'changes', 'favorites'];
 
 /* ---------- Encryption: AES-256-GCM, key from the passphrase with scrypt ---------- */
 const MAGIC = 'BBBGBB-BACKUP-1';

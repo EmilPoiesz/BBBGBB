@@ -505,7 +505,14 @@ legend { padding: 0 .4rem; }
 
 /* ---------- Library ---------- */
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.35rem; align-items: start; }
-.lib-card { overflow: hidden; display: flex; flex-direction: column; }
+.lib-card { overflow: hidden; display: flex; flex-direction: column; position: relative; }
+/* Favorite: an outlined heart in the corner, filled red when it's yours */
+.fav-btn { position: absolute; top: 1.15rem; right: .8rem; z-index: 1; width: 2.4rem; height: 2.4rem; display: grid; place-items: center;
+  padding: 0; border: 0; border-radius: 999px; background: none; cursor: pointer; }
+.fav-btn svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; transition: transform .15s; }
+.fav-btn:hover svg { transform: scale(1.12); }
+.fav-btn.on svg { fill: var(--red); }
+.lib-card:has(.fav-btn) .lib-info { padding-right: 2.2rem; }
 .lib-band {
   height: 14px;
   border-bottom: var(--border);
@@ -1118,7 +1125,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .welcome h2, .welcome p { margin: 0; }
 .welcome-more { margin: 1rem 0 0; font-weight: 700; }
 .welcome-more a { color: var(--blue); }
-.lib-mine { min-height: 2.6rem; padding-left: .6rem; }
+.lib-more { margin: 1.2rem 0 0; font-weight: 700; }
+.lib-more a { color: var(--blue); }
 .pf-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .pf-section-head a { font-weight: 700; color: var(--blue); white-space: nowrap; }
 .pf-done summary { cursor: pointer; font-weight: 700; margin: .2rem 0 .5rem; }

@@ -38,8 +38,10 @@ test('restore: every table comes back exactly, versions and change log included'
   const ada = await a.login('ada@example.test');
   await a.link(ada, 'Ada');
   await a.applyChanges(ada, [{ table: 'plays', op: 'update', key: { id: 'r-1' }, row: { notes: 'Edited' }, version: 1 }], 'Edit Azul');
+  await a.value(ada, 'select public.set_favorite($1, true)', ['g-wing']);
   const before = await dump(a);
   assert.equal(before.plays.find((p) => p.id === 'r-1').version, 2);
+  assert.equal(before.favorites.length, 1, 'favorites are in the backup');
 
   const b = await createDatabase({ data: null });
   await b.query(`insert into auth.users (id, email) values ($1, 'ada@example.test')`, [ada]);

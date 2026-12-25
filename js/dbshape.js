@@ -287,6 +287,7 @@ export const KEYS = {
   people: ['id'], groups: ['id'], memberships: ['group_id', 'person_id'], tournaments: ['id'],
   roster: ['tournament_id', 'person_id'], games: ['id'], copies: ['id'], copy_owners: ['copy_id', 'person_id'],
   scenario_groups: ['id'], plays: ['id'], play_tournaments: ['play_id', 'tournament_id'], results: ['play_id', 'person_id'],
+  favorites: ['person_id', 'game_id'], // not saved through the document (see db.setFavorite), but backed up
 };
 // Tables the site changes through the document. (Groups and memberships are managed separately.)
 const SAVED = ['people', 'tournaments', 'roster', 'games', 'copies', 'copy_owners', 'scenario_groups', 'plays', 'play_tournaments', 'results'];
