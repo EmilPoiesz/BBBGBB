@@ -510,38 +510,6 @@
         16
       ],
       "campaign": "c-947c6b6d"
-    },
-    {
-      "id": "r-38baa1f4",
-      "date": "2026-12-25",
-      "gameId": "g-9be6d00e",
-      "tournaments": [
-        "t-3507b043"
-      ],
-      "results": [
-        {
-          "playerId": "p-03e36b71"
-        },
-        {
-          "playerId": "p-066ee793"
-        },
-        {
-          "playerId": "p-02f979d1"
-        },
-        {
-          "playerId": "p-11579f94"
-        }
-      ],
-      "coop": {
-        "won": true
-      },
-      "scenarios": [
-        1,
-        24,
-        25,
-        26
-      ],
-      "campaign": "c-ac4b5f17"
     }
   ]
 }
