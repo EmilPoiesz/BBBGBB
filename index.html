@@ -17,17 +17,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-25.11">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-25.12">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-25.11",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-25.11",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-25.11"
+        "./js/store.js": "./js/store.js?v=2026-12-25.12",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-25.12",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-25.12"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-25.11"></script>
+  <script type="module" src="js/app.js?v=2026-12-25.12"></script>
 </head>
 <body>
   <header class="site-header">
@@ -67,6 +67,7 @@
       </div>
       <p class="muted small cards-only">Played with ordinary decks of cards, so nobody needs to own it.</p>
       <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
+      <label class="field"><span>Game family <em>(optional)</em></span><input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza, for standalone spin-offs"><datalist id="family-list"></datalist></label>
       <div class="form-grid two cards-only">
         <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
         <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>

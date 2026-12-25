@@ -69,6 +69,10 @@ const gameById = (id) => state.data.library.find((g) => g.id === id);
 const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
 const gameColor = (id) => hashColor(id, GAME_COLORS);
 const ownersOf = (game) => (game.owners ?? []).filter(playerById);
+// A game family: standalone games in one series, like Al Cabohne and Ladybohn in the Bohnanza family.
+// Each is its own game with its own standings; the family just ties them together.
+const familyOf = (game) => game?.family?.trim() ?? '';
+const families = () => [...new Set(state.data.library.map(familyOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 /**
  * A game's copies, each listing the owners who share it. Owners in one of the game's `sharedCopies` (a couple, say)
  * own that copy together; every other owner has a copy of their own.
@@ -145,14 +149,19 @@ function placeBadge(rank) {
 // (`coop: { won, score? }`) and no places. They never count towards the leaderboard averages.
 const isCoopGame = (libraryGame) => libraryGame?.coop === true;
 const competitive = (games) => games.filter((g) => !g.coop);
-/** "Won together · score 23" or "Lost". */
+// Solo: one player against the game, in a game that can be played alone (min players 1). It's recorded like a
+// co-op game, won or lost with an optional score, so it stays off the leaderboard too.
+const isSolo = (record) => Boolean(record.coop) && record.results.length === 1;
+const canPlaySolo = (libraryGame) => libraryGame?.minPlayers === 1;
+/** "Won together · score 23", "Lost", or for a solo game "Won solo · score 42" and "Lost solo". */
 function coopOutcome(game) {
   if (isScenarioSession(game) && game.coop.won) {
     const lib = gameById(game.gameId);
     const name = groupOfRecord(groupsOf(lib), game)?.name;
     return `Completed ${scenarioText(lib, scenarioList(game)).toLowerCase()}${name ? ` · ${name}` : ''}`;
   }
-  return `${game.coop.won ? 'Won together' : 'Lost'}${game.coop.score != null ? ` · score ${game.coop.score}` : ''}`;
+  const result = game.coop.won ? (isSolo(game) ? 'Won solo' : 'Won together') : isSolo(game) ? 'Lost solo' : 'Lost';
+  return `${result}${game.coop.score != null ? ` · score ${game.coop.score}` : ''}`;
 }
 /** Co-op sessions of a scenario-driven game: they record missions completed, not a win or a loss. */
 const isScenarioSession = (game) => Boolean(game.coop && scenarioList(game).length);
@@ -500,7 +509,8 @@ function boardSectionHTML(t) {
   const games = tournamentGames(t.id);
   const rows = standingsWithMovement(competitive(games), state.data.players);
   const coop = games.filter((g) => g.coop);
-  const plainCoop = coop.filter((g) => !isScenarioSession(g));
+  const plainCoop = coop.filter((g) => !isScenarioSession(g) && !isSolo(g));
+  const solo = coop.filter((g) => !isScenarioSession(g) && isSolo(g));
   const completed = new Map(); // library game → scenarios completed in this tournament
   for (const g of coop.filter(isScenarioSession)) {
     const list = scenarioList(g);
@@ -508,6 +518,7 @@ function boardSectionHTML(t) {
   }
   const coopParts = [
     ...(plainCoop.length ? [`<strong>Co-op games:</strong> ${coopTally(plainCoop)}`] : []),
+    ...(solo.length ? [`<strong>Solo games:</strong> ${coopTally(solo)}`] : []),
     ...[...completed].map(([id, n]) => `<strong>${esc(gameName(id))}:</strong> ${plural(n, scenarioLabel(gameById(id)).toLowerCase())} completed`),
   ];
   const coopNote = coopParts.length ? `<p class="coop-note">${coopParts.join(' · ')}</p>` : '';
@@ -516,7 +527,8 @@ function boardSectionHTML(t) {
     const names = joinNames(rosterIds(t).map(playerName));
     body = `<p class="card pad board-empty">No games yet.${names ? ` Playing: ${esc(names)}.` : ''}${canEdit() ? ' <a href="#record">Record the first one</a>' : ''}</p>`;
   } else if (!rows.length) {
-    body = `<p class="card pad board-empty">Only co-op games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
+    const kinds = [coop.some((g) => !isSolo(g)) ? 'co-op' : '', coop.some(isSolo) ? 'solo' : ''].filter(Boolean).join(' and ');
+    body = `<p class="card pad board-empty">Only ${kinds} games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
   } else {
     body =
       standingsHTML(rows) +
@@ -674,10 +686,19 @@ function draftPlayers() {
 function draftPlaying() {
   return draftPlayers().filter((p) => !draft.out.includes(p.id));
 }
-/** Is the game in the form cooperative? (An edited co-op game stays one even if the library changed since.) */
+/** A solo game in the form: only one player played a game that can be played alone. (An edited solo game stays
+ * allowed even if the library changed since.) */
+function draftIsSolo() {
+  const game = gameById(draft.gameId);
+  const editing = state.editingRecord;
+  const allowed = canPlaySolo(game) || Boolean(editing?.solo && draft.gameId === editing.gameId);
+  return !isCoopGame(game) && allowed && draftPlaying().length === 1;
+}
+/** Is the game in the form cooperative, or solo, which is recorded the same way? (An edited co-op game stays one
+ * even if the library changed since.) */
 function draftIsCoop() {
   const editing = state.editingRecord;
-  return isCoopGame(gameById(draft.gameId)) || Boolean(editing?.coop && draft.gameId === editing.gameId);
+  return isCoopGame(gameById(draft.gameId)) || Boolean(editing?.coop && draft.gameId === editing.gameId) || draftIsSolo();
 }
 /** Winner-only games: someone wins and the rest aren't ranked. (An edited one stays one.) */
 function draftWinnerOnly() {
@@ -717,7 +738,9 @@ function checkPlaces() {
   const game = gameById(draft.gameId);
   const coop = draftIsCoop();
   if (playing.length < (coop ? 1 : 2)) {
-    return { problem: `At least ${coop ? 'one player has' : 'two players have'} to play. Untick “Sat out” for everyone who did.` };
+    // One player in a game that can't be played alone yet: say how to allow solo games.
+    const solo = playing.length === 1 && game && !game.minPlayers ? ` To record solo games, set ${game.name}’s min players to 1 in the Library.` : '';
+    return { problem: `At least ${coop ? 'one player has' : 'two players have'} to play. Untick “Sat out” for everyone who did.${solo}` };
   }
   if (game?.maxPlayers && playing.length > game.maxPlayers) {
     return { problem: `${game.name} is for up to ${plural(game.maxPlayers, 'player')}. Mark ${playing.length - game.maxPlayers} more as sat out.` };
@@ -1045,7 +1068,7 @@ function renderPlaceGrid() {
     .join('');
   // Co-op games: no places, just who played and how it went.
   const coop = draftIsCoop();
-  $('#places-legend').textContent = coop ? 'Who played' : letters.length ? (draftWinnerOnly() ? 'Teams and the winner' : 'Teams and places') : draftWinnerOnly() ? 'Who won' : 'Finishing places';
+  $('#places-legend').textContent = draftIsSolo() ? 'Solo game' : coop ? 'Who played' : letters.length ? (draftWinnerOnly() ? 'Teams and the winner' : 'Teams and places') : draftWinnerOnly() ? 'Who won' : 'Finishing places';
   $('.turn-toggle').hidden = coop;
   renderCoopResult();
   renderTeamPlaces();
@@ -1092,7 +1115,7 @@ function renderTeamPlaces() {
     : '<p class="muted small">Tap A, B… to put everyone in a team, then place the teams here.</p>';
 }
 
-/** Co-op games: did the group beat the game? Plus an optional team score. */
+/** Co-op games: did the group beat the game? Plus an optional team score. Solo games: the same for one player. */
 function renderCoopResult() {
   const box = $('#coop-result');
   if (!box) return;
@@ -1100,12 +1123,13 @@ function renderCoopResult() {
     box.innerHTML = '';
     return;
   }
+  const alone = draftPlaying().length === 1;
   box.innerHTML = `<div class="coop-result">
     <div class="seg coop-seg" role="radiogroup" aria-label="Result">
-      <label><input type="radio" name="coop-won" value="won" ${draft.coopWon === true ? 'checked' : ''}><span>Won together</span></label>
+      <label><input type="radio" name="coop-won" value="won" ${draft.coopWon === true ? 'checked' : ''}><span>${alone ? 'Won' : 'Won together'}</span></label>
       <label><input type="radio" name="coop-won" value="lost" ${draft.coopWon === false ? 'checked' : ''}><span>Lost</span></label>
     </div>
-    <label class="field coop-score"><span>Team score <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>
+    <label class="field coop-score"><span>${alone ? 'Score' : 'Team score'} <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>
   </div>`;
 }
 
@@ -1319,7 +1343,8 @@ function updatePlaces() {
     status.textContent = `${scenarioText(gameById(draft.gameId), draft.scenarios)} completed!`;
   } else if (results && draftIsCoop()) {
     status.className = `place-status ${draft.coopWon ? 'good' : 'wait'}`;
-    status.textContent = draft.coopWon ? 'You won together!' : 'The game wins this time.';
+    const alone = results.length === 1;
+    status.textContent = draft.coopWon ? (alone ? `${playerName(results[0].playerId)} beat the game!` : 'You won together!') : 'The game wins this time.';
   } else if (results) {
     const top = results.filter((r) => r.rank === 1);
     const winners = top.map((r) => playerName(r.playerId));
@@ -1422,7 +1447,8 @@ function editResult(id) {
     id,
     tournaments: [...(game.tournaments ?? [])],
     players,
-    coop: Boolean(game.coop),
+    coop: Boolean(game.coop) && !isSolo(game), // a solo game turns into a competitive one if more players are added
+    solo: isSolo(game),
     teams: game.results.some((r) => r.team),
     winnerOnly: Boolean(game.winnerOnly),
     gameId: game.gameId,
@@ -1589,6 +1615,13 @@ function libraryStats() {
   );
 }
 
+/** The family chip on a library card: tapping it shows the whole family. */
+function familyChip(g) {
+  const family = familyOf(g);
+  if (!family) return '';
+  return `<button type="button" class="chip family" data-action="show-family" data-family="${esc(family)}" title="Show the ${esc(family)} family">${esc(family)} family</button>`;
+}
+
 function renderLibrary(root) {
   const cards = state.libKind === 'cards';
   const nBoard = boardGames().length;
@@ -1726,7 +1759,7 @@ async function toggleScenario(gameId, n, groupId) {
 
 /** A co-op game's record on its library card: how often the group won, and the best team score. */
 function coopBoardHTML(stats) {
-  const s = { ...stats, coop: stats.coop.filter((g) => !isScenarioSession(g)) }; // scenario progress is shown above
+  const s = { ...stats, coop: stats.coop.filter((g) => !isScenarioSession(g) && !isSolo(g)) }; // scenario progress is shown above
   if (!s.coop.length) return '';
   const won = s.coop.filter((g) => g.coop.won).length;
   const scores = s.coop.map((g) => g.coop.score).filter((x) => x != null);
@@ -1737,10 +1770,35 @@ function coopBoardHTML(stats) {
   </div>`;
 }
 
+/** Solo games on a library card: each player's wins and losses against the game, and their best score. */
+function soloBoardHTML(stats) {
+  const solo = stats.coop.filter((g) => isSolo(g) && !isScenarioSession(g));
+  if (!solo.length) return '';
+  const byPlayer = new Map();
+  for (const g of solo) {
+    const id = g.results[0].playerId;
+    if (!byPlayer.has(id)) byPlayer.set(id, []);
+    byPlayer.get(id).push(g);
+  }
+  const rows = [...byPlayer]
+    .sort(([a], [b]) => playerName(a).localeCompare(playerName(b)))
+    .map(([id, games]) => {
+      const scores = games.map((g) => g.coop.score).filter((x) => x != null);
+      return `<li class="solo-row">${avatar(id, 'sm')}<span class="gb-name">${esc(playerName(id))}</span><span class="solo-tally">${coopTally(games)}${
+        scores.length ? ` · best ${Math.max(...scores)}` : ''
+      }</span></li>`;
+    });
+  return `<div class="game-board coop-board">
+    <div class="gb-row gb-head"><span class="gb-title">Solo record</span></div>
+    <ol class="solo-list">${rows.join('')}</ol>
+    <p class="gb-foot">Played solo ${solo.length}× · last on ${fmtDate(solo.reduce((a, g) => (g.date > a ? g.date : a), ''))}</p>
+  </div>`;
+}
+
 function gameBoardHTML(s) {
   if (!s.plays) return '<div class="game-board unplayed">Not played yet. Who will be the first champion?</div>';
-  if (!s.board.length) return coopBoardHTML(s); // only played as a co-op game
-  return coopBoardHTML(s) + `<div class="game-board">
+  if (!s.board.length) return coopBoardHTML(s) + soloBoardHTML(s); // only played as a co-op or solo game
+  return coopBoardHTML(s) + soloBoardHTML(s) + `<div class="game-board">
     <div class="gb-row gb-head"><span class="gb-title">All-time leaderboard</span><span class="gb-num">Wins</span><span class="gb-num">Avg</span></div>
     <ol>${s.board
       .map(
@@ -1855,6 +1913,7 @@ function renderLibraryGrid() {
   const matches = (g) =>
     !q ||
     g.name.toLowerCase().includes(q) ||
+    familyOf(g).toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
   const cards = state.libKind === 'cards';
@@ -1901,7 +1960,7 @@ function renderLibraryGrid() {
             <div class="lib-thumb">${thumb}</div>
             <div class="lib-info">
               <h2 class="lib-name">${esc(g.name)}</h2>
-              ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
+              ${chips.length || familyOf(g) ? `<div class="chips">${familyChip(g)}${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
               ${copies.length ? `<div class="owners"><span class="copy-stacks">${copies.map((c) => `<span class="avatar-stack">${c.map((id) => avatar(id, 'sm')).join('')}</span>`).join('')}</span><span>${esc(ownershipText(copies))}</span></div>` : ''}
             </div>
           </header>
@@ -2202,7 +2261,8 @@ function openGameDialog(id = null, kind = 'board') {
   form.reset();
   $('#game-error').textContent = '';
   $('#game-dialog-title').textContent = game ? `Edit ${game.name}` : 'Add a game';
-  for (const key of ['name', 'minPlayers', 'maxPlayers', 'playTime', 'notes', 'decks']) form.elements[key].value = game?.[key] ?? '';
+  for (const key of ['name', 'family', 'minPlayers', 'maxPlayers', 'playTime', 'notes', 'decks']) form.elements[key].value = game?.[key] ?? '';
+  $('#family-list').innerHTML = families().map((f) => `<option value="${esc(f)}"></option>`).join('');
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.coop.checked = isCoopGame(game);
   form.elements.teams.checked = teamSizeOf(game) > 0;
@@ -2304,8 +2364,11 @@ async function saveGameFromDialog() {
 
   const typedLink = f.imageUrl.value.trim();
   const cards = f.kind.value === 'cards';
+  const typedFamily = f.family.value.trim();
+  const family = families().find((x) => x.toLowerCase() === typedFamily.toLowerCase()) ?? typedFamily; // "bohnanza" joins Bohnanza
   const fields = {
     name,
+    family,
     kind: cards ? 'cards' : undefined,
     decks: cards ? (num(f.decks) ?? 1) : undefined,
     jokers: cards && f.jokers.checked ? true : undefined,
@@ -3047,6 +3110,11 @@ document.addEventListener('click', async (e) => {
       break;
     case 'remove-game':
       removeGame(id);
+      break;
+    case 'show-family':
+      state.libQuery = el.dataset.family;
+      $('#lib-search').value = state.libQuery;
+      renderLibraryGrid();
       break;
     case 'toggle-scenario':
       if (canEdit()) toggleScenario(id, Number(el.dataset.n), el.dataset.campaign || null);

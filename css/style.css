@@ -707,6 +707,14 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-choice .exp-list { margin: 0; }
 .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .75rem; }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
+.chip.family { background: #fff; font: inherit; font-size: .76rem; font-weight: 700; color: var(--ink); cursor: pointer; border-style: dashed; }
+.chip.family::before { content: '⌂ '; }
+.chip.family:hover { background: var(--paper-2); }
+/* Solo record on a library card: one line per player */
+.game-board .solo-list { list-style: none; margin: 0; padding: .5rem .65rem; display: grid; gap: .4rem; }
+.solo-row { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; font-size: .9rem; }
+.solo-row .gb-name { font-weight: 700; }
+.solo-tally { margin-left: auto; color: var(--muted); font-weight: 600; font-size: .85rem; }
 .chip.setup b { font-weight: 800; }
 .exp-pick .muted { margin: .45rem 0 0; }
 
