@@ -131,7 +131,8 @@
       "id": "g-root",
       "name": "Root",
       "owners": [
-        "p-robin"
+        "p-robin",
+        "p-11579f94"
       ],
       "expansions": [
         "Riverfolk",
@@ -179,7 +180,13 @@
       "minPlayers": 2,
       "maxPlayers": 4,
       "playTime": 90,
-      "image": "https://www.boardgamequest.com/wp-content/uploads/2018/09/Root.jpg"
+      "image": "https://www.boardgamequest.com/wp-content/uploads/2018/09/Root.jpg",
+      "sharedCopies": [
+        [
+          "p-robin",
+          "p-11579f94"
+        ]
+      ]
     },
     {
       "id": "g-ad63b83c",
