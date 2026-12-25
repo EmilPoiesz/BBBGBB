@@ -40,7 +40,7 @@ export const projectName = () => project;
 export async function account() {
   const { data } = await client.auth.getSession();
   const user = data.session?.user;
-  return user ? { email: user.email ?? '', anonymous: Boolean(user.is_anonymous) } : null;
+  return user ? { id: user.id, email: user.email ?? '', anonymous: Boolean(user.is_anonymous) } : null;
 }
 
 export function onSignInChange(callback) {
@@ -51,6 +51,9 @@ export function onSignInChange(callback) {
 
 function failure(error, doing) {
   const text = `${error?.message ?? ''} ${error?.details ?? ''}`;
+  // Invites explain themselves (expired, already used, …); so do refusals that come with a sentence.
+  if (text.includes('BBBGBB_INVITE')) return new DbError(error.details || 'That invite doesn’t work.', 'invite');
+  if (text.includes('BBBGBB_DENIED') && /[.!]$/.test((error?.details ?? '').trim())) return new DbError(error.details, 'denied');
   if (text.includes('BBBGBB_CONFLICT')) {
     return new DbError('Someone else changed this just now, so your change wasn’t saved. Check the latest (in History), then try again.', 'conflict');
   }
@@ -108,3 +111,23 @@ export async function verifyCode(email, code) {
 export async function signOut() {
   await client.auth.signOut();
 }
+
+/* ---------- Invites (step 3) ---------- */
+
+async function call(fn, args, doing) {
+  const { data, error } = await client.rpc(fn, args);
+  if (error) throw failure(error, doing);
+  return data;
+}
+
+/** A one-time invite link's token for a player without a login: { token, expires_at }. */
+export const createInvite = (person) => call('create_invite', { person }, 'make the invite');
+
+/** Who an invite is for, before signing in: { status: open | used | expired | unknown, name, invited_by, groups, plays, owns }. */
+export const inviteInfo = (token) => call('invite_info', { token }, 'look up the invite');
+
+/** Link the signed-in login to the invite's player: { person, name }. */
+export const claimInvite = (token) => call('claim_invite', { token }, 'claim your player');
+
+/** An admin (or the player) unlinks a player's login. */
+export const unlinkPlayer = (person) => call('unlink_player', { person }, 'unlink the login');

@@ -85,12 +85,16 @@ A player's `account_id` can never be set by an ordinary edit; claiming goes thro
 
 ## Claiming a player (step 3)
 
-1. On a player's card, **Invite Ida** makes a one-time link that expires.
-2. Send it, e.g. on WhatsApp.
-3. Ida opens it, signs in with Google or an email link (no password), and confirms it's her.
-4. Her login is linked to the player. From then on she can rename herself, edit her own library, and record games in her groups. Others can no longer edit her library.
+1. On a player's card (Players), **Invite** makes a link: `…/BBBGBB/?invite=<code>`. Anyone who plays in a group with the player can make one, as long as the player has no login yet. It works once, for 14 days; a new invite cancels the old one. Send it however you like (**Send…** on phones opens the share sheet).
+2. The link opens a page that greets the person ("Hi Ida! Emil invited you to BBBGBB…", with their games so far). They sign in with their email (code or link), and the page remembers the invite while they do.
+3. **Yes, I'm Ida** links their login to the player. From then on they can rename themselves, edit their own library, and record games in their groups; others can see their library but no longer change it (the site greys out their name in a game's owners).
+4. An admin can **Unlink login** on a player's card (the wrong person claimed, or a new email); the player keeps everything and can be invited again.
 
-If the same person exists twice (two groups each made a "Emil"), claiming the second merges it into the first, history included.
+The database side is [the step 3 migration](../supabase/migrations/20261227000001_step3_invites.sql): `create_invite`, `invite_info` (what the page shows before sign-in), `claim_invite` and `unlink_player`. Invites keep only a fingerprint (sha256) of the code, so not even a copy of the database holds a usable link. A login can be one player only. Claims and unlinks go into the change log.
+
+The site also hides buttons that the rules would refuse: Edit and Delete in History only for whoever recorded a game and admins, Edit on a player for themselves and players without a login, Remove and Unlink for admins, and a game's Edit for whoever looks after one of its owners.
+
+Not yet: merging two players who turn out to be the same person (two groups each made an "Emil").
 
 ## Game night view (step 4)
 
@@ -139,7 +143,7 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
 2. **The site on the database** (done, switched on 2026-12-26): sign-in by email; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
-3. **Claiming:** invite links, the claim page, My library.
+3. **Claiming** (done, 2026-12-27): invite links, the invite page, unlinking; buttons follow who may do what. Later: merging duplicates.
 4. **Game night view, then live updates** (everyone's leaderboard refreshes when a game is saved).
 
 ## Notes and open points

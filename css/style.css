@@ -1031,3 +1031,13 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 
 /* A button that looks like a link (e.g. "Use another email") */
 .link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--blue); text-decoration: underline; cursor: pointer; }
+
+/* Players: "You" / "Joined" under the name */
+.pc-title { flex: 1; min-width: 0; display: grid; gap: .1rem; }
+.pc-note { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+
+/* Invite dialog and the invite page */
+#invite-link { font-size: .85rem; min-height: 2.4rem; }
+.claim { max-width: 36rem; margin: 0 auto; display: grid; gap: .8rem; }
+.claim h1 { margin: 0; }
+.claim p { margin: 0; }

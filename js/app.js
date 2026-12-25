@@ -27,6 +27,7 @@ const state = {
   editingRecord: null, // a game from History open in the record form: { id, tournaments, players } as it was
   startFromHome: false, // "+ New tournament" on the home page: go back there once it's started
   returnToRecord: false,
+  claim: null,          // the invite page: { token, info } once looked up
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -38,6 +39,46 @@ let pictureSearch = null; // AbortController of the search in progress
 
 // In the shared database, changes need a login linked to a player; the database's rules decide the rest.
 const canEdit = () => (state.mode === 'db' ? Boolean(state.db?.rows?.me?.person) : state.mode !== 'readonly');
+
+/*
+ * Who may change what. In the shared database these mirror its rules (supabase/migrations), only to hide buttons
+ * that would be refused; the database still decides. With the data file (GitHub, local test) whoever can edit can
+ * edit everything.
+ */
+const dbRows = () => (state.mode === 'db' ? state.db?.rows : null);
+const myPerson = () => dbRows()?.me.person ?? null;
+const isClaimed = (pid) => Boolean(dbRows()?.people.find((p) => p.id === pid)?.claimed);
+const myGroupIds = (role) => (dbRows()?.memberships ?? []).filter((m) => m.person_id === myPerson() && (!role || m.role === role)).map((m) => m.group_id);
+const isAdminOf = (groupId) => myGroupIds('admin').includes(groupId);
+const sharesGroup = (pid) => (dbRows()?.memberships ?? []).some((m) => m.person_id === pid && myGroupIds().includes(m.group_id));
+/** Their name and their library: yourself, and players without a login who play in a group with you. */
+function canManagePerson(pid) {
+  if (!canEdit()) return false;
+  return !dbRows() || pid === myPerson() || (!isClaimed(pid) && sharesGroup(pid));
+}
+/** A game's details: if you look after one of its owners (or nobody owns it, like a card game). */
+function canEditGame(game) {
+  if (!canEdit()) return false;
+  const owners = ownersOf(game);
+  return !dbRows() || !owners.length || owners.some(canManagePerson);
+}
+/** A recorded game: whoever recorded it, and the group's admins. */
+function canEditPlay(record) {
+  if (!canEdit()) return false;
+  const row = dbRows()?.plays.find((p) => p.id === record.id);
+  return !row || row.recorded_by_person === myPerson() || isAdminOf(row.group_id);
+}
+/** Deleting a tournament, removing a player, unlinking a login: admins. */
+function canAdminTournament(t) {
+  if (!canEdit()) return false;
+  const row = dbRows()?.tournaments.find((x) => x.id === t.id);
+  return !row || isAdminOf(row.group_id);
+}
+function canAdminPerson(pid) {
+  if (!canEdit()) return false;
+  return !dbRows() || (dbRows().memberships ?? []).some((m) => m.person_id === pid && isAdminOf(m.group_id));
+}
+const canInvite = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid);
 
 /* =========================================================================
    Helpers
@@ -1602,10 +1643,14 @@ function historyCardHTML(game, t, upTo) {
         <p class="meta">${fmtDate(game.date, 'long')} · ${esc(t.name)}, game ${upTo.length}</p>
         ${choices ? `<div class="game-choices">${choices}</div>` : ''}
       </div>
-      <div class="gc-actions needs-edit">
+      ${
+        canEditPlay(game)
+          ? `<div class="gc-actions needs-edit">
         <button class="btn small ghost" data-action="edit-result" data-id="${esc(game.id)}">Edit</button>
         <button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>
-      </div>
+      </div>`
+          : ''
+      }
     </header>
     ${
       game.coop
@@ -2039,10 +2084,14 @@ function renderLibraryGrid() {
           ${roleStatsHTML(g, s.games)}
           ${turnStatsHTML(s.games)}
           ${setupStatsHTML(s.games)}
-          <div class="lib-actions needs-edit">
+          ${
+            canEditGame(g)
+              ? `<div class="lib-actions needs-edit">
             <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
             <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
-          </div>
+          </div>`
+              : ''
+          }
         </div>
       </article>`;
     })
@@ -2324,7 +2373,8 @@ function setDialogKind(kind) {
 function openGameDialog(id = null, kind = 'board') {
   const form = $('#game-form');
   const game = id ? gameById(id) : null;
-  const owners = new Set(game ? ownersOf(game) : []);
+  // A new game is yours (in the shared database); you can untick yourself.
+  const owners = new Set(game ? ownersOf(game) : myPerson() ? [myPerson()] : []);
   state.editingGameId = id;
   form.reset();
   $('#game-error').textContent = '';
@@ -2354,7 +2404,13 @@ function openGameDialog(id = null, kind = 'board') {
   $('#roles-section').open = rolesOf(game).length > 0;
   $('#owner-options').innerHTML = state.data.players
     .map(
-      (p) => `<label class="owner-opt"><input type="checkbox" name="owners" value="${esc(p.id)}" ${owners.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+      (p) => {
+        // Someone with their own login looks after their own library.
+        const theirs = !canManagePerson(p.id);
+        return `<label class="owner-opt ${theirs ? 'is-off' : ''}" ${theirs ? `title="Only ${esc(p.name)} can change ${esc(p.name)}’s library"` : ''}><input type="checkbox" name="owners" value="${esc(p.id)}" ${
+          owners.has(p.id) ? 'checked' : ''
+        } ${theirs ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`;
+      }
     )
     .join('');
   dialogCopy = new Map();
@@ -2399,7 +2455,7 @@ function renderCopyOptions() {
         }),
     ];
     return `<label class="copy-row">${avatar(id, 'sm')}<span class="copy-name">${esc(playerName(id))}</span>
-      <select data-copy-owner="${esc(id)}" aria-label="${esc(playerName(id))}’s copy">${options.join('')}</select></label>`;
+      <select data-copy-owner="${esc(id)}" aria-label="${esc(playerName(id))}’s copy" ${canManagePerson(id) ? '' : 'disabled'}>${options.join('')}</select></label>`;
   });
   box.innerHTML = `<p class="copy-head"><span class="exp-label">Copies</span><strong>${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}</strong><span class="muted small">A couple can share one</span></p>${rows.join('')}`;
 }
@@ -2535,28 +2591,43 @@ function accountHTML() {
       ${
         me
           ? '<p class="muted small">You can record games in your groups. Every change is saved straight away, for everyone.</p>'
-          : '<p class="muted small">Your login isn’t linked to a player yet, so you can look but not record. Ask the group’s admin to link you (invites are coming).</p>'
+          : '<p class="muted small">Your login isn’t linked to a player yet, so you can look but not record. Ask someone you play with for an invite link, and open it on this device.</p>'
       }
       <div class="btn-row"><button class="btn ghost danger" data-action="sign-out">Sign out on this device</button></div>
     </section>`;
   }
   return `<section class="card pad">
     <h2>Sign in</h2>
-    ${
-      email
-        ? `<p>We emailed <strong>${esc(email)}</strong>. Open the link in the email on this device, or type the code if the email has one.</p>
+    ${email ? '' : '<p>Sign in to record games. No password: we email you a code.</p>'}
+    ${signInFormHTML()}
+  </section>`;
+}
+
+/** Email, then the code from the email (or its link). Used on the Players page and the invite page. */
+function signInFormHTML() {
+  const { email } = state.db;
+  return email
+    ? `<p>We emailed <strong>${esc(email)}</strong>. Type the code from it here, or open its link on this device.</p>
       <form class="inline-add" id="code-form">
-        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="6-digit code" aria-label="Code from the email">
+        <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" aria-label="Code from the email">
         <button class="btn small primary">Sign in</button>
       </form>
       <p class="muted small"><button type="button" class="link-btn" data-action="sign-in-again">Use another email</button></p>`
-        : `<p>Sign in to record games. No password: we email you a sign-in link.</p>
-      <form class="inline-add" id="email-form">
+    : `<form class="inline-add" id="email-form">
         <input type="email" name="email" autocomplete="email" placeholder="you@example.com" aria-label="Your email">
-        <button class="btn small primary">Email me a link</button>
-      </form>`
-    }
-  </section>`;
+        <button class="btn small primary">Email me a code</button>
+      </form>`;
+}
+
+function bindSignInForms(root) {
+  $('#email-form', root)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendSignInEmail(e.target.elements.email.value);
+  });
+  $('#code-form', root)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    signInWithCode(e.target.elements.code.value);
+  });
 }
 
 function scorekeeperHTML() {
@@ -2646,6 +2717,19 @@ function ownsChips(playerId, games) {
     .join('');
 }
 
+/** What you may do with a player: edit (yourself, or someone without a login), invite, remove or unlink (admins). */
+function playerActionsHTML(p) {
+  const buttons = [
+    canManagePerson(p.id) ? `<button class="btn small ghost" data-action="edit-player" data-id="${esc(p.id)}">Edit</button>` : '',
+    canInvite(p.id) ? `<button class="btn small" data-action="invite-player" data-id="${esc(p.id)}">Invite</button>` : '',
+    !isClaimed(p.id) && canAdminPerson(p.id) ? `<button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>` : '',
+    isClaimed(p.id) && p.id !== myPerson() && canAdminPerson(p.id)
+      ? `<button class="btn small ghost danger" data-action="unlink-player" data-id="${esc(p.id)}">Unlink login</button>`
+      : '',
+  ].filter(Boolean);
+  return buttons.length ? `<div class="lib-actions needs-edit">${buttons.join('')}</div>` : '';
+}
+
 /** Each player gets a card, like the library's games: just their name. Tapping it shows what they play in and own. */
 function playerCardHTML(p) {
   const key = `player:${p.id}`;
@@ -2657,16 +2741,16 @@ function playerCardHTML(p) {
       <div class="lib-band"></div>
       <div class="pc-head">
         <div class="lib-thumb pc-tile"><div class="lib-fallback">${esc(initials(p.name))}</div></div>
-        <h2 class="lib-name">${esc(p.name)}</h2>
+        <div class="pc-title">
+          <h2 class="lib-name">${esc(p.name)}</h2>
+          ${p.id === myPerson() ? '<span class="pc-note">You</span>' : isClaimed(p.id) ? '<span class="pc-note">Joined</span>' : ''}
+        </div>
       </div>
     </summary>
     <div class="lib-body pc-body">
       <div class="pc-section"><span class="exp-label">Plays in</span><div class="chips">${chipList(playsIn, 'tourney', (t) => t.name)}</div></div>
       <div class="pc-section"><span class="exp-label">Owns</span><div class="chips">${ownsChips(p.id, owns)}</div></div>
-      <div class="lib-actions needs-edit">
-        <button class="btn small ghost" data-action="edit-player" data-id="${esc(p.id)}">Edit</button>
-        <button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>
-      </div>
+      ${playerActionsHTML(p)}
     </div>
   </details>`;
 }
@@ -2696,14 +2780,7 @@ function renderPlayers(root) {
     e.preventDefault();
     signIn(e.target.elements.token.value);
   });
-  $('#email-form', root)?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    sendSignInEmail(e.target.elements.email.value);
-  });
-  $('#code-form', root)?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    signInWithCode(e.target.elements.code.value);
-  });
+  bindSignInForms(root);
 }
 
 async function onPlayersChange(e) {
@@ -2907,7 +2984,7 @@ function tournamentCardHTML(t) {
           ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish</button>`
           : `<button class="btn small ghost needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>`
       }
-      <button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>
+      ${canAdminTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : ''}
     </div>
   </article>`;
 }
@@ -3181,11 +3258,142 @@ async function signInWithCode(raw) {
 
 /** Signed in or out (here, or with the link in the email): load what this login may see. */
 async function afterSignInChange() {
-  state.db.account = await db.account();
+  const account = await db.account();
+  // The sign-in library also says "signed in" when a page loads with an existing login: nothing to do then.
+  if ((account?.id ?? null) === (state.db.account?.id ?? null) && state.db.rows) return;
+  state.db.account = account;
   state.db.email = '';
   await refreshFromDatabase();
   applyMode();
-  render();
+  // Signed in from an invite (here, or with the email's link in a new tab): carry on with it.
+  if (state.db.account && localStorage.getItem(INVITE_KEY) && state.view !== 'claim') location.hash = '#claim';
+  else render();
+}
+
+/* =========================================================================
+   Invites: a link that lets someone take over their player (step 3)
+   ========================================================================= */
+const INVITE_KEY = 'bbbgbb:invite'; // the invite being claimed, kept while the person signs in (the email's link opens a new tab)
+let lastInvite = null;              // the invite on screen: { name, link }
+
+async function openInvite(personId) {
+  const p = playerById(personId);
+  if (!p) return;
+  toast(`Making an invite for ${p.name}…`, 'pending', 30000);
+  try {
+    const { token, expires_at } = await db.createInvite(personId);
+    const link = new URL(location.href);
+    link.search = '';
+    link.hash = '';
+    link.searchParams.set('invite', token);
+    lastInvite = { name: p.name, link: link.href };
+    $('#invite-title').textContent = `Invite ${p.name}`;
+    $('#invite-text').innerHTML = `Send ${esc(p.name)} this link. When they open it and sign in with their email, they become ${esc(p.name)} here, with their recorded games and their library.`;
+    $('#invite-link').value = link.href;
+    $('#invite-note').textContent = `It works once, until ${fmtDate(String(expires_at).slice(0, 10), 'long')}. Making a new one cancels this one.`;
+    $('[data-action="share-invite"]').hidden = !navigator.share;
+    $('#toast').className = 'toast';
+    $('#invite-dialog').showModal();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function copyInvite() {
+  try {
+    await navigator.clipboard.writeText(lastInvite.link);
+    toast('Link copied.');
+  } catch {
+    $('#invite-link').select(); // no clipboard access: select it for copying by hand
+    toast('Select the link and copy it.', 'error');
+  }
+}
+
+async function shareInvite() {
+  try {
+    await navigator.share({ title: 'BBBGBB', text: `${lastInvite.name}, here’s your invite to BBBGBB, our board game scores:`, url: lastInvite.link });
+  } catch {
+    /* closed the share sheet */
+  }
+}
+
+async function unlinkPlayer(personId) {
+  const p = playerById(personId);
+  if (!p || !confirm(`Unlink ${p.name}’s login? ${p.name} stays a player with all their games, but can’t sign in as ${p.name} until they’re invited again.`)) return;
+  try {
+    await db.unlinkPlayer(personId);
+    await refreshFromDatabase();
+    toast(`${p.name}’s login is unlinked.`);
+    render();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/** The page an invite link opens: who it's for, signing in, and "Yes, I'm Ida". */
+function renderClaim(root) {
+  const token = localStorage.getItem(INVITE_KEY);
+  if (state.mode !== 'db' || !token) {
+    root.innerHTML = emptyState('No invite here', 'Open the invite link you were sent, on this device.', '#home', 'Go to the leaderboard');
+    return;
+  }
+  if (state.claim?.token !== token) {
+    state.claim = { token, info: null };
+    db.inviteInfo(token).then(
+      (info) => (state.claim.info = info),
+      (err) => (state.claim.info = { status: 'error', message: err.message })
+    ).then(() => state.view === 'claim' && render());
+  }
+  const info = state.claim.info;
+  if (!info) {
+    root.innerHTML = `<section class="card pad claim"><p class="muted">Looking up your invite…</p></section>`;
+    return;
+  }
+  const me = myPerson();
+  const who = esc(info.invited_by || 'someone');
+  const done = (title, text) =>
+    `<section class="card pad claim"><h1>${title}</h1><p>${text}</p><div class="btn-row"><button class="btn primary" data-action="forget-invite">Go to the leaderboard</button></div></section>`;
+  if (info.status === 'error') root.innerHTML = done('Couldn’t look up the invite', esc(info.message));
+  else if (info.status === 'unknown') root.innerHTML = done('This link doesn’t work', 'Check that the whole link was copied, or ask for a new one.');
+  else if (info.status === 'expired') root.innerHTML = done('This invite has expired', `Ask ${who} for a new one.`);
+  else if (info.status === 'used') {
+    root.innerHTML = me === info.person
+      ? done(`You’re ${esc(info.name)}`, 'Your login is linked: you can record games now.')
+      : done('This invite has been used', `${esc(info.name)} already has a login. If that wasn’t you, tell ${who}.`);
+  } else {
+    const facts = [info.plays ? plural(info.plays, 'recorded game') : '', info.owns ? `${plural(info.owns, 'game')} in your library` : ''].filter(Boolean);
+    const step = !state.db.account
+      ? `<p><strong>First, sign in.</strong> No password: we email you a code.</p>${signInFormHTML()}`
+      : me
+        ? `<p>This login already plays as <strong>${esc(playerName(me))}</strong>. To claim ${esc(info.name)}, sign out and open the invite link again, then sign in with ${esc(info.name)}’s email.</p>
+           <div class="btn-row"><button class="btn" data-action="sign-out">Sign out</button></div>`
+        : `<div class="btn-row"><button class="btn primary" data-action="claim-invite">Yes, I’m ${esc(info.name)}</button></div>
+           <p class="muted small">${state.db.account.email ? `Signed in as ${esc(state.db.account.email)}. ` : ''}Not ${esc(info.name)}? <button type="button" class="link-btn" data-action="forget-invite">Leave it</button></p>`;
+    root.innerHTML = `<section class="card pad claim">
+      <h1>Hi ${esc(info.name)}!</h1>
+      <p>${who} invited you to ${esc(joinNames(info.groups ?? []) || 'BBBGBB')}. Take over your player to record games and keep your own library${facts.length ? ` (${esc(joinNames(facts))} so far)` : ''}.</p>
+      ${step}
+    </section>`;
+  }
+  bindSignInForms(root);
+}
+
+async function claimInvite() {
+  const token = localStorage.getItem(INVITE_KEY);
+  try {
+    const { name } = await db.claimInvite(token);
+    localStorage.removeItem(INVITE_KEY);
+    state.claim = null;
+    await refreshFromDatabase();
+    applyMode();
+    openPanels.add(`player:${myPerson()}`);
+    toast(`Welcome, ${name}! You can record games now.`);
+    location.hash = '#players';
+  } catch (err) {
+    toast(err.message, 'error');
+    state.claim = null; // look it up again: it may have expired or been used meanwhile
+    render();
+  }
 }
 
 /* =========================================================================
@@ -3198,6 +3406,7 @@ const VIEWS = {
   tournaments: { title: 'Tournaments', render: renderTournaments },
   library: { title: 'Game library', render: renderLibrary },
   players: { title: 'Players & data', render: renderPlayers },
+  claim: { title: 'Your invite', render: renderClaim },
 };
 
 function applyMode() {
@@ -3258,6 +3467,26 @@ document.addEventListener('click', async (e) => {
     case 'sign-in-again':
       state.db.email = '';
       render();
+      break;
+    case 'invite-player':
+      openInvite(id);
+      break;
+    case 'copy-invite':
+      copyInvite();
+      break;
+    case 'share-invite':
+      shareInvite();
+      break;
+    case 'unlink-player':
+      unlinkPlayer(id);
+      break;
+    case 'claim-invite':
+      claimInvite();
+      break;
+    case 'forget-invite':
+      localStorage.removeItem(INVITE_KEY);
+      state.claim = null;
+      location.hash = '#home';
       break;
     case 'add-game-from-record':
       e.preventDefault();
@@ -3445,6 +3674,14 @@ async function loadTestFile() {
 
 /** The shared database: connect, finish a sign-in link if this is one, and load what this login may see. */
 async function initDatabase(which) {
+  const here = new URL(location.href);
+  const invite = here.searchParams.get('invite');
+  if (invite) {
+    localStorage.setItem(INVITE_KEY, invite);
+    here.searchParams.delete('invite');
+    here.hash = '#claim';
+    history.replaceState(null, '', here);
+  }
   try {
     await db.connect(which);
     state.mode = 'db';
@@ -3470,6 +3707,8 @@ async function init() {
   const source = store.dataSource();
   if (source === 'live' || source === 'test') {
     if (!(await initDatabase(source))) return;
+    // Back from the sign-in email's link with an invite waiting: carry on with the invite.
+    if (state.db.account && localStorage.getItem(INVITE_KEY) && location.hash !== '#claim') history.replaceState(null, '', '#claim');
     applyMode();
     updateBanner();
     route();
