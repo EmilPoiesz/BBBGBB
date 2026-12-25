@@ -85,19 +85,36 @@ function canAdminPerson(pid) {
 }
 const canInvite = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid);
 
-/* Favorites: games you've hearted (yours alone; in the shared database). */
-const isFavorite = (gameId) => Boolean(dbRows()?.favorites?.includes(gameId));
+/* Favorites: the games a player has hearted (in the shared database). Each library shows its player's own; only
+   they change them. load_all lists { person_id, game_id } (before the shared-favorites migration: just your ids). */
+function favoritesOf(personId = myPerson()) {
+  const list = dbRows()?.favorites ?? [];
+  return new Set(
+    list
+      .filter((f) => (typeof f === 'string' ? personId === myPerson() : f.person_id === personId))
+      .map((f) => (typeof f === 'string' ? f : f.game_id))
+  );
+}
+const isFavorite = (gameId, personId = myPerson()) => favoritesOf(personId).has(gameId);
 function playCounts() {
   const counts = new Map();
   for (const g of state.data.games) counts.set(g.gameId, (counts.get(g.gameId) ?? 0) + 1);
   return counts;
 }
-/** Favorites first, each part most played first, then A–Z. */
-function favoritesFirst(counts = playCounts()) {
-  return (a, b) => isFavorite(b.id) - isFavorite(a.id) || (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || byName(a, b);
+/** A player's favorites first (yours unless said), each part most played first, then A–Z. */
+function favoritesFirst(counts = playCounts(), personId = myPerson()) {
+  const favorites = favoritesOf(personId);
+  return (a, b) => favorites.has(b.id) - favorites.has(a.id) || (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || byName(a, b);
 }
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.4-9.3C1.3 7.8 3.4 4.5 6.8 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.4 0 5.5 3.3 4.2 6.7-1.8 4.7-7.8 9.3-7.8 9.3z"/></svg>';
 function heartHTML(game) {
+  // A friend's games library: their favorites, to look at (only they change them).
+  const owner = state.libOwner && state.libOwner !== myPerson() ? state.libOwner : null;
+  if (owner) {
+    if (!isFavorite(game.id, owner)) return '';
+    const label = `${esc(playerName(owner))}’s favorite`;
+    return `<span class="fav-btn on fav-theirs" role="img" title="${label}" aria-label="${label}">${HEART}</span>`;
+  }
   if (!myPerson()) return '';
   const on = isFavorite(game.id);
   return `<button type="button" class="fav-btn ${on ? 'on' : ''}" data-action="favorite" data-id="${esc(game.id)}" aria-pressed="${on}" aria-label="${on ? 'Remove' : 'Add'} ${esc(game.name)} ${on ? 'from' : 'to'} favorites">${HEART}</button>`;
@@ -107,8 +124,11 @@ async function toggleFavorite(gameId) {
   const rows = dbRows();
   if (!rows || !myPerson()) return;
   const on = !isFavorite(gameId);
+  const me = myPerson();
+  const thisOne = (f) => (typeof f === 'string' ? f === gameId : f.person_id === me && f.game_id === gameId);
   const show = (value) => {
-    rows.favorites = value ? [...(rows.favorites ?? []), gameId] : (rows.favorites ?? []).filter((x) => x !== gameId);
+    const others = (rows.favorites ?? []).filter((f) => !thisOne(f));
+    rows.favorites = value ? [...others, { person_id: me, game_id: gameId }] : others;
     for (const btn of document.querySelectorAll(`.fav-btn[data-id="${CSS.escape(gameId)}"]`)) {
       btn.classList.toggle('on', value);
       btn.setAttribute('aria-pressed', String(value));
@@ -764,7 +784,7 @@ function renderFriend(root) {
   }
   const together = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(them.id) && gamePlayers(g).includes(me))).reverse();
   const { mine, theirs } = headToHead(together, them.id, me);
-  const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(favoritesFirst());
+  const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(favoritesFirst(undefined, them.id));
   const shared = tournamentsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
   const running = shared.filter((t) => t.open);
   const completed = shared.filter((t) => !t.open);
@@ -2403,7 +2423,7 @@ function renderLibraryGrid() {
   const stats = libraryStats();
   const q = state.libQuery.trim().toLowerCase();
   const sorters = {
-    favorites: favoritesFirst(new Map([...stats].map(([id, s]) => [id, s.plays]))),
+    favorites: favoritesFirst(new Map([...stats].map(([id, s]) => [id, s.plays])), state.libOwner ?? myPerson()), // whose library it is
     name: byName,
     plays: (a, b) => stats.get(b.id).plays - stats.get(a.id).plays || byName(a, b),
     recent: (a, b) => (stats.get(b.id).last ?? '').localeCompare(stats.get(a.id).last ?? '') || byName(a, b),

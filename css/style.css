@@ -512,6 +512,8 @@ legend { padding: 0 .4rem; }
 .fav-btn svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; transition: transform .15s; }
 .fav-btn:hover svg { transform: scale(1.12); }
 .fav-btn.on svg { fill: var(--red); }
+.fav-theirs { cursor: default; }
+.fav-theirs:hover svg { transform: none; }
 .lib-card:has(.fav-btn) .lib-info { padding-right: 2.2rem; }
 .lib-band {
   height: 14px;

@@ -99,7 +99,7 @@ test('favorites: the heart fills, favorites sort first, and your page lists them
   await page.waitForTimeout(300);
   assert.equal(await heart('Wingspan').getAttribute('aria-pressed'), 'true');
   assert.equal(await heart('Wingspan').evaluate((b) => getComputedStyle(b.querySelector('path')).fill), 'rgb(224, 79, 57)', 'filled red');
-  assert.deepEqual((await db.loadAll(ada.id)).favorites, ['g-wing'], 'saved');
+  assert.deepEqual((await db.loadAll(ada.id)).favorites, [{ person_id: 'p-ada', game_id: 'g-wing' }], 'saved');
   await page.reload();
   await page.waitForSelector('.lib-card');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul'], 'the favorite first');
@@ -125,7 +125,7 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne', 'Root']);
   assert.equal(await page.locator('.lib-kind').count(), 0, 'board games only');
-  assert.equal(await page.locator('.lib-card .fav-btn').count(), 2, 'your hearts');
+  assert.equal(await page.locator('.lib-card button.fav-btn').count(), 0, 'no hearts of yours to tap on someone else’s library');
   // Cleo has no login, so Ada looks after her library: a new game is Cleo's.
   await page.click('[data-action="add-game"]');
   await page.waitForSelector('#game-dialog[open]');
@@ -142,6 +142,24 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await ben.locator('.lib-card', { hasText: 'Pairs Game' }).locator('[data-action="edit-game"]').count(), 0);
   assert.equal(await overflow(ben), 0);
   assert.deepEqual([...page.errors, ...ben.errors], []);
+});
+
+test('a friend’s games library shows their favorites, not yours, and you can’t change them', async () => {
+  await db.value(ben.id, 'select public.set_favorite($1, true)', ['g-pairs']); // Ben's favorite
+  await db.value(ada.id, 'select public.set_favorite($1, true)', ['g-azul']); // Ada's, not to be shown on Ben's
+  const page = await as(ada, '?db=test#player/p-ben');
+  await page.waitForSelector('.pf-head');
+  assert.match(await page.locator('.pf-library').innerText(), /Pairs Game & Azul/, 'Ben’s favorite first');
+  await page.click('.pf-library');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Pairs Game', 'Azul'], 'Ben’s favorite first, though Azul is played more');
+  const heartOn = (game) => page.locator('.lib-card', { hasText: game }).locator('.fav-btn');
+  assert.equal(await heartOn('Pairs Game').getAttribute('aria-label'), 'Ben’s favorite');
+  assert.equal(await heartOn('Pairs Game').evaluate((el) => el.tagName), 'SPAN', 'to look at, not a button');
+  assert.equal(await heartOn('Azul').count(), 0, 'Ada’s favorite isn’t on Ben’s library');
+  await go(page, '#mylibrary');
+  assert.equal(await page.locator('.lib-card', { hasText: 'Azul' }).locator('button.fav-btn').getAttribute('aria-pressed'), 'true', 'Ada’s own, on hers');
+  assert.deepEqual(page.errors, []);
 });
 
 test('a tournament on your page opens its leaderboard; a friend opens their page', async () => {

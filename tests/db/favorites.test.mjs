@@ -11,15 +11,18 @@ beforeEach(async () => {
   await db.link(ben, 'Ben');
 });
 const heart = (who, game, on = true) => db.value(who, 'select public.set_favorite($1, $2)', [game, on]);
+/** A player's favorites in what load_all returned to someone. */
+const favoritesOf = (rows, person) => rows.favorites.filter((f) => f.person_id === person).map((f) => f.game_id);
 
-test('you heart games for yourself; nobody else sees them', async () => {
+test('you heart games; the people you play with see them, nobody else', async () => {
   await heart(ada, 'g-wing');
   await heart(ada, 'g-azul');
   await heart(ada, 'g-azul'); // twice is still once
-  assert.deepEqual((await db.loadAll(ada)).favorites, ['g-wing', 'g-azul']);
-  assert.deepEqual((await db.loadAll(ben)).favorites, []);
+  assert.deepEqual(favoritesOf(await db.loadAll(ada), 'p-ada'), ['g-wing', 'g-azul']);
+  assert.deepEqual(favoritesOf(await db.loadAll(ben), 'p-ada'), ['g-wing', 'g-azul'], 'Ben plays with Ada');
+  assert.deepEqual((await db.loadAll(await db.login())).favorites, [], 'a stranger sees none');
   await heart(ada, 'g-wing', false);
-  assert.deepEqual((await db.loadAll(ada)).favorites, ['g-azul']);
+  assert.deepEqual(favoritesOf(await db.loadAll(ada), 'p-ada'), ['g-azul']);
 });
 
 test('visitors still load everything, with no favorites', async () => {
