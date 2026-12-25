@@ -373,6 +373,23 @@
       "minPlayers": 1,
       "maxPlayers": 2,
       "playTime": 60
+    },
+    {
+      "id": "g-da5b303a",
+      "name": "Ladybohn",
+      "owners": [
+        "p-robin",
+        "p-11579f94"
+      ],
+      "sharedCopies": [
+        [
+          "p-robin",
+          "p-11579f94"
+        ]
+      ],
+      "minPlayers": 2,
+      "maxPlayers": 7,
+      "playTime": 60
     }
   ],
   "games": [
