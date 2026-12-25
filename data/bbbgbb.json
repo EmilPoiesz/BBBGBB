@@ -213,6 +213,16 @@
             "p-robin"
           ],
           "name": "Orreveien crew"
+        },
+        {
+          "id": "c-947c6b6d",
+          "players": [
+            "p-03e36b71",
+            "p-11579f94",
+            "p-aa778702",
+            "p-robin"
+          ],
+          "name": "Young Fam"
         }
       ]
     },
@@ -456,6 +466,40 @@
         4
       ],
       "campaign": "c-be095b11"
+    },
+    {
+      "id": "r-7ccabc36",
+      "date": "2026-12-25",
+      "gameId": "g-9be6d00e",
+      "tournaments": [
+        "t-3507b043"
+      ],
+      "results": [
+        {
+          "playerId": "p-robin"
+        },
+        {
+          "playerId": "p-aa778702"
+        },
+        {
+          "playerId": "p-03e36b71"
+        },
+        {
+          "playerId": "p-11579f94"
+        }
+      ],
+      "coop": {
+        "won": true
+      },
+      "scenarios": [
+        1,
+        3,
+        4,
+        5,
+        15,
+        16
+      ],
+      "campaign": "c-947c6b6d"
     }
   ]
 }
