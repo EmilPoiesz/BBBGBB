@@ -17,17 +17,17 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-24.32">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-25.2">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-24.32",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-24.32",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-24.32"
+        "./js/store.js": "./js/store.js?v=2026-12-25.2",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-25.2",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-25.2"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-24.32"></script>
+  <script type="module" src="js/app.js?v=2026-12-25.2"></script>
 </head>
 <body>
   <header class="site-header">
@@ -122,10 +122,18 @@
         </div>
       </details>
       <details class="dialog-section" id="setup-section">
-        <summary>Game setup <em>(map, scenario, variant… chosen once per game)</em></summary>
+        <summary>Game setup <em>(map, variant… chosen once per game)</em></summary>
         <p class="muted small">Choices made for the whole game, like the map in Root. When you record the game, you pick what was played.</p>
         <div id="setup-list" class="setup-list"></div>
         <button type="button" class="btn small" data-action="add-setup-choice">+ Add a choice</button>
+      </details>
+      <details class="dialog-section" id="scenario-section">
+        <summary>Scenarios <em>(missions, chapters… to work through)</em></summary>
+        <p class="muted small">Numbered scenarios you play through, like the missions in Bomb Busters. You note which one you played, and the library card shows how far you’ve come.</p>
+        <div class="form-grid two">
+          <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
+          <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
+        </div>
       </details>
       <label class="owner-opt coop-opt"><input type="checkbox" name="coop"><span>Cooperative <em>everyone plays together against the game</em></span></label>
       <label class="owner-opt winner-opt"><input type="checkbox" name="winnerOnly"><span>Winner only <em>someone wins, the rest aren’t ranked</em></span></label>

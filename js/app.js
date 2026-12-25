@@ -130,6 +130,29 @@ function winLine(game) {
   const many = game.results.filter((r) => r.rank === 1).length > 1;
   return `${winnersOf(game)} ${many ? 'win' : 'wins'}`;
 }
+/* Scenario-driven games (like the missions in Bomb Busters): numbered 1…scenarioCount. A scenario is done when
+   a recorded co-op game of it was won (or any game of it was played, in competitive games), or when the
+   scorekeeper ticked it off by hand (scenariosDone: ones finished before recording here). */
+const scenarioLabel = (libraryGame) => libraryGame?.scenarioLabel || 'Scenario';
+function scenarioProgress(libraryGame) {
+  const count = libraryGame?.scenarioCount ?? 0;
+  const byGame = new Set();
+  const tried = new Map(); // scenario → times played
+  for (const g of state.data.games) {
+    if (g.gameId !== libraryGame?.id || !g.scenario) continue;
+    tried.set(g.scenario, (tried.get(g.scenario) ?? 0) + 1);
+    if (!g.coop || g.coop.won) byGame.add(g.scenario);
+  }
+  const byHand = new Set((libraryGame?.scenariosDone ?? []).filter((n) => !byGame.has(n)));
+  const done = new Set([...byGame, ...byHand].filter((n) => n >= 1 && n <= count));
+  return { count, done, byGame, byHand, tried };
+}
+/** The first scenario not done yet, to start the record form on. */
+function nextScenario(libraryGame) {
+  const { count, done } = scenarioProgress(libraryGame);
+  for (let n = 1; n <= count; n++) if (!done.has(n)) return n;
+  return '';
+}
 function winnersOf(game) {
   return joinNames(game.results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId)));
 }
@@ -422,6 +445,7 @@ function newDraft(previous) {
     coopWon: null, // co-op games: true = won together, false = lost, null = not picked yet
     coopScore: '', // co-op games: optional team score
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
+    scenario: '', // scenario-driven games: which one was played ('' = not noted)
     notes: '',
   };
 }
@@ -611,6 +635,7 @@ function renderRecord(root) {
 
       <div id="tournament-picker"></div>
       <div id="setup-picker"></div>
+      <div id="scenario-picker"></div>
       <div id="expansion-picker"></div>
 
       <fieldset>
@@ -642,6 +667,7 @@ function renderRecord(root) {
   renderTournamentPicker();
   renderPlaceGrid();
   renderSetupPicker();
+  renderScenarioPicker();
   renderExpansionPicker();
   const form = $('#record-form', root);
   form.addEventListener('input', (e) => {
@@ -652,6 +678,7 @@ function renderRecord(root) {
       draft.expansions = null; // a different game: tick all of its expansions again
       draft.roles = {};
       draft.setup = {};
+      draft.scenario = nextScenario(gameById(value));
       draft.turnOrder = [];
       draft.turnsOn = usedTurnOrder(value);
       draft.coopWon = null;
@@ -662,6 +689,7 @@ function renderRecord(root) {
       draft.teamWinners = [];
       $('[data-role="turns-on"]').checked = draft.turnsOn;
       renderSetupPicker();
+  renderScenarioPicker();
       renderExpansionPicker();
       renderPlaceGrid(); // its player limit can change the places, and its roles the pickers
     }
@@ -714,6 +742,10 @@ function renderRecord(root) {
     }
     if (t.dataset.role === 'expansion') {
       draft.expansions = [...form.querySelectorAll('[data-role="expansion"]:checked')].map((el) => el.value);
+      return;
+    }
+    if (t.dataset.role === 'scenario') {
+      draft.scenario = t.value ? Number(t.value) : '';
       return;
     }
     if (t.dataset.role === 'setup') {
@@ -969,6 +1001,28 @@ function renderExpansionPicker() {
   </fieldset>`;
 }
 
+/** Scenario-driven games: which scenario was played. Starts on the first one not done yet; done ones get a ✓. */
+function renderScenarioPicker() {
+  const box = $('#scenario-picker');
+  if (!box) return;
+  const game = gameById(draft.gameId);
+  const { count, done } = scenarioProgress(game);
+  if (!count) {
+    box.innerHTML = '';
+    return;
+  }
+  const label = scenarioLabel(game);
+  box.innerHTML = `<label class="field scenario-pick"><span>${esc(label)}</span>
+    <select data-role="scenario">
+      <option value="">Not noted</option>
+      ${Array.from({ length: count }, (_, i) => i + 1)
+        .map((n) => `<option value="${n}" ${Number(draft.scenario) === n ? 'selected' : ''}>${esc(label)} ${n}${done.has(n) ? ' ✓' : ''}</option>`)
+        .join('')}
+    </select>
+    <span class="muted small">${done.size} of ${count} done${done.size < count ? '. It starts on the first one you haven’t done yet.' : ', all of them!'}</span>
+  </label>`;
+}
+
 /** Choices made once for the whole game, e.g. Root's map. */
 function renderSetupPicker() {
   const box = $('#setup-picker');
@@ -1084,11 +1138,17 @@ async function saveRecord() {
   if (used.length) record.expansions = used;
   const setup = {};
   for (const c of setupOf(gameById(draft.gameId))) if (c.options.includes(draft.setup[c.label])) setup[c.label] = draft.setup[c.label];
+  const played = gameById(draft.gameId);
+  if (draft.scenario && draft.scenario <= (played?.scenarioCount ?? 0)) record.scenario = Number(draft.scenario);
   if (Object.keys(setup).length) record.setup = setup;
   if (draft.notes.trim()) record.notes = draft.notes.trim();
 
   const name = gameName(record.gameId);
-  const extras = [...Object.entries(setup).map(([l, v]) => `${l}: ${v}`), ...(used.length ? [`with ${used.join(', ')}`] : [])];
+  const extras = [
+    ...(record.scenario ? [`${scenarioLabel(played)} ${record.scenario}`] : []),
+    ...Object.entries(setup).map(([l, v]) => `${l}: ${v}`),
+    ...(used.length ? [`with ${used.join(', ')}`] : []),
+  ];
   const withExp = extras.length ? ` (${extras.join('; ')})` : '';
   const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
   const outcome = coop ? coopOutcome(record).toLowerCase() : winLine(record);
@@ -1147,6 +1207,7 @@ function editResult(id) {
     turnsOn: game.results.some((r) => r.turn),
     turnOrder: game.results.filter((r) => r.turn).sort((a, b) => a.turn - b.turn).map((r) => r.playerId),
     setup: { ...(game.setup ?? {}) },
+    scenario: game.scenario ?? '',
     notes: game.notes ?? '',
   };
   draft.out = draftPlayers().map((p) => p.id).filter((pid) => !players.includes(pid)); // in the tournament, but didn't play
@@ -1194,7 +1255,8 @@ function historyCardHTML(game, t, upTo) {
     .filter(Boolean)
     .map((x) => `<span class="chip tourney">${esc(x.name)}</span>`)
     .join('');
-  const choices = also + setupChips(game.setup) + expansionChips(game.expansions ?? []);
+  const scenario = game.scenario ? `<span class="chip setup"><b>${esc(scenarioLabel(gameById(game.gameId)))}</b> ${game.scenario}</span>` : '';
+  const choices = also + scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
 
   return `<article class="card game-card" style="--accent:${gameColor(game.gameId)}">
     <header class="game-card-head">
@@ -1314,6 +1376,7 @@ function renderLibrary(root) {
     </div>
     <div class="lib-grid" id="lib-grid"></div>`;
 
+  keepPanelsOpen(root);
   renderLibraryGrid();
   $('#lib-search', root).addEventListener('input', (e) => {
     state.libQuery = e.target.value;
@@ -1336,6 +1399,60 @@ function playerRange(g) {
   if (g.minPlayers) return `${g.minPlayers}+ players`;
   if (g.maxPlayers) return `up to ${g.maxPlayers} players`;
   return '';
+}
+
+/** Scenario progress on a library card: how many are done, and every number to look through or tick off. */
+function scenarioBoxHTML(g) {
+  const { count, done, byGame, tried } = scenarioProgress(g);
+  if (!count) return '';
+  const label = scenarioLabel(g);
+  const key = `sc:${g.id}`;
+  const numbers = Array.from({ length: count }, (_, i) => i + 1)
+    .map((n) => {
+      const state = byGame.has(n) ? 'done' : done.has(n) ? 'done by-hand' : tried.has(n) ? 'tried' : '';
+      const title = byGame.has(n)
+        ? `${label} ${n}: done in a recorded game`
+        : done.has(n)
+          ? `${label} ${n}: ticked off by hand`
+          : tried.has(n)
+            ? `${label} ${n}: tried ${plural(tried.get(n), 'time')}, not done yet`
+            : `${label} ${n}: not played`;
+      return `<button type="button" class="sc-num ${state}" data-action="toggle-scenario" data-id="${esc(g.id)}" data-n="${n}" title="${esc(title)}" ${canEdit() ? '' : 'disabled'}>${n}</button>`;
+    })
+    .join('');
+  return `<div class="scenario-box">
+    <div class="sc-head"><span class="exp-label">${esc(label)}s</span><span><b>${done.size}</b> of ${count} done</span></div>
+    <div class="sc-bar" aria-hidden="true"><span style="width:${(100 * done.size) / count}%"></span></div>
+    <details class="sc-details" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
+      <summary>Show all</summary>
+      <div class="sc-grid">${numbers}</div>
+      <p class="muted small sc-legend">
+        <span><span class="sc-num done">✓</span> done</span>
+        <span><span class="sc-num done by-hand">✓</span> ticked off by hand</span>
+        <span><span class="sc-num tried">·</span> tried, not done yet</span>
+      </p>
+      <p class="muted small sc-hint needs-edit">Tap a number to tick off one you finished before recording here.</p>
+    </details>
+  </div>`;
+}
+
+/** Tick a scenario off by hand (or untick it), for ones finished before recording games here. */
+async function toggleScenario(gameId, n) {
+  const game = gameById(gameId);
+  if (!game) return;
+  const label = scenarioLabel(game);
+  if (scenarioProgress(game).byGame.has(n)) return toast(`${label} ${n} was done in a recorded game. Edit that game in History to change it.`);
+  const on = !(game.scenariosDone ?? []).includes(n);
+  const saved = await persist(`${on ? 'Tick off' : 'Untick'} ${game.name} ${label.toLowerCase()} ${n}`, (data) => {
+    const g = data.library.find((x) => x.id === gameId);
+    if (!g) return;
+    const set = new Set(g.scenariosDone ?? []);
+    if (on) set.add(n);
+    else set.delete(n);
+    if (set.size) g.scenariosDone = [...set].sort((a, b) => a - b);
+    else delete g.scenariosDone;
+  });
+  if (saved) render();
 }
 
 /** A co-op game's record on its library card: how often the group won, and the best team score. */
@@ -1520,6 +1637,7 @@ function renderLibraryGrid() {
           </header>
           ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
           ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
+          ${scenarioBoxHTML(g)}
           ${gameBoardHTML(s)}
           ${roleStatsHTML(g, s.games)}
           ${turnStatsHTML(s.games)}
@@ -1819,6 +1937,9 @@ function openGameDialog(id = null, kind = 'board') {
   form.elements.coop.checked = isCoopGame(game);
   form.elements.teams.checked = teamSizeOf(game) > 0;
   form.elements.winnerOnly.checked = game?.winnerOnly === true;
+  form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
+  form.elements.scenarioCount.value = game?.scenarioCount ?? '';
+  $('#scenario-section').open = Boolean(game?.scenarioCount);
   form.elements.teamSize.value = teamSizeOf(game) || 2;
   setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
   const image = game?.image ?? '';
@@ -1878,6 +1999,8 @@ async function saveGameFromDialog() {
     coop: f.coop.checked ? true : undefined,
     teamSize: f.teams.checked ? Math.max(2, num(f.teamSize) ?? 2) : undefined,
     winnerOnly: f.winnerOnly.checked ? true : undefined,
+    scenarioCount: num(f.scenarioCount),
+    scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
@@ -1927,6 +2050,7 @@ async function saveGameFromDialog() {
   state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
   if (backToRecord) {
     draft.gameId = id;
+    draft.scenario = nextScenario(gameById(id));
     draft.expansions = null;
     draft.roles = {};
     draft.setup = {};
@@ -2595,6 +2719,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'remove-game':
       removeGame(id);
+      break;
+    case 'toggle-scenario':
+      if (canEdit()) toggleScenario(id, Number(el.dataset.n));
       break;
     case 'delete-result':
       deleteResult(id);

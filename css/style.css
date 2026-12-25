@@ -811,6 +811,35 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .win-opt { width: fit-content; }
 .win-opt span { padding-inline: 1.1rem; }
 .place.unranked { color: var(--muted); border-style: dashed; }
+/* Scenario-driven games: the scenario picker and progress on the library card */
+.scenario-pick select { max-width: 16rem; }
+.scenario-pick .muted { font-weight: 400; }
+.scenario-box { display: grid; gap: .45rem; }
+.sc-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .9rem; }
+.sc-bar { height: .7rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; overflow: hidden; }
+.sc-bar span { display: block; height: 100%; background: var(--teal); }
+.sc-details summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--blue); width: fit-content; }
+.sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.15rem, 1fr)); gap: .3rem; margin-top: .55rem; }
+.sc-num {
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 800;
+  min-height: 2rem;
+  padding: 0;
+  border: 2px solid var(--line-soft);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sc-num:disabled { cursor: default; }
+.sc-num.done { background: #d4f0ea; border-color: var(--ink); color: var(--ink); }
+.sc-num.done.by-hand { border-style: dashed; }
+.sc-num.tried { border-color: var(--bronze); color: var(--ink); }
+.sc-legend { margin: .5rem 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
+.sc-legend > span { display: inline-flex; align-items: center; gap: .3rem; }
+.sc-hint { margin: .35rem 0 0; }
+.sc-legend .sc-num { display: inline-grid; place-items: center; min-height: 1.4rem; width: 1.6rem; }
 .coop-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
 /* Team games: pick a team per player, then place the teams */
 .teams-opt { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem 1rem; }
