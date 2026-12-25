@@ -114,6 +114,36 @@ test('favorites: the heart fills, favorites sort first, and your page lists them
   assert.deepEqual([...page.errors, ...visitor.errors], []);
 });
 
+test('a friend’s games library, browsed like your own', async () => {
+  const page = await as(ada, '?db=test#player/p-cleo');
+  await page.waitForSelector('.pf-head');
+  await page.click('.pf-library');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#library/p-cleo');
+  assert.equal(await page.locator('h1').textContent(), 'Cleo’s games library');
+  assert.equal(await page.title(), 'Cleo’s games library · BBBGBB');
+  assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne', 'Root']);
+  assert.equal(await page.locator('.lib-kind').count(), 0, 'board games only');
+  assert.equal(await page.locator('.lib-card .fav-btn').count(), 2, 'your hearts');
+  // Cleo has no login, so Ada looks after her library: a new game is Cleo's.
+  await page.click('[data-action="add-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  const ticked = await page.locator('#owner-options input:checked').evaluateAll((els) => els.map((e) => e.closest('label').innerText.trim()));
+  assert.deepEqual(ticked.map((t) => t.replace(/\s+/g, ' ').replace(/^\S+ /, '')), ['Cleo']);
+  await page.click('#game-dialog [data-action="close-dialog"]');
+
+  // Ben has joined: only the copy he shares with Ada can be edited, and nothing can be added for him.
+  const ben = await as(ada, '?db=test#library/p-ben');
+  await ben.waitForSelector('.lib-card');
+  assert.deepEqual(await ben.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Pairs Game']);
+  assert.equal(await ben.locator('[data-action="add-game"]').count(), 0);
+  assert.equal(await ben.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').count(), 1);
+  assert.equal(await ben.locator('.lib-card', { hasText: 'Pairs Game' }).locator('[data-action="edit-game"]').count(), 0);
+  assert.equal(await overflow(ben), 0);
+  assert.deepEqual([...page.errors, ...ben.errors], []);
+});
+
 test('a tournament on your page opens its leaderboard; a friend opens their page', async () => {
   const page = await as(ada, '?db=test#home');
   await page.locator('.pf-row', { hasText: 'Season' }).click();
@@ -138,7 +168,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.equal(await page.locator('.pf-sum').textContent(), 'Not joined yet · 2 games together · head to head: you 2, Cleo 0');
   assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite', 'Remove'], 'what Ada (an admin) may do');
   const section = (title) => page.locator('.pf-section', { hasText: title });
-  assert.deepEqual(await section('games library').locator('.chip').allTextContents(), ['Al Cabohne', 'Root']);
+  assert.match(await page.locator('.pf-library').innerText(), /Cleo’s games library\s+2 games\s+Al Cabohne & Root/i);
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
@@ -148,7 +178,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const ben = await as(ada, '?db=test#player/p-ben');
   await ben.waitForSelector('.pf-head');
   assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
-  assert.deepEqual(await ben.locator('.pf-section', { hasText: 'games library' }).locator('.chip').allTextContents(), ['Azul with you', 'Pairs Game']);
+  assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
   const lines = await ben.locator('.pf-together').allTextContents();
   assert.deepEqual(lines, ['Same team, 1st', 'Fay won', 'Completed missions 1–3 · Crew', 'Ben 2nd, you 1st', 'Ben 2nd, you 1st']);
   assert.equal(await ben.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');

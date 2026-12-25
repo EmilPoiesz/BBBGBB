@@ -29,7 +29,7 @@ const state = {
   returnToRecord: false,
   claim: null,          // the invite page: { token, info } once looked up
   tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
-  libMine: false,       // the Library page is My games library (#mylibrary): the board games you own
+  libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
@@ -764,7 +764,7 @@ function renderFriend(root) {
   }
   const together = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(them.id) && gamePlayers(g).includes(me))).reverse();
   const { mine, theirs } = headToHead(together, them.id, me);
-  const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(byName);
+  const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(favoritesFirst());
   const shared = tournamentsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
   const running = shared.filter((t) => t.open);
   const completed = shared.filter((t) => !t.open);
@@ -799,10 +799,14 @@ function renderFriend(root) {
     </div>
     ${playerActionsHTML(them).replace('lib-actions', 'lib-actions pf-actions')}
 
-    <section class="pf-section">
-      <div class="pf-section-head"><h2>${esc(them.name)}’s games library</h2></div>
-      ${library.length ? `<div class="chips">${ownsChips(them.id, library)}</div>` : '<p class="muted">No games yet.</p>'}
-    </section>
+    <a class="card pf-library" href="#library/${encodeURIComponent(them.id)}">
+      <span class="pf-library-text">
+        <span class="exp-label">${esc(them.name)}’s games library</span>
+        <strong>${library.length ? plural(library.length, 'game') : 'No games yet'}</strong>
+        ${library.length ? `<span class="muted">${esc(shortList(library.map((g) => g.name)))}</span>` : ''}
+      </span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </a>
 
     <section class="pf-section">
       <div class="pf-section-head"><h2>Tournaments you’re both in</h2></div>
@@ -2101,24 +2105,27 @@ function familyChip(g) {
 }
 
 /**
- * The Library: everyone's board games and the card games. With mine (My games library, from your page): only the board
- * games you own (card games need only a deck, so they aren't anyone's), most played first, and a way to the rest.
+ * The Library: everyone's board games and the card games. With an owner, one person's games library (yours from your
+ * page, a friend's from theirs): only the board games they own (card games need only a deck, so they aren't
+ * anyone's), favorites first then most played, and a way to the rest.
  */
-function renderLibrary(root, { mine = false } = {}) {
-  state.libMine = mine && Boolean(myPerson());
-  const cards = !state.libMine && state.libKind === 'cards';
-  const sort = state.libMine ? state.mySort : state.libSort;
+function renderLibrary(root, { owner = null } = {}) {
+  state.libOwner = owner && playerById(owner) ? owner : null;
+  const own = state.libOwner;
+  const mine = own && own === myPerson();
+  const cards = !own && state.libKind === 'cards';
+  const sort = own ? state.mySort : state.libSort;
   const nBoard = boardGames().length;
   const nCards = state.data.library.length - nBoard;
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>${state.libMine ? 'My games library' : 'Game library'}</h1>
+        <h1>${own ? (mine ? 'My games library' : `${esc(playerName(own))}’s games library`) : 'Game library'}</h1>
       </div>
-      <button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>
+      ${!own || canManagePerson(own) ? `<button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>` : ''}
     </div>
     ${
-      state.libMine
+      own
         ? ''
         : `<div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
       <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
@@ -2126,7 +2133,7 @@ function renderLibrary(root, { mine = false } = {}) {
     </div>`
     }
     <div class="toolbar">
-      <input type="search" id="lib-search" placeholder="${state.libMine ? 'Search my games…' : cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
+      <input type="search" id="lib-search" placeholder="${mine ? 'Search my games…' : own ? `Search ${esc(playerName(own))}’s games…` : cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
       <select id="lib-sort" aria-label="Sort library">
         ${[
           ...(myPerson() ? [['favorites', 'Favorites first']] : []),
@@ -2140,7 +2147,7 @@ function renderLibrary(root, { mine = false } = {}) {
       </select>
     </div>
     <div class="lib-grid" id="lib-grid"></div>
-    ${state.libMine ? '<p class="lib-more"><a href="#library">Everyone’s games and the card games ›</a></p>' : ''}`;
+    ${own ? '<p class="lib-more"><a href="#library">Everyone’s games and the card games ›</a></p>' : ''}`;
 
   keepPanelsOpen(root);
   renderLibraryGrid();
@@ -2149,7 +2156,7 @@ function renderLibrary(root, { mine = false } = {}) {
     renderLibraryGrid();
   });
   $('#lib-sort', root).addEventListener('change', (e) => {
-    if (state.libMine) state.mySort = e.target.value;
+    if (state.libOwner) state.mySort = e.target.value;
     else state.libSort = e.target.value;
     renderLibraryGrid();
   });
@@ -2408,15 +2415,17 @@ function renderLibraryGrid() {
     familyOf(g).toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
-  const mine = state.libMine; // My games library: the board games you own
-  const cards = !mine && state.libKind === 'cards';
-  const ofKind = state.data.library.filter((g) => isCardGame(g) === cards && (!mine || ownersOf(g).includes(myPerson())));
-  const games = ofKind.filter(matches).sort(sorters[mine ? state.mySort : state.libSort] ?? byName);
+  const own = state.libOwner; // one person's games library: the board games they own
+  const cards = !own && state.libKind === 'cards';
+  const ofKind = state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own)));
+  const games = ofKind.filter(matches).sort(sorters[own ? state.mySort : state.libSort] ?? byName);
 
   if (!ofKind.length) {
     grid.className = '';
-    grid.innerHTML = mine
-      ? emptyState('No games yet', 'Add the games you own with + Add game.')
+    grid.innerHTML = own
+      ? own === myPerson()
+        ? emptyState('No games yet', 'Add the games you own with + Add game.')
+        : emptyState(`${playerName(own)} has no games yet`, canManagePerson(own) ? 'Add their games with + Add game.' : 'Once they add some, they’ll show up here.')
       : cards
         ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
         : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
@@ -2753,11 +2762,12 @@ function setDialogKind(kind) {
   if (!state.editingGameId) $('#game-dialog-title').textContent = kind === 'cards' ? 'Add a card game' : 'Add a game';
 }
 
-function openGameDialog(id = null, kind = 'board') {
+function openGameDialog(id = null, kind = 'board', owner = null) {
   const form = $('#game-form');
   const game = id ? gameById(id) : null;
-  // A new game is yours (in the shared database); you can untick yourself.
-  const owners = new Set(game ? ownersOf(game) : myPerson() ? [myPerson()] : []);
+  // A new game belongs to whose library it's added in, else to you (in the shared database); either can be unticked.
+  const firstOwner = owner ?? myPerson();
+  const owners = new Set(game ? ownersOf(game) : firstOwner ? [firstOwner] : []);
   state.editingGameId = id;
   form.reset();
   $('#game-error').textContent = '';
@@ -3964,8 +3974,8 @@ const VIEWS = {
   record: { title: 'Record a game', render: renderRecord },
   history: { title: 'History', render: renderHistory },
   tournaments: { title: 'Tournaments', render: renderTournaments },
-  library: { title: 'Game library', render: (root) => renderLibrary(root) },
-  mylibrary: { title: 'My games library', render: (root) => renderLibrary(root, { mine: true }) },
+  library: { title: 'Game library', render: (root) => renderLibrary(root, { owner: state.viewParam }) },
+  mylibrary: { title: 'My games library', render: (root) => renderLibrary(root, { owner: myPerson() }) },
   players: { title: 'Players & data', render: renderPlayers },
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
@@ -3995,7 +4005,9 @@ function route() {
   state.friendAll = false; // a friend's page starts with the latest games
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
   if (state.view !== 'tournaments') state.startFromHome = false;
-  document.title = `${state.view === 'player' ? playerName(state.viewParam) : VIEWS[state.view].title} · BBBGBB`;
+  const about = state.viewParam && playerById(state.viewParam) ? playerName(state.viewParam) : null;
+  const title = state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : VIEWS[state.view].title;
+  document.title = `${title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
@@ -4091,7 +4103,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'add-game':
       state.returnToRecord = false;
-      openGameDialog(null, state.libMine ? 'board' : state.libKind);
+      openGameDialog(null, state.libOwner ? 'board' : state.libKind, state.libOwner);
       break;
     case 'edit-game':
       state.returnToRecord = false;

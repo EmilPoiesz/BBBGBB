@@ -1099,6 +1099,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-tile .lib-fallback { font-size: 1.5rem; }
 .pf-head h1 { margin: 0; }
 .pf-sum { margin: .2rem 0 0; color: var(--muted); font-weight: 600; }
+.pf-library { text-decoration: none; margin-top: .25rem; }
 .pf-library, .pf-row { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .9rem 1.1rem; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pf-library { border-left: 8px solid var(--yellow); }
 .pf-library:hover, .pf-row:hover { background: var(--paper-2); }
