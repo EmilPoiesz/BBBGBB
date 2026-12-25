@@ -42,6 +42,32 @@ test('the leaderboard shows what the scoring rules work out', async () => {
   assert.deepEqual(await table(page), expected('s-season'));
 });
 
+test('“Most played”: up to three games, the most recent first, fewer if they don’t fit, then “and X more”', async () => {
+  // Weekend: five games, each played once, most recent first.
+  const all = ['Al Cabohne', 'Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul'];
+  for (const viewport of [{ width: 345, height: 700 }, { width: 1280, height: 900 }]) {
+    const page = await openPage(browser, server.url, { path: '?db=off&test=tests/fixtures/sample.json#home', viewport });
+    const tile = page.locator('.stat', { hasText: 'Most played' }).locator('.stat-value');
+    await page.evaluate(() => document.fonts.ready); // measured with the real font, as people see it
+    await page.waitForTimeout(100);
+    const text = await tile.textContent();
+    const shown = 5 - Number(/ and (\d) more$/.exec(text)?.[1] ?? 0);
+    assert.ok(shown >= 1 && shown <= 3, `${viewport.width}px: “${text}”`);
+    assert.equal(text, `${all.slice(0, shown).join(', ')} and ${5 - shown} more`, 'the most recent first, the rest counted');
+    const lines = await tile.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    assert.ok(lines <= 2, `${viewport.width}px: fits in two lines`);
+    assert.equal(await tile.evaluate((el) => el.scrollWidth <= el.clientWidth), true, `${viewport.width}px: not cut off`);
+    assert.equal(await tile.getAttribute('title'), 'Al Cabohne, Pairs Game, Skibbo, Bomb Busters & Azul');
+    // Season: two games, both shown, no tooltip needed.
+    await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+    await page.waitForTimeout(200);
+    assert.equal(await tile.textContent(), 'Root & Azul');
+    assert.equal(await tile.getAttribute('title'), null);
+    assert.equal(await overflow(page), 0);
+    await page.context().close();
+  }
+});
+
 test('recording a game updates the leaderboard and History', async () => {
   const page = await open();
   await recordGame(page, { tournament: 'Weekend', game: 'Azul', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });

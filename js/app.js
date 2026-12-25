@@ -29,6 +29,8 @@ const state = {
   returnToRecord: false,
   claim: null,          // the invite page: { token, info } once looked up
   tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
+  libMine: false,       // Library shows only your games ("My library")
+  profileAll: false,    // your page lists all your games, not just the latest
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -90,6 +92,8 @@ const esc = (value) =>
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const byName = (a, b) => a.name.localeCompare(b.name);
 const joinNames = (names) => (names.length <= 2 ? names.join(' & ') : `${names.slice(0, -1).join(', ')} & ${names.at(-1)}`);
+/** At most `max` names: "Azul, Root & Catan", or "Azul, Root, Catan and 4 more". */
+const shortList = (names, max = 3) => (names.length <= max ? joinNames(names) : `${names.slice(0, max).join(', ')} and ${names.length - max} more`);
 
 function todayISO() {
   const d = new Date();
@@ -562,7 +566,134 @@ function bindBoardPicker(root) {
 /* =========================================================================
    Home (tap the banner): the leaderboard of the selected tournament
    ========================================================================= */
+/**
+ * The front page. In the shared database: your profile when you're signed in as a player, otherwise a page to sign
+ * in. With the data file (no logins), the leaderboard.
+ */
 function renderHome(root) {
+  if (state.mode !== 'db') return renderLeaderboard(root);
+  if (myPerson()) return renderProfile(root);
+  return renderWelcome(root);
+}
+
+/* =========================================================================
+   Your page (the front page when you're signed in as a player)
+   ========================================================================= */
+const PROFILE_GAMES = 15; // games listed before "Show all"
+
+/** Your place in a tournament: "2nd of 4 · avg 2.20", or why there's none yet. */
+function standingIn(t, personId) {
+  const games = tournamentGames(t.id);
+  const rows = computeStandings(competitive(games), state.data.players);
+  const mine = rows.find((r) => r.playerId === personId);
+  if (mine) return `${ordinal(mine.position)} of ${rows.length} · avg ${mine.avg.toFixed(2)}`;
+  return games.length ? 'No placed games yet' : 'No games yet';
+}
+
+/** One of your games: your result, the game, when, what it counted for, and who else played. */
+function profileGameHTML(game, personId) {
+  const r = game.results.find((x) => x.playerId === personId);
+  // Co-op and solo games: ✓ or ✗ where the place would be, and what happened in the line below.
+  const result = game.coop
+    ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
+    : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
+  const others = gamePlayers(game).filter((id) => id !== personId).map(playerName);
+  const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map((t) => t.name);
+  const facts = [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
+  return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">
+    <span class="pf-result">${result}</span>
+    <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="muted">${esc(facts.join(' · '))}</span></span>
+  </li>`;
+}
+
+function renderProfile(root) {
+  const me = playerById(myPerson());
+  const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
+  const wins = games.filter((g) => !g.coop && g.results.some((r) => r.playerId === me.id && r.rank === 1)).length;
+  const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(byName);
+  const tournaments = tournamentsInOrder().filter((t) => t.players.includes(me.id));
+  const friends = state.data.players.filter((p) => p.id !== me.id && sharesGroup(p.id));
+  const joined = friends.filter((p) => isClaimed(p.id));
+  const notYet = friends.filter((p) => !isClaimed(p.id));
+  const shown = state.profileAll ? games : games.slice(0, PROFILE_GAMES);
+  const chip = (p) =>
+    `<button type="button" class="pf-friend" data-action="show-player" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></button>`;
+
+  root.innerHTML = `
+    <div class="view-head pf-head" style="--accent:${playerColor(me.id)}">
+      <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(me.name))}</div></div>
+      <div>
+        <h1>${esc(me.name)}</h1>
+        <p class="pf-sum">${plural(games.length, 'game')} · ${plural(wins, 'win')}</p>
+      </div>
+    </div>
+
+    <button type="button" class="card pf-library" data-action="my-library">
+      <span class="pf-library-text">
+        <span class="exp-label">My library</span>
+        <strong>${library.length ? plural(library.length, 'game') : 'No games yet'}</strong>
+        <span class="muted">${library.length ? esc(shortList(library.map((g) => g.name))) : 'Add the games you own'}</span>
+      </span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </button>
+
+    <section class="pf-section">
+      <h2>My tournaments</h2>
+      ${
+        tournaments.length
+          ? `<div class="pf-list">${tournaments
+              .map(
+                (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
+                  <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+                  <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${isSeason(t) ? 'Season' : 'Tournament'}${t.open ? '' : ', finished'} · ${esc(standingIn(t, me.id))}</span></span>
+                  <span class="pf-arrow" aria-hidden="true">›</span>
+                </button>`
+              )
+              .join('')}</div>`
+          : '<p class="muted">You’re not in a tournament yet.</p>'
+      }
+    </section>
+
+    <section class="pf-section">
+      <h2>Friends</h2>
+      ${joined.length ? `<p class="exp-label">Joined</p><div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
+      ${notYet.length ? `<p class="exp-label">Not joined yet</p><div class="pf-friends">${notYet.map(chip).join('')}</div>` : ''}
+      ${friends.length ? '' : '<p class="muted">Nobody yet: add players on the Players page.</p>'}
+    </section>
+
+    <section class="pf-section">
+      <h2>My games</h2>
+      ${
+        games.length
+          ? `<ol class="pf-games">${shown.map((g) => profileGameHTML(g, me.id)).join('')}</ol>${
+              games.length > shown.length ? `<button type="button" class="btn ghost" data-action="profile-all">Show all ${games.length}</button>` : ''
+            }`
+          : '<p class="muted">No games recorded yet.</p>'
+      }
+    </section>`;
+}
+
+/** The front page for visitors and logins that aren't a player yet. */
+function renderWelcome(root) {
+  const { account } = state.db;
+  root.innerHTML = `
+    <div class="view-head"><div><h1>Welcome</h1></div></div>
+    <section class="card pad welcome">
+      ${
+        account
+          ? `<p>You’re signed in${account.email ? ` as <strong>${esc(account.email)}</strong>` : ''}, but not as a player yet. Ask someone you play with for an invite link, and open it on this device.</p>
+             <div class="btn-row"><button class="btn ghost" data-action="sign-out">Sign out</button></div>`
+          : `<h2>Sign in</h2>
+             <p>Sign in to see your games, your library and your friends. No password: we email you a code.</p>
+             ${signInFormHTML()}`
+      }
+    </section>
+    <p class="welcome-more"><a href="#tournaments">See the tournaments and their leaderboards ›</a></p>`;
+  bindSignInForms(root);
+}
+
+/** A tournament's leaderboard: open one from your profile or the Tournaments page. */
+function renderLeaderboard(root) {
   const t = selectedTournament();
   const head = `
     <div class="view-head">
@@ -579,6 +710,7 @@ function renderHome(root) {
     ? head + boardSectionHTML(t)
     : head + emptyState('Nothing running', 'Start a tournament or a season and pick who’s playing.', '#tournaments', 'Go to tournaments');
   bindBoardPicker(root);
+  fitNameLists(root);
 }
 
 /** One tournament's standings, tie rule and stats (its name is in the Showing menu above). */
@@ -630,22 +762,60 @@ function statsHTML(games, rows) {
   const winLeaders = rows.filter((r) => r.wins === maxWins).map((r) => r.name);
 
   const plays = new Map();
-  for (const g of games) plays.set(g.gameId, (plays.get(g.gameId) ?? 0) + 1);
+  const lastPlayed = new Map();
+  for (const g of games) {
+    plays.set(g.gameId, (plays.get(g.gameId) ?? 0) + 1);
+    if (!(lastPlayed.get(g.gameId) > g.date)) lastPlayed.set(g.gameId, g.date);
+  }
   const favCount = Math.max(...plays.values());
-  const favorites = [...plays].filter(([, n]) => n === favCount).map(([id]) => gameName(id));
+  // Tied for most played: the most recently played first (they're the ones a short list shows).
+  const favorites = [...plays]
+    .filter(([, n]) => n === favCount)
+    .map(([id]) => id)
+    .sort((a, b) => lastPlayed.get(b).localeCompare(lastPlayed.get(a)) || gameName(a).localeCompare(gameName(b)))
+    .map(gameName);
 
   const tile = (label, value, foot, small = true) =>
     `<div class="card stat"><span class="stat-label">${label}</span><span class="stat-value ${small ? 'sm' : ''}">${value}</span>${
       foot ? `<span class="stat-foot">${foot}</span>` : ''
     }</div>`;
+  // A list of names: up to three, fewer if they don't fit the tile (fitNameLists, once it's on screen).
+  const names = (list) => `<span class="name-list" data-names="${esc(JSON.stringify(list))}">${esc(shortList(list))}</span>`;
 
   return `<section class="stats">
     ${tile('Games played', games.length, plural(new Set(games.map((g) => g.date)).size, 'game night'), false)}
     ${tile('Latest battle', esc(gameName(last.gameId)), `${fmtDate(last.date, 'short')} · ${last.coop ? esc(coopOutcome(last).toLowerCase()) : `won by ${esc(winnersOf(last))}`}`)}
-    ${tile('Most wins', esc(joinNames(winLeaders)), plural(maxWins, 'win'))}
-    ${tile('Most played', esc(joinNames(favorites)), plural(favCount, 'time'))}
+    ${tile('Most wins', names(winLeaders), plural(maxWins, 'win'))}
+    ${tile('Most played', names(favorites), plural(favCount, 'time'))}
   </section>`;
 }
+
+/**
+ * Lists of names in the stat tiles: three if they fit, else two, else one, then "and 4 more". "Fits" means two lines
+ * at most. The full list is the tooltip whenever some are left out.
+ */
+function fitNameLists(root = document) {
+  for (const el of root.querySelectorAll('.stat-value .name-list')) {
+    const all = JSON.parse(el.dataset.names);
+    const box = el.parentElement;
+    const lineHeight = parseFloat(getComputedStyle(box).lineHeight) || parseFloat(getComputedStyle(box).fontSize) * 1.2;
+    for (let shown = Math.min(3, all.length); shown >= 1; shown--) {
+      el.textContent = shortList(all, shown);
+      const lines = Math.round(box.getBoundingClientRect().height / lineHeight);
+      if (lines <= 2 || shown === 1) break;
+    }
+    if (el.textContent === joinNames(all)) box.removeAttribute('title');
+    else box.title = joinNames(all);
+  }
+}
+let refitSoon = null;
+addEventListener('resize', () => {
+  clearTimeout(refitSoon);
+  refitSoon = setTimeout(() => fitNameLists(), 150);
+});
+// The page's fonts arrive a moment after it shows (wider than the stand-in font): measure again then.
+document.fonts?.addEventListener?.('loadingdone', () => fitNameLists());
+document.fonts?.ready.then(() => fitNameLists());
 
 function movementHTML(m) {
   if (m === null || m === undefined) return '';
@@ -1516,9 +1686,9 @@ async function saveRecord() {
   if (!saved) return;
   toast(coop ? `Saved! ${name}: ${lowerFirst(coopOutcome(record))}.` : `Saved! ${winLine(record)} ${name}.`);
   draft = newDraft(draft);
-  // Put the tournament this game counted for on top of the Leaderboard.
+  // Show the leaderboard of the tournament this game counted for.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
-  location.hash = '#home';
+  location.hash = '#leaderboard';
 }
 
 /**
@@ -1744,7 +1914,7 @@ function renderLibrary(root) {
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>Game library</h1>
+        <h1>${state.libMine && myPerson() && !cards ? 'My library' : 'Game library'}</h1>
       </div>
       <button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>
     </div>
@@ -1764,6 +1934,7 @@ function renderLibrary(root) {
           .map(([v, label]) => `<option value="${v}" ${state.libSort === v ? 'selected' : ''}>${label}</option>`)
           .join('')}
       </select>
+      ${myPerson() && !cards ? `<label class="owner-opt lib-mine"><input type="checkbox" id="lib-mine" ${state.libMine ? 'checked' : ''}><span>Mine</span></label>` : ''}
     </div>
     <div class="lib-grid" id="lib-grid"></div>`;
 
@@ -1776,6 +1947,10 @@ function renderLibrary(root) {
   $('#lib-sort', root).addEventListener('change', (e) => {
     state.libSort = e.target.value;
     renderLibraryGrid();
+  });
+  $('#lib-mine', root)?.addEventListener('change', (e) => {
+    state.libMine = e.target.checked;
+    render(); // the heading changes too
   });
   root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
     el.addEventListener('change', () => {
@@ -2032,7 +2207,8 @@ function renderLibraryGrid() {
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
   const cards = state.libKind === 'cards';
-  const ofKind = state.data.library.filter((g) => isCardGame(g) === cards);
+  const mine = state.libMine && myPerson() && !cards; // "My library": the board games you own
+  const ofKind = state.data.library.filter((g) => isCardGame(g) === cards && (!mine || ownersOf(g).includes(myPerson())));
   const games = ofKind.filter(matches).sort(sorters[state.libSort]);
 
   if (!ofKind.length) {
@@ -3078,7 +3254,7 @@ async function startTournament() {
   toast(`${name} has begun! Good luck, everyone.`);
   if (state.startFromHome) {
     state.startFromHome = false;
-    location.hash = '#home'; // started from the home page: show it there
+    location.hash = '#leaderboard'; // started from a leaderboard: show the new one there
   } else {
     render();
   }
@@ -3512,7 +3688,7 @@ async function unlinkPlayer(personId) {
 function renderClaim(root) {
   const token = localStorage.getItem(INVITE_KEY);
   if (state.mode !== 'db' || !token) {
-    root.innerHTML = emptyState('No invite here', 'Open the invite link you were sent, on this device.', '#home', 'Go to the leaderboard');
+    root.innerHTML = emptyState('No invite here', 'Open the invite link you were sent, on this device.', '#home', 'Go to the front page');
     return;
   }
   if (state.claim?.token !== token) {
@@ -3530,7 +3706,7 @@ function renderClaim(root) {
   const me = myPerson();
   const who = esc(info.invited_by || 'someone');
   const done = (title, text) =>
-    `<section class="card pad claim"><h1>${title}</h1><p>${text}</p><div class="btn-row"><button class="btn primary" data-action="forget-invite">Go to the leaderboard</button></div></section>`;
+    `<section class="card pad claim"><h1>${title}</h1><p>${text}</p><div class="btn-row"><button class="btn primary" data-action="forget-invite">Continue</button></div></section>`;
   if (info.status === 'error') root.innerHTML = done('Couldn’t look up the invite', esc(info.message));
   else if (info.status === 'unknown') root.innerHTML = done('This link doesn’t work', 'Check that the whole link was copied, or ask for a new one.');
   else if (info.status === 'expired') root.innerHTML = done('This invite has expired', `Ask ${who} for a new one.`);
@@ -3578,7 +3754,8 @@ async function claimInvite() {
    Router & global actions
    ========================================================================= */
 const VIEWS = {
-  home: { title: 'Leaderboard', render: renderHome },
+  home: { title: 'Home', render: renderHome },
+  leaderboard: { title: 'Leaderboard', render: renderLeaderboard },
   record: { title: 'Record a game', render: renderRecord },
   history: { title: 'History', render: renderHistory },
   tournaments: { title: 'Tournaments', render: renderTournaments },
@@ -3602,7 +3779,7 @@ function render() {
 
 function route() {
   const hash = location.hash.slice(1);
-  const renamed = { crew: 'players', leaderboard: 'home' }; // old addresses from bookmarks
+  const renamed = { crew: 'players' }; // old addresses from bookmarks
   const name = renamed[hash] ?? hash;
   state.view = VIEWS[name] ? name : 'home';
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
@@ -3652,6 +3829,20 @@ document.addEventListener('click', async (e) => {
       break;
     case 'play-tonight':
       playTonight(id);
+      break;
+    case 'my-library':
+      state.libMine = true;
+      state.libKind = 'board';
+      state.libQuery = '';
+      location.hash = '#library';
+      break;
+    case 'show-player':
+      openPanels.add(`player:${id}`);
+      location.hash = '#players';
+      break;
+    case 'profile-all':
+      state.profileAll = true;
+      render();
       break;
     case 'tonight-roster':
       tonight().coming = rosterIds(tournamentById(id));
@@ -3718,8 +3909,8 @@ document.addEventListener('click', async (e) => {
     case 'show-board':
       state.board = el.dataset.board;
       if (draft) draft.tournaments = null; // the record form follows what's on top of the Leaderboard
-      if (state.view === 'home') render();
-      else location.hash = '#home';
+      if (state.view === 'leaderboard') render();
+      else location.hash = '#leaderboard';
       break;
     case 'add-player-inline':
       addPlayerToNewTournament();

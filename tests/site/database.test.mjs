@@ -45,6 +45,64 @@ test('a visitor reads, but sees no edit buttons and no owners', async () => {
   assert.deepEqual(page.errors, []);
 });
 
+test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
+  const page = await as(ada, '?db=test#home');
+  assert.equal(await page.locator('h1').first().textContent(), 'Ada');
+  assert.equal(await page.locator('.pf-sum').textContent(), '5 games · 3 wins');
+  assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
+  const rows = (await page.locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(rows, [
+    'Weekend Tournament · 2nd of 5 · avg 1.75 ›',
+    'Season Season · 1st of 4 · avg 1.00 ›',
+    'Old cup Tournament, finished · 1st of 2 · avg 1.00 ›',
+  ]);
+  const friends = page.locator('.pf-section', { hasText: 'Friends' });
+  assert.match(await friends.innerText(), /Joined\s+B\s+Ben\s+Not joined yet\s+C\s+Cleo\s+D\s+Dev\s+E\s+Eli\s+F\s+Fay/i);
+  const games = await page.locator('.pf-game .pf-game-text strong').allTextContents();
+  assert.deepEqual(games, ['Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul', 'Azul'], 'newest first');
+  assert.match(await page.locator('.pf-game', { hasText: 'Bomb Busters' }).innerText(), /Completed missions 1–3/);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('My library: only your games, and the Mine switch shows everyone’s', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.click('.pf-library');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#library');
+  assert.equal(await page.locator('h1').textContent(), 'My library');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Wingspan']);
+  await page.locator('#lib-mine').uncheck();
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('h1').textContent(), 'Game library');
+  assert.equal(await page.locator('.lib-card').count(), 7);
+});
+
+test('a tournament on your page opens its leaderboard; a friend opens their card', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.locator('.pf-row', { hasText: 'Season' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#leaderboard');
+  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Season (season)');
+  assert.equal(await page.locator('.standings tbody tr').count(), 4);
+  await go(page, '#home');
+  await page.locator('.pf-friend', { hasText: 'Cleo' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#players');
+  assert.equal(await playerCard(page, 'Cleo').evaluate((d) => d.open), true);
+});
+
+test('the front page for visitors and logins that aren’t a player: sign in, or how to join', async () => {
+  const visitor = await as(null, '?db=test#home');
+  assert.equal(await visitor.locator('h1').textContent(), 'Welcome');
+  assert.equal(await visitor.locator('#email-form').count(), 1);
+  await visitor.click('text=See the tournaments and their leaderboards');
+  await visitor.waitForTimeout(300);
+  assert.equal(await visitor.evaluate(() => location.hash), '#tournaments');
+  const newcomer = await as({ id: await db.login('new@example.test'), email: 'new@example.test' }, '?db=test#home');
+  assert.match(await newcomer.locator('.welcome').innerText(), /signed in as new@example\.test, but not as a player yet/);
+});
+
 test('recording: saved as Ada’s, logged, and a second identical one is questioned', async () => {
   const page = await as(ada);
   const before = await playCount('g-root');
