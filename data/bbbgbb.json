@@ -390,7 +390,8 @@
       ],
       "minPlayers": 3,
       "maxPlayers": 5,
-      "playTime": 60
+      "playTime": 60,
+      "family": "Bohnanza"
     }
   ],
   "games": [
