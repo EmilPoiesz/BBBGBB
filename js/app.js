@@ -3089,6 +3089,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   // A new game belongs to whose library it's added in, else to you (in the shared database); either can be unticked.
   const firstOwner = owner ?? myPerson();
   const owners = new Set(game ? ownersOf(game) : firstOwner ? [firstOwner] : []);
+  ownersAtOpen = new Set(game ? ownersOf(game) : []);
   state.editingGameId = id;
   form.reset();
   $('#game-error').textContent = '';
@@ -3119,11 +3120,15 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   $('#owner-options').innerHTML = listedPlayers([...owners])
     .map(
       (p) => {
-        // Someone with their own login looks after their own library.
-        const theirs = !canManagePerson(p.id);
-        return `<label class="owner-opt ${theirs ? 'is-off' : ''}" ${theirs ? `title="Only ${esc(p.name)} can change ${esc(p.name)}’s library"` : ''}><input type="checkbox" name="owners" value="${esc(p.id)}" ${
-          owners.has(p.id) ? 'checked' : ''
-        } ${theirs ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`;
+        // Someone with their own login looks after their own library: you can add them to a copy you share (a couple's
+        // box), but once they're an owner only they take themselves off.
+        const theirs = !canManagePerson(p.id) && (owners.has(p.id) || !canCoOwn(p.id));
+        const shares = !canManagePerson(p.id) && !theirs;
+        return `<label class="owner-opt ${theirs ? 'is-off' : ''}" ${
+          theirs ? `title="Only ${esc(p.name)} can change ${esc(p.name)}’s library"` : shares ? `title="${esc(p.name)} shares your copy"` : ''
+        }><input type="checkbox" name="owners" value="${esc(p.id)}" ${owners.has(p.id) ? 'checked' : ''} ${theirs ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(
+          p.name
+        )}${twinTag(p.id)}</span></label>`;
       }
     )
     .join('');
@@ -3134,9 +3139,13 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   form.elements.name.focus();
 }
 
+/** A joined player you play with: you can add them as a co-owner of a copy you own (not give them one of their own). */
+const canCoOwn = (pid) => state.mode === 'db' && pid !== myPerson() && isClaimed(pid) && inMyLists(pid);
+
 // While the game dialog is open: which copy each ticked owner has. Owners with the same key share one copy.
 let dialogCopy = new Map();
 let copyKeys = 0;
+let ownersAtOpen = new Set(); // the game's owners when the dialog opened
 const dialogOwners = () => [...document.querySelectorAll('#owner-options input:checked')].map((el) => el.value);
 function dialogCopies() {
   const owners = dialogOwners();
@@ -3149,7 +3158,17 @@ function renderCopyOptions() {
   const box = $('#copy-options');
   const owners = dialogOwners();
   for (const id of [...dialogCopy.keys()]) if (!owners.includes(id)) dialogCopy.delete(id);
-  for (const id of owners) if (!dialogCopy.has(id)) dialogCopy.set(id, `n${++copyKeys}`);
+  // Someone you add who looks after their own library joins the copy of someone you look after (you): one box, shared.
+  const host = owners.find((id) => canManagePerson(id));
+  for (const id of owners) if (!dialogCopy.has(id)) dialogCopy.set(id, !canManagePerson(id) && host ? dialogCopy.get(host) ?? `n${++copyKeys}` : `n${++copyKeys}`);
+  // …and never ends up alone in a copy of their own (say, after you unticked and ticked yourself again).
+  if (host) {
+    for (const id of owners) {
+      if (canManagePerson(id) || ownersAtOpen.has(id)) continue;
+      const key = dialogCopy.get(id);
+      if (!owners.some((o) => canManagePerson(o) && dialogCopy.get(o) === key)) dialogCopy.set(id, dialogCopy.get(host));
+    }
+  }
   box.hidden = owners.length < 2;
   if (box.hidden) {
     box.innerHTML = '';
@@ -3186,8 +3205,11 @@ async function saveGameFromDialog() {
   const roles = readList(editorFor('role'));
   const setup = readSetup();
 
+  const loneCoOwner = dialogCopies().find((copy) => !copy.some((id) => canManagePerson(id)) && copy.some((id) => canCoOwn(id) && !ownersAtOpen.has(id)));
   const problem = !name
     ? 'Give the game a name.'
+    : loneCoOwner
+      ? `${joinNames(loneCoOwner.map(playerName))} can share your copy, not get one of their own: tick yourself too.`
     : duplicate
       ? `${name} is already in the library.`
       : minPlayers && maxPlayers && minPlayers > maxPlayers

@@ -277,3 +277,32 @@ test('a player’s lists: themselves, players they added, and joined players the
   assert.deepEqual(await adminFriends(), ['Ben'], 'in player view: only Ben, who joined and plays with her');
   assert.deepEqual([...page.errors, ...admin.errors], []);
 });
+
+test('a shared box: add a joined player you play with as co-owner; once saved, only they take themselves off', async () => {
+  const page = await as(ben, '?db=test#mylibrary');
+  await page.waitForSelector('.view-head');
+  await page.click('[data-action="add-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  await page.fill('#game-form [name="name"]', 'Catan');
+  const adaOpt = page.locator('#owner-options label.owner-opt', { hasText: 'Ada' }).locator('input');
+  assert.equal(await adaOpt.isDisabled(), false, 'Ada has joined and plays with Ben: he can add her');
+  await adaOpt.check();
+  const copyRow = page.locator('#copy-options .copy-row', { has: page.locator('.copy-name', { hasText: /^Ada$/ }) });
+  assert.match(await copyRow.locator('select option:checked').textContent(), /Shares with Ben/, 'his box, shared');
+  assert.equal(await copyRow.locator('select').isDisabled(), true);
+
+  await page.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input').uncheck();
+  await page.click('#game-form button[type="submit"]');
+  assert.match(await page.locator('#game-error').textContent(), /Ada can share your copy, not get one of their own: tick yourself too\./);
+  await page.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input').check();
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  const copies = (await db.query(`select c.id, array_agg(o.person_id order by o.person_id) owners from public.copies c
+      join public.copy_owners o on o.copy_id = c.id join public.games g on g.id = c.game_id where g.name = 'Catan' group by c.id`)).rows;
+  assert.deepEqual(copies.map((c) => c.owners), [['p-ada', 'p-ben']], 'one copy, co-owned');
+
+  await page.locator('.lib-card', { hasText: 'Catan' }).locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  assert.equal(await page.locator('#owner-options label.owner-opt', { hasText: 'Ada' }).locator('input').isDisabled(), true, 'saved: hers to take off');
+  assert.deepEqual(page.errors, []);
+});

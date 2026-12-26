@@ -70,6 +70,7 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Change or delete a recorded game | No | The ones they recorded | Any in the group |
 | Add a player, add them to the group | No | Yes | Yes |
 | Rename a player, edit their library | No | Themselves, and unclaimed players in their groups | Same |
+| Add someone who has joined as co-owner of a copy (a shared box) | No | Into a copy of theirs, someone they play with; only that person takes themselves off ([migration](../supabase/migrations/20261231000005_co_owners.sql)) | Same |
 | Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
 | Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
 | Change roles, remove members, delete tournaments | No | No | Yes |
