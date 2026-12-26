@@ -857,6 +857,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 #record-form > div:empty { display: none; } /* pickers with nothing to show for this game */
 .tourney-pick .muted { margin: .45rem 0 0; }
 .tourney-pick .owner-opt { padding-left: .6rem; }
+.casual-pick { margin-top: 1rem; }
+.casual-pick .inline-add { margin-top: .6rem; }
 .tourney-pick .field-hint { margin-left: .25rem; }
 .owner-opt em { font-style: normal; font-weight: 600; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .owner-opt.is-off { opacity: .45; cursor: not-allowed; }

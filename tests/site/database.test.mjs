@@ -520,3 +520,37 @@ test('merging: the Merge button on a player’s page, and the name to keep', asy
   assert.equal(await page.locator('h1').first().textContent(), 'Xav', 'the kept player, with the name picked');
   assert.deepEqual(page.errors, []);
 });
+
+test('a game for no tournament: untick them all, pick who played (or add someone new), and it’s saved on its own', async () => {
+  const page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#tournament-picker');
+  while (await page.locator('[data-role="tournament"]:checked').count()) {
+    await page.locator('[data-role="tournament"]:checked').first().click();
+    await page.waitForTimeout(100);
+  }
+  const who = page.locator('.casual-pick');
+  assert.match(await page.locator('.tourney-pick').innerText(), /Nothing ticked: it counts for no tournament/);
+  assert.deepEqual(await who.locator('input:checked').evaluateAll((els) => els.map((e) => e.closest('label').innerText.trim().replace(/^\S+\s+/, ''))), ['Ada (you)']);
+  for (const name of ['Ben', 'Cleo']) await who.locator('label', { hasText: name }).locator('input').check();
+  await page.fill('#casual-new-player', 'Gus');
+  await page.press('#casual-new-player', 'Enter'); // adds Gus, doesn't save the game
+  await page.waitForSelector('#place-grid .place-row:has-text("Gus")');
+  assert.deepEqual(await page.locator('#place-grid .player-cell').allInnerTexts().then((t) => t.map((x) => x.replace(/^\S+\s+/, ''))), ['Ada', 'Ben', 'Cleo', 'Gus']);
+  assert.equal(await page.locator('#place-grid [data-role="sat-out"]').count(), 0, 'untick instead of “Sat out”');
+  assert.equal(await overflow(page), 0);
+
+  await page.selectOption('#record-game', { label: 'Azul' });
+  for (const [name, place] of Object.entries({ Ada: 1, Ben: 2, Cleo: 3, Gus: 4 })) {
+    await page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${place}"])`).click();
+  }
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(800);
+  assert.match(await toast(page), /Saved! Ada wins Azul/);
+  const play = (await db.query(`select p.id, (select count(*)::int from public.play_tournaments t where t.play_id = p.id) n,
+      (select string_agg(q.name, ',' order by r.rank) from public.results r join public.people q on q.id = r.person_id where r.play_id = p.id) who
+    from public.plays p order by p.created_at desc limit 1`)).rows[0];
+  assert.deepEqual([play.n, play.who], [0, 'Ada,Ben,Cleo,Gus'], 'no tournament; Gus is a new player');
+  await go(page, '#mygames');
+  assert.match(await page.locator('.pf-games li').first().innerText(), /Azul/, 'in My games');
+  assert.deepEqual(page.errors, []);
+});

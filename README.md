@@ -4,7 +4,7 @@ Scores, standings and the game library for our board game nights, with friends o
 
 ## Tournaments and seasons
 
-- Every game counts for one or more **tournaments**. Each has its own players and its own leaderboard.
+- A game counts for one or more **tournaments**, or for none. Each tournament has its own players and its own leaderboard. A game for no tournament (untick them all in Record a game, then pick **Who played**, adding someone new if needed) shows in the players' games and in the library, but on no leaderboard.
 - A tournament is short: a game night, a weekend, a Christmas. A **season** is a tournament that runs for months.
 - Start them with **+ New → Start a new tournament**; pick who's in and finish them on the **Tournaments** page (**All tournaments ›** on your page). You can add or remove players at any time.
 - A game counts for the tournaments it's ticked for, and you can only place players who are in all of them. So a family game never touches the friends' season, while a friends' game night can count for both the game night and the season.

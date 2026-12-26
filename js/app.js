@@ -1087,6 +1087,7 @@ function newDraft(previous) {
     gameId: '',
     tournaments: null, // what it counts for; null = the usual pick (defaultCountsFor)
     out: [], // players who sat this game out
+    casual: previous?.casual ?? (myPerson() ? [myPerson()] : []), // no tournament: who played, picked by hand
     places: {}, // playerId → place (1, 2, 3…)
     expansions: null, // expansions used; null = all the expansions owned for the chosen game
     roles: {}, // playerId → role (faction, character…) for games that have them
@@ -1147,8 +1148,9 @@ function countsFor() {
   }
   return kept;
 }
-/** Who can be placed: the players in everything the game counts for. */
+/** Who can be placed: the players in everything the game counts for; with no tournament, the ones picked by hand. */
 function draftPlayers() {
+  if (!countsFor().length) return (draft.casual ?? []).map(playerById).filter(Boolean);
   const [first, ...rest] = countsFor().map(tournamentById);
   const ids = rest.reduce((acc, t) => intersect(acc, rosterIds(t)), rosterIds(first));
   // When editing, keep everyone who played it, even if they've left the tournament since.
@@ -1206,7 +1208,7 @@ function placeCount() {
 
 /** Where the place picker stands: { waiting, problem } while it isn't done, or { results } when it adds up. */
 function checkPlaces() {
-  if (!draftPlayers().length) return { waiting: true, problem: 'Tick what this game counts for.' };
+  if (!draftPlayers().length) return { waiting: true, problem: 'Pick who played.' };
   const playing = draftPlaying();
   const game = gameById(draft.gameId);
   const coop = draftIsCoop();
@@ -1284,10 +1286,6 @@ function renderRecord(root) {
     return;
   }
   const editing = state.editingRecord;
-  if (!editing && !openTournaments().length) {
-    root.innerHTML = emptyState('Nothing running', 'Every game counts for a tournament or a season. Start one first and pick who’s playing.', '#tournaments', 'Start a tournament');
-    return;
-  }
   if (!draft) draft = newDraft();
   const library = [...state.data.library].sort(byName);
 
@@ -1375,6 +1373,14 @@ function renderRecord(root) {
   });
   form.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.role === 'casual') {
+      draft.casual = [...form.querySelectorAll('[data-role="casual"]:checked')].map((el) => el.value);
+      $('#record-error').textContent = '';
+      syncGroup();
+      renderScenarioPicker();
+      renderPlaceGrid();
+      return;
+    }
     if (t.dataset.role === 'tournament') {
       draft.tournaments = [...form.querySelectorAll('[data-role="tournament"]:checked')].map((el) => el.value);
       renderTournamentPicker();
@@ -1466,6 +1472,11 @@ function renderRecord(root) {
     e.preventDefault();
     saveRecord();
   });
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.id !== 'casual-new-player') return;
+    e.preventDefault(); // add the player, don't save the game
+    addCasualPlayer();
+  });
   bindTurnList($('#turn-list', root));
 }
 
@@ -1487,13 +1498,35 @@ function renderTournamentPicker() {
     })
     .join('');
   const hint = !chosen.length
-    ? 'Tick what this game counts for.'
+    ? options
+      ? 'Nothing ticked: it counts for no tournament, only in the players’ games and the library.'
+      : 'No tournament is running, so it counts for none: it shows in the players’ games and the library.'
     : `The players below are the ones in everything it counts for.${blocked ? ' Greyed out: fewer than two players in common.' : ''}`;
   box.innerHTML = `<fieldset class="plain tourney-pick">
     <legend>Counts for</legend>
-    <div class="owner-options">${options}</div>
+    ${options ? `<div class="owner-options">${options}</div>` : ''}
     <p class="muted small">${hint} <a class="field-hint" href="#tournaments">Start a new one</a></p>
+  </fieldset>
+  ${chosen.length ? '' : casualPickHTML()}`;
+}
+
+/** A game for no tournament: who played, from everyone you play with (you first), or someone new. */
+function casualPickHTML() {
+  const picked = new Set(draft.casual ?? []);
+  const people = [...state.data.players].sort((a, b) => (b.id === myPerson()) - (a.id === myPerson()) || byName(a, b));
+  return `<fieldset class="plain casual-pick">
+    <legend>Who played</legend>
+    <div class="owner-options">${people
+      .map((p) => `<label class="owner-opt"><input type="checkbox" data-role="casual" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.id === myPerson() ? `${p.name} (you)` : p.name)}</span></label>`)
+      .join('')}</div>
+    <div class="inline-add add-inline">
+      <input id="casual-new-player" placeholder="Someone new? Type their name" maxlength="40" aria-label="New player’s name" autocomplete="off">
+      <button type="button" class="btn small" data-action="add-casual-player">Add player</button>
+    </div>
   </fieldset>`;
+}
+function addCasualPlayer() {
+  addPlayer($('#casual-new-player').value, (id) => (draft.casual = [...(draft.casual ?? []), id]));
 }
 
 /** One row per player who could have played: a button per place, and "Sat out" for anyone who didn't play. */
@@ -1537,7 +1570,7 @@ function renderPlaceGrid() {
       return `<div class="place-row ${out ? 'is-out' : ''}" data-player="${esc(p.id)}">
         <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
         <div class="place-options" style="--places:${buttons};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s ${letters.length ? 'team' : 'place'}">${options}</div>
-        <label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>
+        ${countsFor().length ? `<label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>` : ''}
         <div class="role-slot"></div>
       </div>`;
     })
@@ -1964,6 +1997,7 @@ function editResult(id) {
     gameId: game.gameId,
     tournaments: [...(game.tournaments ?? [])],
     out: [],
+    casual: [...players],
     places: Object.fromEntries(game.results.filter((r) => r.rank).map((r) => [r.playerId, r.rank])),
     teamOf: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.playerId, r.team])),
     teamPlaces: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.team, r.rank])),
@@ -3906,7 +3940,8 @@ function playTonight(gameId) {
   const best = fits.find((t) => !isSeason(t)) ?? fits[0];
   draft = newDraft(draft);
   draft.gameId = gameId;
-  draft.tournaments = best ? [best.id] : null;
+  draft.tournaments = best ? [best.id] : [];
+  draft.casual = [...coming];
   draft.turnsOn = usedTurnOrder(gameId);
   draft.out = draftPlayers().map((p) => p.id).filter((id) => !coming.includes(id));
   resetDraftScenarios();
@@ -4333,6 +4368,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'unlink-player':
       unlinkPlayer(id);
+      break;
+    case 'add-casual-player':
+      addCasualPlayer();
       break;
     case 'merge-player':
       openMerge(id, el.dataset.keep);
