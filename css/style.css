@@ -64,7 +64,8 @@ main { flex: 1; padding-block: 1.75rem 3.5rem; outline: none; }
 
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 /* Visitors (not signed in as scorekeeper) only see the scores, not the editing controls. */
-body[data-mode="readonly"] .needs-edit { display: none !important; }
+/* Edit buttons: only once the page knows you may edit (no flash while it loads). */
+body:not([data-mode]) .needs-edit, body[data-mode="readonly"] .needs-edit { display: none !important; }
 body:not([data-mode="readonly"]) .readonly-only { display: none !important; }
 /* While a change is being saved, don't allow a second one. */
 body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: none; opacity: .6; }
@@ -114,7 +115,8 @@ body.is-saving [type="submit"], body.is-saving [data-action] { pointer-events: n
 }
 
 .header-tools { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-body[data-source="db"] .files-only { display: none !important; }
+/* The tabs are for local test mode only: hidden until the page knows that's where it is (no flash while it loads). */
+body:not([data-source="files"]) .files-only { display: none !important; }
 .new-btn {
   font: inherit; font-weight: 800; padding: .5rem 1.1rem; border-radius: 999px; cursor: pointer;
   border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);

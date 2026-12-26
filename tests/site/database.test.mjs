@@ -612,3 +612,22 @@ test('My games history: edit (and delete) from your page or the full list, and b
   await page.waitForFunction(() => location.hash === '#mygames');
   assert.deepEqual(page.errors, []);
 });
+
+test('while the page loads, no tabs and no + New flash up', async () => {
+  const page = await as(ada, '?db=test#home');
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route('**/rest/v1/rpc/load_all', async (route) => {
+    await held; // the database answers only when the test says so
+    await route.fallback();
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' }); // a fresh load (the same address with a # wouldn't reload)
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('.tabs').isVisible(), false, 'no History/Tournaments/Library/Players tabs while loading');
+  assert.equal(await page.locator('.new-btn').isVisible(), false, 'no + New before it knows who you are');
+  release();
+  await page.waitForSelector('.pf-head');
+  assert.equal(await page.locator('.new-btn').isVisible(), true, 'then + New, for a player');
+  assert.equal(await page.locator('.tabs').isVisible(), false, 'and never the tabs on the shared database');
+  assert.deepEqual(page.errors, []);
+});
