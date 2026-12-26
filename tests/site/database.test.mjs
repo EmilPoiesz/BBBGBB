@@ -102,7 +102,7 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.ok(menu.y >= button.y + button.height && menu.x >= 0 && menu.x + menu.width <= 345, 'under the button, on the screen');
   await page.keyboard.press('Escape');
   await go(page, '#mylibrary');
-  assert.equal(await page.locator('.site-header .new-btn').isVisible(), true, 'elsewhere, + New is in the top bar');
+  assert.equal(await page.locator('.new-btn:visible').count(), 0, 'no + New on other pages');
   await go(page, '#home');
   assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
   const rows = async () => (await page.locator('.pf-list:visible .pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
@@ -272,6 +272,7 @@ test('+ New: record a game, plan a game night, start a tournament; no tabs', asy
   const page = await as(ada, '?db=test#home');
   assert.equal(await page.locator('.tabs').isVisible(), false, 'the tabs are only for local test mode');
   const pick = async (item) => {
+    await go(page, '#home'); // + New is on your page only
     await page.click('.new-btn:visible');
     await page.locator('#new-menu [role="menuitem"]', { hasText: item }).click();
     await page.waitForTimeout(300);

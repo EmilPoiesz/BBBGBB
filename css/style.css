@@ -122,9 +122,8 @@ body:not([data-source="files"]) .files-only { display: none !important; }
   border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
 }
 .new-btn:hover { transform: translateY(-1px); }
-/* On your page, + New sits by your name instead of in the top bar. */
+/* + New sits by your name on your page (the top bar has it only in local test mode). */
 .pf-new { flex: none; margin-left: auto; }
-body:has(.pf-new) .site-header .new-btn { display: none; }
 .new-menu {
   position: fixed; inset: auto; margin: 0; padding: .4rem; min-width: 15rem; max-width: calc(100vw - 1rem);
   border: var(--border); border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow);
