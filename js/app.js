@@ -241,17 +241,28 @@ function copiesOf(game) {
   }
   return copies;
 }
-/** "Owned by Emil", "Co-owned by Ida & Ken-Jøran", or "2 copies: Inger · Ernesto". */
-/** Who owns a game, on its card: "Co-owned by Ada & Ben", or with more copies a line for each, its owners' faces by their names. */
-function ownersHTML(copies) {
+/** Who owns a game, on its card: "Co-owned by Ada & Ben", or with more copies a line for each, its owners' faces by their
+ * names. A copy of someone who has joined that you're not on: Ask to share (or that you've asked). */
+function ownersHTML(copies, game = null) {
   const faces = (copy) => `<span class="avatar-stack">${copy.map((id) => avatar(id, 'sm')).join('')}</span>`;
   const names = (copy) => esc(joinNames(copy.map(playerName)));
+  const ask = (copy) => {
+    const me = myPerson();
+    const owner = copy.find((id) => isClaimed(id) && id !== me);
+    if (!game || !me || copy.includes(me) || !owner || copy.some((id) => canManagePerson(id))) return '';
+    const asked = requestsOf('out').some((r) => r.kind === 'share' && r.game === game.id && r.person === owner);
+    return asked
+      ? ' <span class="muted small">· asked to share</span>'
+      : ` <button type="button" class="link-btn ask-share" data-action="ask-share" data-id="${esc(game.id)}" data-owner="${esc(owner)}">Ask to share</button>`;
+  };
   if (copies.length === 1) {
-    return `<div class="owners">${faces(copies[0])}<span>${copies[0].length > 1 ? 'Co-owned' : 'Owned'} by ${names(copies[0])}</span></div>`;
+    return `<div class="owners">${faces(copies[0])}<span>${copies[0].length > 1 ? 'Co-owned' : 'Owned'} by ${names(copies[0])}${ask(copies[0])}</span></div>`;
   }
   return `<div class="owners owners-copies"><span class="copies-label">${copies.length} copies</span>
-    <ul class="copy-list">${copies.map((copy) => `<li>${faces(copy)}<span>${names(copy)}</span></li>`).join('')}</ul></div>`;
+    <ul class="copy-list">${copies.map((copy) => `<li>${faces(copy)}<span>${names(copy)}${ask(copy)}</span></li>`).join('')}</ul></div>`;
 }
+/** Requests about games (from the database): [{ id, kind: 'share'|'change', game, game_name, note, direction, person, name }]. */
+const requestsOf = (direction) => (dbRows()?.requests ?? []).filter((r) => !direction || r.direction === direction);
 /** Keep a game's shared copies in step with its owners: only current owners, and only copies two or more share. */
 function tidySharedCopies(game) {
   const owners = game.owners ?? [];
@@ -761,6 +772,7 @@ function renderProfile(root) {
           : ''
       }
     </div>
+    ${gameRequestsHTML()}
     <button type="button" class="card pf-library" data-action="my-library">
       <span class="pf-library-text">
         <span class="exp-label">My games library</span>
@@ -2802,7 +2814,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
         <div class="lib-info">
           ${sub ? `<h3 class="lib-name">${esc(g.name)}</h3>` : `<h2 class="lib-name">${esc(g.name)}</h2>`}
           ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
-          ${copies.length ? ownersHTML(copies) : ''}
+          ${copies.length ? ownersHTML(copies, g) : ''}
         </div>
       </header>
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
@@ -2818,7 +2830,9 @@ function gameCardHTML(g, s, { sub = false } = {}) {
         <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
         <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
       </div>`
-          : ''
+          : myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson())
+            ? `<div class="lib-actions needs-edit"><button class="btn small ghost" data-action="suggest-change" data-id="${esc(g.id)}">Suggest a change</button></div>`
+            : ''
       }
     </div>
   </article>`;
@@ -4409,6 +4423,65 @@ async function claimInvite() {
 }
 
 /* =========================================================================
+   Requests about someone else's games: share their copy, suggest a change
+   ========================================================================= */
+function gameRequestsHTML() {
+  const incoming = requestsOf('in');
+  const outgoing = requestsOf('out');
+  if (!incoming.length && !outgoing.length) return '';
+  const note = (r) => (r.note ? `<span class="rq-note">“${esc(r.note)}”</span>` : '');
+  return `<section class="pf-requests">${incoming
+    .map((r) =>
+      r.kind === 'share'
+        ? `<div class="pf-request">${foundAvatar(r)}<span><strong>${esc(r.name)}</strong> asks to share your copy of <strong>${esc(r.game_name)}</strong>.${note(r)}</span>
+        <span class="btn-row tight"><button type="button" class="btn small primary" data-action="request-yes" data-id="${r.id}">Share it</button>
+        <button type="button" class="btn small ghost" data-action="request-no" data-id="${r.id}">No thanks</button></span></div>`
+        : `<div class="pf-request">${foundAvatar(r)}<span><strong>${esc(r.name)}</strong> suggests a change to <strong>${esc(r.game_name)}</strong>:${note(r)}</span>
+        <span class="btn-row tight"><button type="button" class="btn small primary" data-action="edit-game" data-id="${esc(r.game)}">Edit ${esc(r.game_name)}</button>
+        <button type="button" class="btn small ghost" data-action="request-yes" data-id="${r.id}">Done</button></span></div>`
+    )
+    .join('')}${outgoing
+    .map(
+      (r) => `<p class="pf-asked muted small">${r.kind === 'share' ? `Asked ${esc(r.name)} to share ${esc(r.game_name)}` : `Suggested a change to ${esc(r.game_name)} to ${esc(r.name)}`} (waiting).
+        <button type="button" class="link-btn" data-action="request-cancel" data-id="${r.id}">Cancel</button></p>`
+    )
+    .join('')}</section>`;
+}
+
+async function requestAction(kind, el) {
+  const id = el.dataset.id;
+  const r = (dbRows()?.requests ?? []).find((x) => String(x.id) === id);
+  try {
+    if (kind === 'ask-share') {
+      const owner = el.dataset.owner;
+      const note = prompt(`Ask ${playerName(owner)} to share their copy of ${gameName(id)}. A note for them (optional):`, '');
+      if (note === null) return;
+      await db.askShare(id, owner, note.trim() || null);
+      toast(`Asked ${playerName(owner)} to share ${gameName(id)}.`);
+    } else if (kind === 'suggest-change') {
+      const note = prompt(`What should change about ${gameName(id)}? Its owners get it on their page.`, '');
+      if (note === null) return;
+      if (!note.trim()) return toast('Say what should change.', 'error');
+      await db.suggestChange(id, note.trim());
+      toast(`Sent to the owners of ${gameName(id)}.`);
+    } else if (kind === 'yes') {
+      const result = await db.answerRequest(Number(id), true);
+      toast(result === 'shared' ? `You and ${r?.name} share ${r?.game_name} now.` : 'Marked as done.');
+    } else if (kind === 'no') {
+      await db.answerRequest(Number(id), false);
+      toast(`Said no thanks to ${r?.name}.`);
+    } else {
+      await db.cancelRequest(Number(id));
+      toast('Took it back.');
+    }
+    await refreshFromDatabase();
+    render();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/* =========================================================================
    Finding friends: search players who have joined, ask to be friends
    ========================================================================= */
 const found = new Map(); // the last search results, by id (for their names)
@@ -4834,6 +4907,15 @@ document.addEventListener('click', async (e) => {
     case 'own-game':
       ownGame(id);
       break;
+    case 'ask-share':
+    case 'suggest-change':
+      requestAction(el.dataset.action, el);
+      break;
+    case 'request-yes':
+    case 'request-no':
+    case 'request-cancel':
+      requestAction(el.dataset.action.replace('request-', ''), el);
+      break;
     case 'find-add-new': {
       const name = $('#find-q').value.trim();
       $('#find-dialog').close();
@@ -5132,7 +5214,7 @@ async function refreshWhenFree({ live = false } = {}) {
   state.db.stale = false;
   state.db.staleLive = false;
   try {
-    const seen = () => JSON.stringify([state.data, state.db.rows?.friendships]); // friend requests count too
+    const seen = () => JSON.stringify([state.data, state.db.rows?.friendships, state.db.rows?.requests]); // requests count too
     const before = seen();
     await refreshFromDatabase();
     render();

@@ -124,6 +124,14 @@ Someone who signs in without an invite starts their own player (`start_player`: 
 
 A game someone has already added doesn't need typing in again ([migration](../supabase/migrations/20261231000006_find_games.sql)). As a new game's name is typed (2 letters or more), `search_games` looks through every board game on the site, including ones added by people you don't play with, and returns what each is (name, picture, players, time, family, co-op, how many own it), at most 8, never who owns it or its notes. **Add to my library** (`own_game`) adds a copy of that same game for you, or for someone you look after: one Azul for everyone, so results and Game night find it under one name. Card games aren't anyone's, so they aren't in it.
 
+## Requests about someone else's games
+
+Your library is yours to change; for someone else's, you ask ([migration](../supabase/migrations/20261231000007_requests.sql)):
+
+- **Ask to share** (`ask_share`): on a copy owned by someone who has joined (and you play with), not one you're on. On their page: "Ben asks to share your copy of Wingspan" with **Share it** / **No thanks**. Yes (`answer_request`) puts you on their copy and removes a copy of the same game that's only yours (the same box).
+- **Suggest a change** (`suggest_change`): on a game you can't edit, free text to each owner who has joined. On their page with **Edit …** and **Done**.
+- `requests` has no rules of its own: yours (both ways, with names) come through `load_all`; only these functions and `cancel_request` change it. Each request goes into the change log, so it reaches the other person's page live. It's in the nightly backup.
+
 ## Merging players
 
 The same person often gets added twice: Ben and Cleo each play with Xavier before he joins, and each adds a "Xavier". Merging keeps one player and moves the other's recorded games, tournaments, groups, library, favorites and scenario progress to it; the other is removed ([migration](../supabase/migrations/20261230000001_merge_players.sql), [safety](../supabase/migrations/20261230000002_merge_safety.sql)). Who sees which recorded game doesn't change: that's decided game by game, so after merging Ben's and Cleo's Xaviers each still sees only the games they were in, and Xavier, once he joins, sees all of them.

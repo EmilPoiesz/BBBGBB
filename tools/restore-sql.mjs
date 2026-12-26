@@ -17,7 +17,7 @@ export function restoreSql(rows, { noLogins = false } = {}) {
   const fill = (table) => {
     const list = data[table] ?? [];
     if (!list.length) return `-- ${table}: none`;
-    const identity = table === 'changes' ? ' overriding system value' : '';
+    const identity = table === 'changes' || table === 'requests' ? ' overriding system value' : ''; // ids the database hands out
     return `insert into public.${table}${identity} select * from jsonb_populate_recordset(null::public.${table}, $${tag}$${JSON.stringify(list)}$${tag}$::jsonb);`;
   };
   return `-- BBBGBB: restore a full backup. Replaces everything in the database.${noLogins ? '\n-- Players are unlinked from logins (--no-logins).' : ''}
@@ -28,6 +28,7 @@ ${[...ALL_TABLES].reverse().map((t) => `delete from public.${t};`).join('\n')}
 ${ALL_TABLES.map(fill).join('\n')}
 
 select setval(pg_get_serial_sequence('public.changes', 'id'), coalesce((select max(id) from public.changes), 0) + 1, false);
+select setval(pg_get_serial_sequence('public.requests', 'id'), coalesce((select max(id) from public.requests), 0) + 1, false);
 commit;
 
 select (select count(*) from public.people) as players, (select count(*) from public.plays) as recorded_games,

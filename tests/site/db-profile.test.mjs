@@ -342,3 +342,48 @@ test('adding a game someone already added: it shows as you type, and adds a copy
   assert.equal(await overflow(fresh), 0);
   assert.deepEqual([...page.errors, ...fresh.errors], []);
 });
+
+test('requests: ask to share someone’s copy, they say yes; suggest a change, they mark it done', async () => {
+  await db.value(ben.id, 'select public.own_game($1)', ['g-wing']); // Ben added his own Wingspan, but it's Ada's box too
+  const page = await as(ben, '?db=test#mylibrary');
+  const wing = page.locator('.lib-card', { hasText: 'Wingspan' });
+  await wing.waitFor();
+  await page.evaluate(() => (window.prompt = () => 'We bought it together'));
+  await wing.locator('[data-action="ask-share"]').click(); // on Ada's copy (Dev hasn't joined: Ben looks after his)
+  await page.waitForSelector('.pf-asked, .lib-card :text("asked to share")');
+  assert.match(await toast(page), /Asked Ada to share Wingspan\./);
+  await go(page, '#home');
+  assert.match(await page.locator('.pf-requests').innerText(), /Asked Ada to share Wingspan \(waiting\)/);
+
+  const ada2 = await as(ada, '?db=test#home');
+  const req = ada2.locator('.pf-request', { hasText: 'asks to share' });
+  assert.match(await req.innerText(), /Ben asks to share your copy of Wingspan\.\s+“We bought it together”/);
+  await req.locator('[data-action="request-yes"]').click();
+  await ada2.waitForFunction(() => !document.querySelector('.pf-request'));
+  assert.match(await toast(ada2), /You and Ben share Wingspan now\./);
+  const owners = (await db.query(`select array_agg(o.person_id order by o.person_id) who from public.copies c join public.copy_owners o on o.copy_id = c.id
+      where c.game_id = 'g-wing' group by c.id order by 1`)).rows.map((r) => r.who.join('+'));
+  assert.deepEqual(owners, ['p-ada+p-ben', 'p-dev'], 'one box for Ada and Ben');
+
+  // A game only Ada owns: Ben can't edit it, but can suggest a change.
+  await db.as(ada.id, `insert into public.games (id, name) values ('g-hive', 'Hive')`);
+  await db.as(ada.id, `insert into public.copies (id, game_id) values ('cp-hive', 'g-hive')`);
+  await db.as(ada.id, `insert into public.copy_owners (copy_id, person_id) values ('cp-hive', 'p-ada')`);
+  await go(page, '#library/p-ada');
+  await page.reload();
+  const hive = page.locator('.lib-card', { hasText: 'Hive' });
+  await hive.waitFor();
+  assert.equal(await hive.locator('[data-action="edit-game"]').count(), 0);
+  await page.evaluate(() => (window.prompt = () => 'It’s for 2 players'));
+  await hive.locator('[data-action="suggest-change"]').click();
+  await page.waitForTimeout(300);
+  assert.match(await toast(page), /Sent to the owners of Hive\./);
+  await ada2.reload();
+  const sug = ada2.locator('.pf-request', { hasText: 'suggests a change' });
+  assert.match(await sug.innerText(), /Ben suggests a change to Hive:\s+“It’s for 2 players”/);
+  assert.equal(await sug.locator('[data-action="edit-game"]').textContent(), 'Edit Hive');
+  await sug.locator('[data-action="request-yes"]').click();
+  await ada2.waitForFunction(() => !document.querySelector('.pf-request'));
+  assert.equal(await overflow(ada2), 0);
+  assert.deepEqual([...page.errors, ...ada2.errors], []);
+});

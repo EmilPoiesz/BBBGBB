@@ -197,6 +197,16 @@ export const searchGames = (q) => call('search_games', { q }, 'search');
 /** A copy of that game in your library (or in that of `person`, whom you look after). { copy, name } or { already }. */
 export const ownGame = (game, person = null) => call('own_game', { game, person }, 'add it to the library');
 
+/* ---------- Requests about someone else's games ---------- */
+
+/** Ask `owner` to share their copy of `game` (with a note, or none). */
+export const askShare = (game, owner, note = null) => call('ask_share', { game, owner, note }, 'ask them');
+/** Suggest a change to `game` to its owners who have joined. Returns how many were asked. */
+export const suggestChange = (game, note) => call('suggest_change', { game, note }, 'send it');
+/** Answer a request to you: a share joins them to your copy; a change is done. */
+export const answerRequest = (request, accept) => call('answer_request', { request, accept }, 'answer it');
+export const cancelRequest = (request) => call('cancel_request', { request }, 'take it back');
+
 /* ---------- Merging players: the same person added twice ---------- */
 
 /** Merge `gone` into `keep` (both looked after by you, or `keep` is you), keeping `name`. Returns { person, name }. */
