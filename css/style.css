@@ -122,6 +122,15 @@ body:not([data-source="files"]) .files-only { display: none !important; }
   border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
 }
 .new-btn:hover { transform: translateY(-1px); }
+/* An admin's name opens the player-view switch */
+.pf-name-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-transform: inherit; letter-spacing: inherit; }
+.pf-name-btn:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.pf-mode { margin-top: .25rem; padding: .1rem .55rem; border: 2px dashed var(--ink); border-radius: 999px; background: #fff; font: inherit; font-size: .78rem; font-weight: 800; cursor: pointer; }
+.pf-view { display: grid; gap: .4rem; margin-bottom: 1rem; }
+.pf-view[hidden] { display: none; }
+.pf-view p { margin: 0; }
+.pf-switch { display: inline-flex; align-items: center; gap: .55rem; font-weight: 800; cursor: pointer; width: fit-content; }
+.pf-switch input { width: 1.25rem; height: 1.25rem; min-height: 0; accent-color: var(--ink); }
 /* + New sits by your name on your page (the top bar has it only in local test mode). */
 .pf-new { flex: none; margin-left: auto; }
 .new-menu {

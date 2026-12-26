@@ -666,3 +666,33 @@ test('scenario groups nobody has played: Remove group (groups with recorded game
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });
+
+test('player view: an admin taps their name to see the site as a player does, and back', async () => {
+  await db.as(ben.id, `insert into public.people (id, name) values ('p-kim', 'Kim')`);
+  await db.as(ben.id, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-kim')`);
+  const page = await as(ada, '?db=test#home');
+  const friends = () => page.locator('.pf-friend span').allTextContents();
+  assert.equal((await friends()).includes('Kim'), true, 'the admin sees Ben’s Kim');
+  assert.equal(await page.locator('#pf-view').isVisible(), false);
+  await page.click('.pf-name-btn');
+  assert.equal(await page.locator('#pf-view').isVisible(), true);
+  await page.locator('[data-role="player-view"]').check();
+  await page.waitForSelector('.pf-mode');
+  assert.match(await toast(page), /Player view: the site as a player sees it\./);
+  assert.equal((await friends()).includes('Kim'), false, 'as a player: they never played');
+  await go(page, '#player/p-cleo');
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite'], 'no admin buttons');
+  await page.reload();
+  await page.waitForSelector('.pf-head');
+  await go(page, '#home');
+  assert.equal(await page.locator('.pf-mode').textContent(), 'Player view', 'remembered on this device');
+  await page.click('.pf-mode');
+  await page.locator('[data-role="player-view"]').uncheck();
+  await page.waitForFunction(() => !document.querySelector('.pf-mode'));
+  assert.equal((await friends()).includes('Kim'), true, 'the admin view again');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+
+  const member = await as(ben, '?db=test#home');
+  assert.equal(await member.locator('.pf-name-btn').count(), 0, 'no switch for players');
+});

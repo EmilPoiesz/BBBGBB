@@ -83,7 +83,7 @@ A signed-in player sees only the people they share games with ([migration](../su
 - **Tournaments:** the ones they play in or started. **Recorded games:** the ones they played in or recorded, and every game that counts for a tournament they see.
 - **Games:** the ones nobody owns (card games), the ones they added, the ones someone they see owns, and the ones in recorded games they see. A copy shows only the owners they see.
 - **Favorites and scenario progress:** for people and games they see.
-- **A group's admin** sees everything in the group, to run it.
+- **A group's admin** sees everything in the group, to run it. Tapping their name on their page gives **Player view**: the site loads with `load_all_as_player()` ([migration](../supabase/migrations/20261231000001_player_view.sql)), which applies the same rules as if they weren't an admin, for that one request only, and the site hides admin buttons. Their rights don't change.
 - **Visitors** see nothing: every page is the sign-in page. An invite link still greets the person it's for.
 
 Each rule is worked out once per load (`app_private.visible_people()` and friends return the ids), so it stays quick as the scores grow. Looking after an unclaimed player (renaming them, their library) also needs being able to see them. Saving is unaffected: the site only sends changes to rows it loaded, so rows someone can't see are never touched.

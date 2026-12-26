@@ -118,7 +118,13 @@ function failure(error, doing) {
 }
 
 /** Every row the caller may see, plus { me: { signed_in, person } }. */
-export async function loadAll() {
+export async function loadAll({ asPlayer = false } = {}) {
+  // An admin's player view: what they'd see without being an admin (falls back if the database hasn't got it yet).
+  if (asPlayer) {
+    const { data, error } = await client.rpc('load_all_as_player');
+    if (!error) return data;
+    console.warn('Player view unavailable:', error.message);
+  }
   const { data, error } = await client.rpc('load_all');
   if (error) throw failure(error, 'load the scores');
   return data;

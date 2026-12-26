@@ -29,6 +29,7 @@ const state = {
   returnToRecord: false,
   claim: null,          // the invite page: { token, info } once looked up
   tonight: null,        // Game night: { coming: [ids], time, cards, sort, at }, kept in this browser for the evening
+  playerView: localStorage.getItem('bbbgbb:player-view') === '1', // an admin seeing the site as a player does
   libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
@@ -54,7 +55,9 @@ const dbRows = () => (state.mode === 'db' ? state.db?.rows : null);
 const myPerson = () => dbRows()?.me.person ?? null;
 const isClaimed = (pid) => Boolean(dbRows()?.people.find((p) => p.id === pid)?.claimed);
 const myGroupIds = (role) => (dbRows()?.memberships ?? []).filter((m) => m.person_id === myPerson() && (!role || m.role === role)).map((m) => m.group_id);
-const isAdminOf = (groupId) => myGroupIds('admin').includes(groupId);
+/** In player view (an admin looking at the site as a player), no admin buttons: as if they weren't one. */
+const isAdminOf = (groupId) => !state.playerView && myGroupIds('admin').includes(groupId);
+const runsAGroup = () => myGroupIds('admin').length > 0; // an admin, whichever view they're in
 const sharesGroup = (pid) => (dbRows()?.memberships ?? []).some((m) => m.person_id === pid && myGroupIds().includes(m.group_id));
 /** Their name and their library: yourself, and players without a login who play in a group with you. */
 function canManagePerson(pid) {
@@ -585,7 +588,7 @@ async function saveToDatabase(message) {
 }
 
 async function refreshFromDatabase() {
-  const rows = await db.loadAll();
+  const rows = await db.loadAll({ asPlayer: Boolean(state.playerView && state.db.account) });
   state.db.rows = rows;
   state.data = documentFromRows(rows);
 }
@@ -700,10 +703,29 @@ function renderProfile(root) {
   root.innerHTML = `
     <div class="view-head pf-head" style="--accent:${playerColor(me.id)}">
       <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(me.name))}</div></div>
-      <div><h1 ${me.name.length > 7 ? 'class="long"' : ''}>${esc(me.name)}</h1></div>
+      <div>
+        <h1 ${me.name.length > 7 ? 'class="long"' : ''}>${
+          runsAGroup()
+            ? `<button type="button" class="pf-name-btn" data-action="toggle-view-panel" aria-expanded="false" aria-controls="pf-view">${esc(me.name)}</button>`
+            : esc(me.name)
+        }</h1>
+        ${state.playerView && runsAGroup() ? '<button type="button" class="pf-mode" data-action="toggle-view-panel">Player view</button>' : ''}
+      </div>
       <button type="button" class="new-btn pf-new needs-edit" popovertarget="new-menu" aria-haspopup="menu">+ New</button>
     </div>
 
+    ${
+      runsAGroup()
+        ? `<div class="card pad pf-view" id="pf-view" hidden>
+      <label class="pf-switch"><input type="checkbox" data-role="player-view" ${state.playerView ? 'checked' : ''}><span>Player view</span></label>
+      <p class="muted small">${
+        state.playerView
+          ? 'You see the site as a player does: only the people you play with, and no admin buttons. You’re still the admin: switch off to see everyone again.'
+          : 'You run the group, so you see everyone in it and can fix anything. Switch on to see the site as a player does.'
+      }</p>
+    </div>`
+        : ''
+    }
     <button type="button" class="card pf-library" data-action="my-library">
       <span class="pf-library-text">
         <span class="exp-label">My games library</span>
@@ -740,6 +762,22 @@ function renderProfile(root) {
           : '<p class="muted">No games recorded yet.</p>'
       }
     </section>`;
+  $('[data-role="player-view"]', root)?.addEventListener('change', (e) => setPlayerView(e.target.checked));
+}
+
+/** An admin's switch: see the site as a player does (what the database sends a player, no admin buttons), or not. */
+async function setPlayerView(on) {
+  state.playerView = on;
+  if (on) localStorage.setItem('bbbgbb:player-view', '1');
+  else localStorage.removeItem('bbbgbb:player-view');
+  try {
+    await refreshFromDatabase();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  applyMode();
+  render();
+  toast(on ? 'Player view: the site as a player sees it.' : 'Admin view: everyone in the group, and every fix.');
 }
 
 /* =========================================================================
@@ -4429,6 +4467,13 @@ document.addEventListener('click', async (e) => {
     case 'merge-player':
       openMerge(id, el.dataset.keep);
       break;
+    case 'toggle-view-panel': {
+      const panel = $('#pf-view');
+      if (!panel) break;
+      panel.hidden = !panel.hidden;
+      $('.pf-name-btn')?.setAttribute('aria-expanded', String(!panel.hidden));
+      break;
+    }
     case 'merge-invite':
       mergeInvite();
       break;

@@ -109,3 +109,21 @@ test('card games (nobody owns them) are there for everyone signed in', async () 
   assert.equal((await seen(await db.login())).ids('games').includes('g-cards'), true);
   assert.equal((await seen(null)).games.length, 0, 'not for visitors');
 });
+
+test('player view: an admin loads what a player would see, and is still an admin for everything else', async () => {
+  await db.as(ben, `insert into public.people (id, name) values ('p-kim', 'Kim')`);
+  await db.as(ben, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-kim')`);
+  const asPlayer = async (who) => {
+    const all = await db.value(who, 'select public.load_all_as_player()');
+    return { ...all, names: all.people.map((p) => p.name).sort() };
+  };
+  assert.equal((await seen(ada)).names.includes('Kim'), true, 'as the admin, Ada sees Ben’s Kim');
+  const a = await asPlayer(ada);
+  assert.equal(a.names.includes('Kim'), false, 'as a player she doesn’t: they never played');
+  assert.deepEqual(a.names, ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli', 'Fay', 'Gus', 'Hal'], 'still her tournaments’ players');
+  assert.equal(a.memberships.some((m) => m.person_id === 'p-ada' && m.role === 'admin'), true, 'and still knows she’s the admin');
+  assert.equal((await seen(ada)).names.includes('Kim'), true, 'the next load is the admin’s again');
+  await db.as(ada, `update public.people set name = 'Kimberly' where id = 'p-kim'`); // admin rights unchanged
+  assert.deepEqual((await asPlayer(ben)).names, (await seen(ben)).names, 'for a player it’s their usual view');
+  await assert.rejects(db.value(null, 'select public.load_all_as_player()'), /permission denied/);
+});
