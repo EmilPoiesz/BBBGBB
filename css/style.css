@@ -1176,6 +1176,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .lib-more a { color: var(--blue); }
 .pf-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .pf-section-head a { font-weight: 700; color: var(--blue); white-space: nowrap; }
+.pf-section-head .pf-add { white-space: nowrap; text-decoration: none; }
+.pf-view .btn-row { margin: 0; }
 .pf-done summary { cursor: pointer; font-weight: 700; margin: .2rem 0 .5rem; }
 /* Merging players: the same person added twice */
 .twin-tag { font-style: normal; font-size: .72em; font-weight: 700; color: var(--muted); margin-left: .15rem; white-space: nowrap; }

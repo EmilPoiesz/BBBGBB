@@ -108,10 +108,9 @@ test('live updates: when one player saves, another’s screen follows without re
   assert.match(await watcher.locator('#toast').textContent(), /Someone just saved a change/);
 
   // With a dialog open, the next change waits until it's closed.
-  await go(watcher, '#players');
-  const own = watcher.locator('.player-card', { has: watcher.locator('.lib-name', { hasText: new RegExp(`^${PLAYERS.watcher}$`) }) });
-  await own.locator('summary').click();
-  await own.locator('[data-action="edit-player"]').click();
+  await go(watcher, '#home');
+  await watcher.click('.pf-name-btn');
+  await watcher.locator('#pf-view [data-action="edit-player"]').click();
   await go(recorder, '#history');
   await recorder.selectOption('[data-role="board-filter"]', { label: TOURNAMENT });
   await recorder.locator('.game-card', { hasText: GAME }).first().locator('[data-action="delete-result"]').click();
@@ -125,10 +124,8 @@ test('live updates: when one player saves, another’s screen follows without re
 
 test('invites: a player invites another, a new login claims them, the link is used up', async () => {
   const inviter = await signedIn(PLAYERS.recorder);
-  await go(inviter, '#players');
-  const card = inviter.locator('.player-card', { has: inviter.locator('.lib-name', { hasText: new RegExp(`^${PLAYERS.invitee}$`) }) });
-  await card.locator('summary').click();
-  await card.locator('[data-action="invite-player"]').click();
+  await go(inviter, `#player/${ids[PLAYERS.invitee]}`);
+  await inviter.locator('.pf-actions [data-action="invite-player"]').click();
   await inviter.waitForSelector('#invite-dialog[open]');
   const token = new URL(await inviter.inputValue('#invite-link')).searchParams.get('invite');
   assert.equal((await rpc('invite_info', { token })).status, 'open');

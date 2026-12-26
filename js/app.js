@@ -727,28 +727,29 @@ function renderProfile(root) {
     <div class="view-head pf-head" style="--accent:${playerColor(me.id)}">
       <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(me.name))}</div></div>
       <div>
-        <h1 ${me.name.length > 7 ? 'class="long"' : ''}>${
-          runsAGroup()
-            ? `<button type="button" class="pf-name-btn" data-action="toggle-view-panel" aria-expanded="false" aria-controls="pf-view">${esc(me.name)}</button>`
-            : esc(me.name)
-        }</h1>
+        <h1 ${me.name.length > 7 ? 'class="long"' : ''}><button type="button" class="pf-name-btn" data-action="toggle-view-panel" aria-expanded="false" aria-controls="pf-view">${esc(me.name)}</button></h1>
         ${state.playerView && runsAGroup() ? '<button type="button" class="pf-mode" data-action="toggle-view-panel">Player view</button>' : ''}
       </div>
       <button type="button" class="new-btn pf-new needs-edit" popovertarget="new-menu" aria-haspopup="menu">+ New</button>
     </div>
 
-    ${
-      runsAGroup()
-        ? `<div class="card pad pf-view" id="pf-view" hidden>
-      <label class="pf-switch"><input type="checkbox" data-role="player-view" ${state.playerView ? 'checked' : ''}><span>Player view</span></label>
+    <div class="card pad pf-view" id="pf-view" hidden>
+      ${state.db?.account?.email ? `<p class="muted small">Signed in as <strong>${esc(state.db.account.email)}</strong>.</p>` : ''}
+      <div class="btn-row">
+        <button type="button" class="btn small" data-action="edit-player" data-id="${esc(me.id)}">Edit your player</button>
+        <button type="button" class="btn small ghost" data-action="export">Download a backup</button>
+      </div>
+      ${
+        runsAGroup()
+          ? `<label class="pf-switch"><input type="checkbox" data-role="player-view" ${state.playerView ? 'checked' : ''}><span>Player view</span></label>
       <p class="muted small">${
         state.playerView
           ? 'You see the site as a player does: only the people you play with, and no admin buttons. You’re still the admin: switch off to see everyone again.'
           : 'You run the group, so you see everyone in it and can fix anything. Switch on to see the site as a player does.'
-      }</p>
-    </div>`
-        : ''
-    }
+      }</p>`
+          : ''
+      }
+    </div>
     <button type="button" class="card pf-library" data-action="my-library">
       <span class="pf-library-text">
         <span class="exp-label">My games library</span>
@@ -769,7 +770,7 @@ function renderProfile(root) {
     </section>
 
     <section class="pf-section">
-      ${heading('Friends', '#players', 'All players')}
+      <div class="pf-section-head"><h2>Friends</h2><button type="button" class="link-btn pf-add needs-edit" data-action="add-player">+ Add player</button></div>
       ${joined.length ? `<p class="exp-label">Joined</p><div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
       ${notYet.length ? `<p class="exp-label">Not joined yet</p><div class="pf-friends">${notYet.map(chip).join('')}</div>` : ''}
       ${state.mode === 'db' ? duplicateHintsHTML() : ''}
@@ -4184,9 +4185,8 @@ async function claimInvite() {
     state.claim = null;
     await refreshFromDatabase();
     applyMode();
-    openPanels.add(`player:${myPerson()}`);
     toast(`Welcome, ${name}! You can record games now.`);
-    location.hash = '#players';
+    location.hash = '#home';
   } catch (err) {
     toast(err.message, 'error');
     state.claim = null; // look it up again: it may have expired or been used meanwhile
@@ -4394,6 +4394,7 @@ function route() {
   // On the shared database only players see anything: visitors (and logins not linked to a player yet) get the front
   // page, which is the sign-in page. The address stays, so signing in carries on to it.
   if (state.mode === 'db' && !myPerson() && state.view !== 'claim') state.view = 'home';
+  if (state.mode === 'db' && state.view === 'players') state.view = 'home'; // what it had is on your page and friends' pages
   state.viewParam = param && decodeURIComponent(param);
   state.friendAll = false; // a friend's page starts with the latest games
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it

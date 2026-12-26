@@ -22,12 +22,6 @@ beforeEach(async () => {
   await db.link(ben.id, 'Ben');
 });
 const as = (login, path) => openPage(browser, server.url, { db, login, path });
-const playerCard = (page, name) => page.locator('.player-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) });
-async function cardButtons(page, name) {
-  const card = playerCard(page, name);
-  if (!(await card.evaluate((d) => d.open))) await card.locator('summary').click();
-  return card.locator('.lib-actions button').allTextContents();
-}
 const playCount = async (game) => Number((await db.query('select count(*) n from public.plays where game_id = $1', [game])).rows[0].n);
 
 test('a visitor sees only the sign-in page, whichever page the link is to', async () => {
@@ -370,17 +364,17 @@ test('buttons follow the rules: a member edits only their own games and players 
   await go(page, '#history');
   await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
   assert.equal(await page.locator('.game-card .gc-actions').count(), 0, 'imported games are for admins');
-  await go(page, '#players');
-  assert.deepEqual((await page.locator('.player-card .lib-name').allTextContents()).sort(), ['Ada', 'Ben'], 'Ben’s list: himself and Ada, who joined and plays with him');
-  assert.deepEqual(await cardButtons(page, 'Ben'), ['Edit']);
-  assert.deepEqual(await cardButtons(page, 'Ada'), []);
+  const actions = (p) => p.locator('.pf-actions button').allTextContents();
+  await go(page, '#player/p-ada');
+  assert.deepEqual(await actions(page), [], 'Ada has joined: hers to change');
   await go(page, '#player/p-cleo');
-  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite'], 'no Merge: Ben didn’t add Cleo');
+  assert.deepEqual(await actions(page), ['Edit', 'Invite'], 'no Merge: Ben didn’t add Cleo');
 
   const admin = await as(ada);
-  await go(admin, '#players');
-  assert.deepEqual(await cardButtons(admin, 'Cleo'), ['Edit', 'Invite', 'Merge…', 'Remove']);
-  assert.deepEqual(await cardButtons(admin, 'Ben'), ['Unlink login']);
+  await go(admin, '#player/p-cleo');
+  assert.deepEqual(await actions(admin), ['Edit', 'Invite', 'Merge…', 'Remove']);
+  await go(admin, '#player/p-ben');
+  assert.deepEqual(await actions(admin), ['Unlink login']);
   await go(admin, '#library');
   await admin.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').click();
   const benChip = admin.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input');
@@ -400,9 +394,8 @@ test('a login that isn’t a player yet sees nothing but how to join, on any pag
 
 test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used up', async () => {
   const page = await as(ada);
-  await go(page, '#players');
-  await cardButtons(page, 'Cleo');
-  await playerCard(page, 'Cleo').locator('[data-action="invite-player"]').click();
+  await go(page, '#player/p-cleo');
+  await page.locator('.pf-actions [data-action="invite-player"]').click();
   await page.waitForSelector('#invite-dialog[open]');
   const link = new URL(await page.inputValue('#invite-link'));
   assert.match(await page.locator('#invite-note').textContent(), /It works once, until/);
@@ -420,13 +413,14 @@ test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used
   await cleo.click('[data-action="claim-invite"]');
   await cleo.waitForTimeout(800);
   assert.match(await toast(cleo), /Welcome, Cleo!/);
-  assert.equal(await playerCard(cleo, 'Cleo').locator('.pc-note').textContent(), 'You');
+  await cleo.waitForSelector('.pf-head');
+  assert.equal(await cleo.locator('.pf-head h1').textContent(), 'Cleo', 'on her own page');
   assert.equal((await db.loadAll(ada.id)).people.find((p) => p.name === 'Cleo').claimed, true);
 
   await page.reload();
-  await page.waitForSelector('.player-card');
-  assert.equal(await playerCard(page, 'Cleo').locator('.pc-note').textContent(), 'Joined');
-  assert.deepEqual(await cardButtons(page, 'Cleo'), ['Unlink login']);
+  await page.waitForSelector('.pf-head');
+  assert.match(await page.locator('.pf-sum').textContent(), /^Joined/);
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Unlink login']);
 
   const again = await as(null, path);
   await again.waitForSelector('.claim h1');
@@ -447,8 +441,8 @@ test('Game night, signed in: who brings what', async () => {
 
 test('signing out', async () => {
   const page = await as(ada);
-  await go(page, '#players');
-  await page.click('[data-action="sign-out"]');
+  await go(page, '#home');
+  await page.click('.site-footer [data-action="sign-out"]');
   await page.waitForTimeout(1000);
   await page.waitForSelector('.view-head');
   await go(page, '#players');
@@ -696,7 +690,8 @@ test('player view: an admin taps their name to see the site as a player does, an
   assert.deepEqual(page.errors, []);
 
   const member = await as(ben, '?db=test#home');
-  assert.equal(await member.locator('.pf-name-btn').count(), 0, 'no switch for players');
+  await member.click('.pf-name-btn');
+  assert.equal(await member.locator('[data-role="player-view"]').count(), 0, 'no switch for players');
 });
 
 test('a player’s lists: themselves, players they added, and joined players they play with', async () => {
@@ -724,4 +719,25 @@ test('a player’s lists: themselves, players they added, and joined players the
   await admin.waitForSelector('.pf-mode');
   assert.deepEqual(await adminFriends(), ['Ben'], 'in player view: only Ben, who joined and plays with her');
   assert.deepEqual([...page.errors, ...admin.errors], []);
+});
+
+test('no All players page: your name opens your box (edit yourself, signed in as, backup), and + Add player is by Friends', async () => {
+  const page = await as(ben, '?db=test#players');
+  await page.waitForSelector('.pf-head');
+  assert.equal(await page.locator('.player-card').count(), 0, '#players is your page now');
+  assert.equal(await page.locator('a[href="#players"]:visible').count(), 0, 'no link to it');
+  await page.click('.pf-name-btn');
+  const box = page.locator('#pf-view');
+  assert.match(await box.innerText(), /Signed in as ben@example\.test\./);
+  assert.deepEqual(await box.locator('button').allTextContents(), ['Edit your player', 'Download a backup']);
+  await box.locator('[data-action="edit-player"]').click();
+  await page.waitForSelector('#player-dialog[open]');
+  assert.equal(await page.inputValue('#player-form [name="name"]'), 'Ben');
+  await page.click('#player-dialog [data-action="close-dialog"]');
+  await page.click('.pf-section-head [data-action="add-player"]');
+  await page.waitForSelector('#player-dialog[open]');
+  assert.equal(await page.inputValue('#player-form [name="name"]'), '', 'a new player');
+  await page.click('#player-dialog [data-action="close-dialog"]');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
 });
