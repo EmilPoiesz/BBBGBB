@@ -109,6 +109,12 @@ function canAdminTournament(t) {
   const row = dbRows()?.tournaments.find((x) => x.id === t.id);
   return !row || isAdminOf(row.group_id);
 }
+/** Finishing a tournament (crowning its winner) or reopening it: whoever started it, and the group's admins. */
+function canFinishTournament(t) {
+  if (!canEdit()) return false;
+  const row = dbRows()?.tournaments.find((x) => x.id === t.id);
+  return !row || Boolean(row.started_by_me) || isAdminOf(row.group_id);
+}
 function canAdminPerson(pid) {
   if (!canEdit()) return false;
   return !dbRows() || (dbRows().memberships ?? []).some((m) => m.person_id === pid && isAdminOf(m.group_id));
@@ -1053,7 +1059,7 @@ function boardSectionHTML(t) {
   }
   // Finishing comes last on the page, out of the way until the night is over.
   const finish =
-    t.open && !isSeason(t)
+    t.open && !isSeason(t) && canFinishTournament(t)
       ? `<div class="finish-row needs-edit">
           <button class="btn" data-action="finish-tournament" data-id="${esc(t.id)}">Finish &amp; crown the winner</button>
           <p class="muted small">After this, new games stop counting for ${esc(t.name)}.</p>
@@ -3620,9 +3626,11 @@ function tournamentCardHTML(t) {
     <div class="btn-row tight">
       <button class="btn small" data-action="show-board" data-board="${esc(t.id)}">Leaderboard</button>
       ${
-        t.open
-          ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish</button>`
-          : `<button class="btn small ghost needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>`
+        !canFinishTournament(t)
+          ? ''
+          : t.open
+            ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish</button>`
+            : `<button class="btn small ghost needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>`
       }
       ${canAdminTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : ''}
     </div>
@@ -3698,7 +3706,7 @@ async function startTournament() {
         sameDay.length === 1 ? 'it' : 'them'
       } towards ${name} too?`
     );
-  const replaces = kind === 'season' ? openTournaments().filter((t) => isSeason(t) && sameIds(rosterIds(t), players)) : [];
+  const replaces = kind === 'season' ? openTournaments().filter((t) => isSeason(t) && sameIds(rosterIds(t), players) && canFinishTournament(t)) : [];
   const finishOld = replaces.length > 0 && confirm(`Finish ${joinNames(replaces.map((t) => t.name))} now that ${name} starts? It stays viewable.`);
 
   const id = store.newId(kind === 'season' ? 's' : 't');
@@ -3725,6 +3733,7 @@ async function startTournament() {
 async function finishTournament(id) {
   const t = tournamentById(id);
   if (!t) return;
+  if (!canFinishTournament(t)) return toast(`Only whoever started ${t.name}, or an admin, can finish it.`, 'error');
   const games = tournamentGames(id).length;
   const leaders = tournamentLeaders(id);
   const question = games
@@ -3743,6 +3752,7 @@ async function finishTournament(id) {
 async function reopenTournament(id) {
   const t = tournamentById(id);
   if (!t) return;
+  if (!canFinishTournament(t)) return toast(`Only whoever started ${t.name}, or an admin, can reopen it.`, 'error');
   const saved = await persist(`Reopen ${kindName(t)} ${t.name}`, (data) => {
     const x = data.tournaments.find((y) => y.id === id);
     if (x) x.open = true;

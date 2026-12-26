@@ -71,9 +71,10 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Add a player, add them to the group | No | Yes | Yes |
 | Rename a player, edit their library | No | Themselves, and unclaimed players in their groups | Same |
 | Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
+| Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
 | Change roles, remove members, delete tournaments | No | No | Yes |
 
-A player's `account_id` can never be set by an ordinary edit; claiming goes through an invite (step 3). Games recorded before the move have no recorder, so only admins can change them.
+Finishing is guarded in the database itself ([migration](../supabase/migrations/20261231000004_tournament_finish.sql)): a trigger refuses changing a tournament between running and finished unless you started it or run its group; the tournaments from before count as started by the group's admin. A player's `account_id` can never be set by an ordinary edit; claiming goes through an invite (step 3). Games recorded before the move have no recorder, so only admins can change them.
 
 ### Who sees what
 

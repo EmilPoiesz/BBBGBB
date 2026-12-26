@@ -57,10 +57,14 @@ class Database {
   }
   /** As the database owner (like the Supabase SQL Editor): the rules don't apply. */
   query(sql, params) {
-    return this.serial(() => this.pg.query(sql, params));
+    return this.serial(async () => {
+      await this.pg.query(`select set_config('request.jwt.claim.sub', '', false)`); // no login, like the SQL Editor
+      return this.pg.query(sql, params);
+    });
   }
   exec(sql) {
     return this.serial(async () => {
+      await this.pg.query(`select set_config('request.jwt.claim.sub', '', false)`);
       try {
         return await this.pg.exec(sql);
       } catch (err) {

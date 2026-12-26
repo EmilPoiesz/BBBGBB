@@ -12,7 +12,7 @@ Scores, standings and the game library for our board game nights, with friends o
 - **+ New**, next to your name on your page, is where things start: **Record a game**, **Plan a game night**, **Start a new tournament**. (Local test mode, which has no logins and so no page of your own, has + New in the top bar instead, with tabs for History, Tournaments, Library and Players.)
 - **Leaderboards:** tap a tournament (on your page or the Tournaments page) to see its leaderboard; its **History** button lists its games. Its **Showing** menu switches to another one: running ones first, then finished ones. History has the same menu. (In local test mode, without logins, the banner leads to the leaderboard.)
 - Made a mistake? On **History**, the scorekeeper can **Edit** a game (date, game, places, who sat out, what it counts for, roles, setup, notes) or **Delete** it, even after its tournament has finished.
-- **Finish** a tournament to crown the winner. After that, new games stop counting for it.
+- **Finish** a tournament to crown the winner. After that, new games stop counting for it. Only whoever started it can finish or reopen it (and a group's admin).
 
 ## Scoring
 

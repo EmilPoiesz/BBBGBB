@@ -790,3 +790,22 @@ test('finding friends: start as a player without an invite, search joined player
   assert.equal(await overflow(page), 0);
   assert.deepEqual([...page.errors, ...benPage.errors], []);
 });
+
+test('Finish & crown the winner (and Reopen): for whoever started the tournament, and admins', async () => {
+  await db.as(ben.id, `insert into public.tournaments (id, group_id, name) values ('t-bens', 'grp-bbbgbb', 'Ben’s night')`);
+  await db.as(ben.id, `insert into public.roster (tournament_id, person_id) values ('t-bens', 'p-ben'), ('t-bens', 'p-ada')`);
+  const buttons = (page, name) => page.locator('.tourney-card', { hasText: name }).locator('.btn-row button').allTextContents();
+  const page = await as(ben, '?db=test#tournaments');
+  await page.waitForSelector('.tourney-card');
+  assert.deepEqual(await buttons(page, 'Weekend'), ['Leaderboard'], 'not his: no Finish');
+  assert.deepEqual(await buttons(page, 'Ben’s night'), ['Leaderboard', 'Finish'], 'his own');
+  await page.locator('.tourney-card', { hasText: 'Weekend' }).locator('[data-action="show-board"]').click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.finish-row').count(), 0, 'no Finish & crown the winner on Weekend');
+
+  const admin = await as(ada, '?db=test#tournaments');
+  await admin.waitForSelector('.tourney-card');
+  assert.deepEqual(await buttons(admin, 'Weekend'), ['Leaderboard', 'Finish', 'Delete']);
+  assert.deepEqual(await buttons(admin, 'Ben’s night'), ['Leaderboard', 'Finish', 'Delete'], 'an admin may');
+  assert.deepEqual([...page.errors, ...admin.errors], []);
+});

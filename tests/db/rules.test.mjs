@@ -84,3 +84,27 @@ test('load_all tells who you are, without login ids', async () => {
   assert.equal(mine.people.find((p) => p.name === 'Ada').claimed, true);
   assert.equal('account_id' in mine.people[0], false);
 });
+
+test('finishing or reopening a tournament: whoever started it, or an admin; who started it never changes', async () => {
+  const finish = (who, id, open = false) => db.as(who, `update public.tournaments set open = $2 where id = $1`, [id, open]);
+  await db.as(ben, `insert into public.tournaments (id, group_id, name) values ('t-bens', 'grp-bbbgbb', 'Ben’s night')`);
+  const started = async (who) => (await db.loadAll(who)).tournaments.filter((t) => t.started_by_me).map((t) => t.id);
+  assert.deepEqual(await started(ben), ['t-bens']);
+  await assert.rejects(finish(ben, 't-weekend'), /Only whoever started Weekend, or an admin, can finish it\./);
+  await finish(ben, 't-bens'); // his own
+  await finish(ben, 't-bens', true); // and reopen it
+  await finish(ada, 't-bens'); // the admin can too
+  await assert.rejects(finish(ben, 't-bens', true).then(() => finish(ben, 't-old', true)), /can reopen it/);
+  await db.as(ben, `update public.tournaments set name = 'Renamed', created_by = null where id = 't-bens'`);
+  assert.deepEqual(await started(ben), ['t-bens'], 'renaming is fine; who started it stays');
+  await db.query(`update public.tournaments set open = true where id = 't-weekend'`); // no login (the SQL Editor): allowed
+});
+
+test('the tournaments from before count as started by the group’s admin', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { REPO } = await import('../helpers/database.mjs');
+  await db.exec(readFileSync(join(REPO, 'supabase/migrations/20261231000004_tournament_finish.sql'), 'utf8').split('-- Running ↔ finished')[0]);
+  const started = (await db.loadAll(ada)).tournaments.filter((t) => t.started_by_me).map((t) => t.id).sort();
+  assert.deepEqual(started.filter((id) => ['s-season', 't-old', 't-weekend'].includes(id)), ['s-season', 't-old', 't-weekend']);
+});
