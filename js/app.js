@@ -2117,13 +2117,6 @@ function libraryStats() {
   );
 }
 
-/** The family chip on a library card: tapping it shows the whole family. */
-function familyChip(g) {
-  const family = familyOf(g);
-  if (!family) return '';
-  return `<button type="button" class="chip family" data-action="show-family" data-family="${esc(family)}" title="Show the ${esc(family)} family">${esc(family)} family</button>`;
-}
-
 /**
  * The Library: everyone's board games and the card games. With an owner, one person's games library (yours from your
  * page, a friend's from theirs): only the board games they own (card games need only a deck, so they aren't
@@ -2445,7 +2438,8 @@ function renderLibraryGrid() {
   const own = state.libOwner; // one person's games library: the board games they own
   const cards = !own && state.libKind === 'cards';
   const ofKind = state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own)));
-  const games = ofKind.filter(matches).sort(sorters[own ? state.mySort : state.libSort] ?? byName);
+  const sort = own ? state.mySort : state.libSort;
+  const games = ofKind.filter(matches).sort(sorters[sort] ?? byName);
 
   if (!ofKind.length) {
     grid.className = '';
@@ -2464,57 +2458,92 @@ function renderLibraryGrid() {
     return;
   }
 
-  grid.innerHTML = games
-    .map((g) => {
-      const s = stats.get(g.id);
-      const copies = copiesOf(g);
-      const players = playerRange(g);
-      const card = isCardGame(g);
-      const chips = [
-        players,
-        g.playTime ? `~${g.playTime} min` : '',
-        card ? plural(g.decks ?? 1, 'deck') : '',
-        card && g.jokers ? 'Jokers' : '',
-        isCoopGame(g) ? 'Co-op' : '',
-        teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
-        g.winnerOnly ? 'Winner only' : '',
-      ].filter(Boolean);
-      const thumb = card
-        ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
-        : g.image
-          ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
-          : thumbFallback(g.name);
-      return `<article class="card lib-card" style="--accent:${gameColor(g.id)}">
-        <div class="lib-band"></div>
-        ${heartHTML(g)}
-        <div class="lib-body">
-          <header class="lib-head">
-            <div class="lib-thumb">${thumb}</div>
-            <div class="lib-info">
-              <h2 class="lib-name">${esc(g.name)}</h2>
-              ${chips.length || familyOf(g) ? `<div class="chips">${familyChip(g)}${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
-              ${copies.length ? `<div class="owners"><span class="copy-stacks">${copies.map((c) => `<span class="avatar-stack">${c.map((id) => avatar(id, 'sm')).join('')}</span>`).join('')}</span><span>${esc(ownershipText(copies))}</span></div>` : ''}
-            </div>
-          </header>
-          ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
-          ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
-          ${scenarioBoxHTML(g)}
-          ${gameBoardHTML(s)}
-          ${roleStatsHTML(g, s.games)}
-          ${turnStatsHTML(s.games)}
-          ${setupStatsHTML(s.games)}
-          ${
-            canEditGame(g)
-              ? `<div class="lib-actions needs-edit">
-            <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
-            <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
-          </div>`
-              : ''
-          }
+  // A family is one card with its games inside, where its first game would be (A–Z: under the family's own name).
+  const entries = [];
+  const familyEntries = new Map();
+  for (const g of games) {
+    const family = familyOf(g);
+    if (!family) {
+      entries.push({ name: g.name, games: [g] });
+      continue;
+    }
+    const key = family.toLowerCase();
+    if (!familyEntries.has(key)) {
+      familyEntries.set(key, { name: family, family, games: [] });
+      entries.push(familyEntries.get(key));
+    }
+    familyEntries.get(key).games.push(g);
+  }
+  if (sort === 'name') entries.sort(byName);
+  grid.innerHTML = entries.map((e) => (e.family ? familyCardHTML(e.family, e.games, stats) : gameCardHTML(e.games[0], stats.get(e.games[0].id)))).join('');
+}
+
+/** A family's card: its name, how many games and plays, and a sub-card for each of its games. */
+function familyCardHTML(family, games, stats) {
+  const plays = games.reduce((n, g) => n + stats.get(g.id).plays, 0);
+  return `<article class="card fam-card" style="--accent:${gameColor(`family:${family.toLowerCase()}`)}">
+    <div class="lib-band"></div>
+    <div class="lib-body">
+      <header class="lib-head fam-head">
+        <div class="lib-thumb fam-thumb">${thumbFallback(family)}</div>
+        <div class="lib-info">
+          <h2 class="fam-name">${esc(family)}</h2>
+          <div class="chips"><span class="chip family">Family</span><span class="chip">${plural(games.length, 'game')}</span>${plays ? `<span class="chip">${plural(plays, 'play')}</span>` : ''}</div>
         </div>
-      </article>`;
-    })
-    .join('');
+      </header>
+      <div class="fam-games">${games.map((g) => gameCardHTML(g, stats.get(g.id), { sub: true })).join('')}</div>
+    </div>
+  </article>`;
+}
+
+/** A game's card: picture, facts, owners, expansions, standings and stats. sub: inside its family's card. */
+function gameCardHTML(g, s, { sub = false } = {}) {
+  const copies = copiesOf(g);
+  const players = playerRange(g);
+  const card = isCardGame(g);
+  const chips = [
+    players,
+    g.playTime ? `~${g.playTime} min` : '',
+    card ? plural(g.decks ?? 1, 'deck') : '',
+    card && g.jokers ? 'Jokers' : '',
+    isCoopGame(g) ? 'Co-op' : '',
+    teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
+    g.winnerOnly ? 'Winner only' : '',
+  ].filter(Boolean);
+  const thumb = card
+    ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
+    : g.image
+      ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
+      : thumbFallback(g.name);
+  return `<article class="card lib-card${sub ? ' lib-sub' : ''}" style="--accent:${gameColor(g.id)}">
+    <div class="lib-band"></div>
+    ${heartHTML(g)}
+    <div class="lib-body">
+      <header class="lib-head">
+        <div class="lib-thumb">${thumb}</div>
+        <div class="lib-info">
+          ${sub ? `<h3 class="lib-name">${esc(g.name)}</h3>` : `<h2 class="lib-name">${esc(g.name)}</h2>`}
+          ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
+          ${copies.length ? `<div class="owners"><span class="copy-stacks">${copies.map((c) => `<span class="avatar-stack">${c.map((id) => avatar(id, 'sm')).join('')}</span>`).join('')}</span><span>${esc(ownershipText(copies))}</span></div>` : ''}
+        </div>
+      </header>
+      ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
+      ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
+      ${scenarioBoxHTML(g)}
+      ${gameBoardHTML(s)}
+      ${roleStatsHTML(g, s.games)}
+      ${turnStatsHTML(s.games)}
+      ${setupStatsHTML(s.games)}
+      ${
+        canEditGame(g)
+          ? `<div class="lib-actions needs-edit">
+        <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
+        <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
+      </div>`
+          : ''
+      }
+    </div>
+  </article>`;
 }
 
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'of', 'the', 'to', 'in', 'on', 'for']);
@@ -4155,11 +4184,6 @@ document.addEventListener('click', async (e) => {
       break;
     case 'remove-game':
       removeGame(id);
-      break;
-    case 'show-family':
-      state.libQuery = el.dataset.family;
-      $('#lib-search').value = state.libQuery;
-      renderLibraryGrid();
       break;
     case 'toggle-scenario':
       if (canEdit()) toggleScenario(id, Number(el.dataset.n), el.dataset.campaign || null);

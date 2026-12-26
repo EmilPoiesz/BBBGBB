@@ -515,6 +515,20 @@ legend { padding: 0 .4rem; }
 .fav-theirs { cursor: default; }
 .fav-theirs:hover svg { transform: none; }
 .lib-card:has(.fav-btn) .lib-info { padding-right: 2.2rem; }
+/* A family: one card, with a lighter sub-card for each of its games */
+.fam-card { overflow: hidden; }
+.fam-card > .lib-body { padding: .9rem .75rem .8rem; }
+.fam-head { padding: 0 .4rem; }
+.fam-thumb { width: 3.6rem; }
+.fam-thumb .lib-fallback { font-size: 1.2rem; }
+.fam-name { font-size: 1.35rem; font-weight: 800; overflow-wrap: anywhere; }
+.fam-games { display: grid; gap: .75rem; }
+.lib-sub { border-width: 2px; border-radius: 14px; box-shadow: none; background: #fff; }
+.lib-sub .lib-band { height: 9px; border-bottom-width: 2px; }
+.lib-sub .lib-body { padding: .8rem .85rem .85rem; }
+.lib-sub .lib-thumb { width: 4.4rem; }
+.lib-sub .lib-name { font-size: 1.1rem; }
+.lib-sub .fav-btn { top: .7rem; right: .35rem; }
 .lib-band {
   height: 14px;
   border-bottom: var(--border);
@@ -735,9 +749,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-choice .exp-list { margin: 0; }
 .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .75rem; }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
-.chip.family { background: #fff; font: inherit; font-size: .76rem; font-weight: 700; color: var(--ink); cursor: pointer; border-style: dashed; }
+.chip.family { background: #fff; border-style: dashed; }
 .chip.family::before { content: '⌂ '; }
-.chip.family:hover { background: var(--paper-2); }
 /* Solo record on a library card: one line per player */
 .game-board .solo-list { list-style: none; margin: 0; padding: .5rem .65rem; display: grid; gap: .4rem; }
 .solo-row { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; font-size: .9rem; }

@@ -103,8 +103,26 @@ test('the library: copies, families and card games', async () => {
   const card = (name) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: name }) });
   assert.match(await card('Azul').locator('.owners').innerText(), /Co-owned by Ada & Ben/);
   assert.match(await card('Wingspan').locator('.owners').innerText(), /2 copies: Dev · Ada/);
-  await card('Al Cabohne').locator('[data-action="show-family"]').click();
-  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne']);
+  // A family is one card, with a sub-card for each of its games.
+  const family = page.locator('.fam-card', { has: page.locator('.fam-name', { hasText: 'Bohnanza' }) });
+  assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne']);
+  await page.click('[data-action="add-game"]');
+  await page.fill('#game-form [name="name"]', 'Ladybohn');
+  await page.fill('#game-form [name="family"]', 'bohnanza'); // joins Bohnanza, whatever the capitals
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  assert.equal(await page.locator('.fam-card').count(), 1, 'still one card for the family');
+  assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne', 'Ladybohn']);
+  assert.match(await family.locator('.fam-head').innerText(), /Family\s+2 games\s+1 play/);
+  assert.equal(await family.locator('.lib-sub .fav-btn, .lib-sub [data-action="edit-game"]').count() > 0, true, 'each game keeps its own buttons');
+  // A–Z: under the family's name (B), not its first game's (A); searching for one game shows just that one in its family.
+  await page.selectOption('#lib-sort', 'name');
+  const order = async () => page.locator('#lib-grid > article').evaluateAll((els) => els.map((el) => el.querySelector('.fam-name, .lib-name').textContent));
+  assert.deepEqual(await order(), ['Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
+  await page.fill('#lib-search', 'lady');
+  await page.locator('#lib-search').dispatchEvent('input');
+  assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Ladybohn']);
+  assert.equal(await overflow(page), 0);
   await page.locator('input[name="lib-kind"][value="cards"]').check({ force: true });
   await page.waitForTimeout(200);
   await page.fill('#lib-search', '');
