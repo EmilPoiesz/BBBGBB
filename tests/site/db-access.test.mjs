@@ -229,3 +229,20 @@ test('finding friends: start as a player without an invite, search joined player
   assert.equal(await overflow(page), 0);
   assert.deepEqual([...page.errors, ...benPage.errors], []);
 });
+
+test('in Player view an admin still edits their own history: games from before the move count as theirs', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { REPO } = await import('../helpers/database.mjs');
+  const page = await as(ada, '?db=test#home');
+  await page.click('.pf-name-btn');
+  await page.locator('[data-role="player-view"]').check();
+  await page.waitForSelector('.pf-mode');
+  await go(page, '#mygames');
+  assert.equal(await page.locator('.pf-editable').count(), 0, 'before: recorded by nobody, so only for an admin (not in Player view)');
+  await db.exec(readFileSync(join(REPO, 'supabase/migrations/20261231000008_imported_plays.sql'), 'utf8'));
+  await page.reload();
+  await page.waitForSelector('.pf-games');
+  assert.equal(await page.locator('.pf-editable').count(), 5, 'after: all five are hers, in Player view too');
+  assert.deepEqual(page.errors, []);
+});

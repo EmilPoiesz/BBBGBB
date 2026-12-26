@@ -123,3 +123,19 @@ test('sharing a copy: add a joined player you play with to a copy of yours; only
   await db.as(ada, `insert into public.copy_owners (copy_id, person_id) values ('cp-adas', $1)`, [ids.Ada]);
   await assert.rejects(db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-adas', $1)`, [ids.Ben]), /row-level security/, 'nobody puts themselves on someone else’s box');
 });
+
+test('games recorded before the move count as recorded by the group’s admin: theirs to edit, versions unchanged', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { REPO } = await import('../helpers/database.mjs');
+  const versions = async () => (await db.query(`select id, version from public.plays where id like 'r-_' order by id`)).rows;
+  const before = await versions();
+  await db.exec(readFileSync(join(REPO, 'supabase/migrations/20261231000008_imported_plays.sql'), 'utf8'));
+  assert.deepEqual(await versions(), before, 'no new versions');
+  const mine = (await db.loadAll(ada)).plays.filter((p) => /^r-\d$/.test(p.id)).map((p) => p.recorded_by_person);
+  assert.equal(mine.every((p) => p === ids.Ada), true, 'recorded by Ada, the admin');
+  assert.equal(await db.value(ada, `select app_private.can_edit_play('r-1')`), true);
+  assert.equal(await db.value(ben, `select app_private.can_edit_play('r-1')`), false, 'still not Ben’s');
+  await db.as(ada, `update public.plays set notes = 'x', recorded_by = null where id = 'r-1'`);
+  assert.equal((await db.loadAll(ada)).plays.find((p) => p.id === 'r-1').recorded_by_person, ids.Ada, 'and it doesn’t change again');
+});
