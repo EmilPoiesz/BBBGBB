@@ -2137,9 +2137,16 @@ function renderLibrary(root, { owner = null } = {}) {
   const sort = own ? state.mySort : state.libSort;
   const nBoard = boardGames().length;
   const nCards = state.data.library.length - nBoard;
+  // Back to the page the library belongs to: yours, or the friend's (which needs you signed in).
+  const back = mine
+    ? '<a class="back-link" href="#home">‹ Your page</a>'
+    : own && myPerson()
+      ? `<a class="back-link" href="#player/${encodeURIComponent(own)}">‹ ${esc(playerName(own))}’s page</a>`
+      : '';
   root.innerHTML = `
     <div class="view-head">
       <div>
+        ${back}
         <h1>${own ? (mine ? 'My games library' : `${esc(playerName(own))}’s games library`) : 'Game library'}</h1>
       </div>
       ${!own || canManagePerson(own) ? `<button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>` : ''}
@@ -4007,6 +4014,9 @@ function applyMode() {
   // Edit buttons show only for those who can edit (in the database: a login linked to a player).
   document.body.dataset.mode = canEdit() ? state.mode : 'readonly';
   document.body.dataset.source = state.mode === 'db' ? 'db' : 'files'; // the shared database has your page instead of tabs
+  // Sign out at the bottom of every page, while signed in.
+  const footer = $('#footer-account');
+  if (footer) footer.hidden = !(state.mode === 'db' ? state.db?.account : state.mode === 'github');
 }
 
 function render() {

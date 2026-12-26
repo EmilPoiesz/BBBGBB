@@ -45,6 +45,22 @@ test('a visitor reads, but sees no edit buttons and no owners', async () => {
   assert.deepEqual(page.errors, []);
 });
 
+test('Sign out at the bottom of every page, while signed in', async () => {
+  const visitor = await as(null);
+  assert.equal(await visitor.locator('#footer-account').isVisible(), false, 'nothing to sign out of');
+  const page = await as(ada, '?db=test#library/p-cleo');
+  const button = page.locator('.site-footer [data-action="sign-out"]');
+  assert.equal(await button.isVisible(), true);
+  await go(page, '#home');
+  assert.equal(await button.isVisible(), true, 'on your page too');
+  await button.click();
+  await page.waitForSelector('.welcome');
+  assert.match(page.dialogs.at(-1), /Sign out on this device\?/);
+  assert.equal(await button.isVisible(), false, 'signed out: the sign-in page, and no button');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual([...visitor.errors, ...page.errors], []);
+});
+
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
   assert.equal(await page.locator('h1').first().textContent(), 'Ada');
@@ -141,6 +157,16 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await ben.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').count(), 1);
   assert.equal(await ben.locator('.lib-card', { hasText: 'Pairs Game' }).locator('[data-action="edit-game"]').count(), 0);
   assert.equal(await overflow(ben), 0);
+  // Back to Ben's page from his library, and to your own page from yours.
+  assert.equal(await ben.locator('.back-link').textContent(), '‹ Ben’s page');
+  await ben.click('.back-link');
+  await ben.waitForSelector('.pf-head');
+  assert.equal(await ben.evaluate(() => location.hash), '#player/p-ben');
+  await go(ben, '#mylibrary');
+  assert.equal(await ben.locator('.back-link').textContent(), '‹ Your page');
+  await ben.click('.back-link');
+  await ben.waitForSelector('.pf-head');
+  assert.equal(await ben.evaluate(() => location.hash), '#home');
   assert.deepEqual([...page.errors, ...ben.errors], []);
 });
 

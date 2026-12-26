@@ -993,6 +993,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 
 /* ---------- Footer ---------- */
 .site-footer { padding: 1.5rem 0 2rem; text-align: center; font-size: .85rem; color: var(--muted); }
+.footer-account { margin: 0 0 1rem; }
 
 /* ---------- Small screens ---------- */
 @media (max-width: 760px) {
@@ -1128,6 +1129,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .welcome h2, .welcome p { margin: 0; }
 .welcome-more { margin: 1rem 0 0; font-weight: 700; }
 .welcome-more a { color: var(--blue); }
+.back-link { display: inline-block; margin-bottom: .3rem; font-weight: 700; color: var(--blue); text-decoration: none; }
+.back-link:hover { text-decoration: underline; }
 .lib-more { margin: 1.2rem 0 0; font-weight: 700; }
 .lib-more a { color: var(--blue); }
 .pf-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
