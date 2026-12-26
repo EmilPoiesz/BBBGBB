@@ -1179,6 +1179,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-section-head .pf-add { white-space: nowrap; text-decoration: none; }
 .pf-view .btn-row { margin: 0; }
 .pf-done summary { cursor: pointer; font-weight: 700; margin: .2rem 0 .5rem; }
+/* A tournament's own page */
+.tp-head h1 { display: flex; align-items: center; gap: .55rem; overflow-wrap: anywhere; }
+.tp-head h1 .tourney-mark { flex: none; display: inline-grid; place-items: center; }
+.tp-manage .field { max-width: 24rem; }
+.tourney-row { margin-bottom: .6rem; }
 /* Finding friends: search results and requests */
 .find-results { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }
 .find-results:empty { display: none; }

@@ -33,7 +33,8 @@ const state = {
   libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
-  friendAll: false,     // a friend's page lists every game you played together, not just the latest
+  friendAll: false,
+  tournamentAll: false, // a tournament's page lists every game, not just the latest     // a friend's page lists every game you played together, not just the latest
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -1002,6 +1003,84 @@ async function startPlaying(raw) {
   } catch (err) {
     toast(err.message, 'error');
   }
+}
+
+/** A tournament's own page: its leaderboard, its games, its players, and finishing it (for those who may). Open it
+ * from your page; go back there for another one. */
+const TOURNAMENT_GAMES = 5; // the latest games on its page; "Show all" for the rest
+function renderTournament(root) {
+  const t = tournamentById(state.viewParam);
+  if (!t) {
+    root.innerHTML = emptyState('No such tournament', 'It may have been deleted.', '#home', 'Go to your page');
+    return;
+  }
+  state.board = t.id; // Record a game counts for it (while it's running)
+  const games = sortGames(tournamentGames(t.id)); // oldest first: game 1, game 2…
+  const shown = state.tournamentAll ? games : games.slice(-TOURNAMENT_GAMES);
+  const back = state.mode === 'db' ? '<a class="back-link" href="#home">‹ Your page</a>' : '<a class="back-link" href="#tournaments">‹ Tournaments</a>';
+  const mark = t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown');
+  const manage = [
+    t.open && isSeason(t) && canFinishTournament(t) ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish the season</button>` : '',
+    !t.open && canFinishTournament(t) ? `<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>` : '',
+    canAdminTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : '',
+  ].filter(Boolean);
+  root.innerHTML = `
+    <div class="view-head tp-head">
+      <div>
+        ${back}
+        <h1><span class="tourney-mark">${mark}</span>${esc(t.name)}</h1>
+      </div>
+      ${t.open && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(t.id)}">+ Record a game</button>` : ''}
+    </div>
+    ${boardSectionHTML(t)}
+    ${
+      games.length
+        ? `<section class="pf-section tp-games">
+      <div class="pf-section-head"><h2>Games</h2>${
+        games.length > TOURNAMENT_GAMES
+          ? `<button type="button" class="link-btn" data-action="tournament-all">${state.tournamentAll ? 'Show the latest' : `Show all ${games.length}`}</button>`
+          : ''
+      }</div>
+      <div class="history-list">${shown
+        .map((g) => historyCardHTML(g, t, games.slice(0, games.indexOf(g) + 1)))
+        .reverse()
+        .join('')}</div>
+    </section>`
+        : ''
+    }
+    <section class="pf-section tp-players">
+      <h2>Players</h2>
+      ${rosterHTML(t)}
+    </section>
+    ${
+      canEdit() || manage.length
+        ? `<section class="pf-section tp-manage needs-edit">
+      <h2>${isSeason(t) ? 'Season' : 'Tournament'}</h2>
+      <label class="field"><span>Name</span><input value="${esc(t.name)}" data-role="rename-tournament" data-id="${esc(t.id)}" maxlength="40" autocomplete="off"></label>
+      ${manage.length ? `<div class="btn-row tight">${manage.join('')}</div>` : ''}
+    </section>`
+        : ''
+    }`;
+  root.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.role === 'rename-tournament') renameTournament(el.dataset.id, el.value, el);
+    else if (el.dataset.role === 'roster') setMembership(el.dataset.tournament, el.dataset.player, el.checked, el);
+  });
+  fitNameLists(root);
+}
+
+/** A tournament's players: tick boxes for those who may change them (anyone in the group), else names. */
+function rosterHTML(t) {
+  const roster = rosterIds(t);
+  return canEdit()
+    ? `<div class="owner-options">${listedPlayers(roster)
+        .map(
+          (p) => `<label class="owner-opt"><input type="checkbox" data-role="roster" data-tournament="${esc(t.id)}" data-player="${esc(p.id)}" ${
+            roster.includes(p.id) ? 'checked' : ''
+          }>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
+        )
+        .join('')}</div>`
+    : `<div class="chips">${roster.map((id) => `<span class="player-chip">${avatar(id, 'sm')}${esc(playerName(id))}</span>`).join('') || '<span class="muted small">No players</span>'}</div>`;
 }
 
 /** A tournament's leaderboard: open one from your profile or the Tournaments page. */
@@ -2054,9 +2133,10 @@ async function saveRecord() {
   if (!saved) return;
   toast(coop ? `Saved! ${name}: ${lowerFirst(coopOutcome(record))}.` : `Saved! ${winLine(record)} ${name}.`);
   draft = newDraft(draft);
-  // Show the leaderboard of the tournament this game counted for.
+  // Show the tournament this game counted for (a tournament before a season), or your page for a game for none.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
-  location.hash = '#leaderboard';
+  if (state.mode !== 'db') location.hash = '#leaderboard';
+  else location.hash = state.board ? `#tournament/${encodeURIComponent(state.board)}` : '#home';
 }
 
 /**
@@ -3603,16 +3683,14 @@ function newTournamentHTML() {
 }
 
 function tournamentCardHTML(t) {
-  const roster = rosterIds(t);
-  const players = canEdit()
-    ? `<div class="owner-options">${listedPlayers(roster)
-        .map(
-          (p) => `<label class="owner-opt"><input type="checkbox" data-role="roster" data-tournament="${esc(t.id)}" data-player="${esc(p.id)}" ${
-            roster.includes(p.id) ? 'checked' : ''
-          }>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
-        )
-        .join('')}</div>`
-    : `<div class="chips">${roster.map((id) => `<span class="player-chip">${avatar(id, 'sm')}${esc(playerName(id))}</span>`).join('') || '<span class="muted small">No players</span>'}</div>`;
+  if (state.mode === 'db') {
+    return `<button type="button" class="card pf-row tourney-row" data-action="show-board" data-board="${esc(t.id)}">
+      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${esc(tournamentSummary(t))}</span></span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </button>`;
+  }
+  const players = rosterHTML(t);
   return `<article class="card pad tourney-card ${t.open ? 'is-open' : 'is-done'}">
     <header class="tc-head">
       <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
@@ -3724,7 +3802,7 @@ async function startTournament() {
   toast(`${name} has begun! Good luck, everyone.`);
   if (state.startFromHome) {
     state.startFromHome = false;
-    location.hash = '#leaderboard'; // started from + New: show its leaderboard
+    location.hash = state.mode === 'db' ? `#tournament/${encodeURIComponent(id)}` : '#leaderboard'; // started from + New: show it
   } else {
     render();
   }
@@ -3794,14 +3872,15 @@ async function deleteTournament(id) {
   const saved = await persist(`Delete ${kindName(t)} ${t.name}${only ? ` and its ${plural(only, 'game')}` : ''}`, (data) => {
     data.tournaments = data.tournaments.filter((x) => x.id !== id);
     data.games = data.games
-      .map((g) => ({ ...g, tournaments: (g.tournaments ?? []).filter((x) => x !== id) }))
-      .filter((g) => g.tournaments.length);
+      .filter((g) => !((g.tournaments ?? []).length === 1 && g.tournaments[0] === id)) // counted only for it
+      .map((g) => ((g.tournaments ?? []).includes(id) ? { ...g, tournaments: g.tournaments.filter((x) => x !== id) } : g));
   });
   if (!saved) return;
   if (state.board === id) state.board = null;
   if (draft) draft.tournaments = null;
   toast(`${t.name} deleted.`);
-  render();
+  if (state.view === 'tournament' && state.viewParam === id) location.hash = '#home';
+  else render();
 }
 
 function nameTaken(name, exceptId) {
@@ -4524,6 +4603,7 @@ const VIEWS = {
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
   mygames: { title: 'My games history', render: renderMyGames },
+  tournament: { title: 'Tournament', render: renderTournament },
   player: { title: 'Player', render: renderFriend },
 };
 
@@ -4552,12 +4632,20 @@ function route() {
   // page, which is the sign-in page. The address stays, so signing in carries on to it.
   if (state.mode === 'db' && !myPerson() && state.view !== 'claim') state.view = 'home';
   if (state.mode === 'db' && state.view === 'players') state.view = 'home'; // what it had is on your page and friends' pages
+  if (state.mode === 'db' && (state.view === 'leaderboard' || state.view === 'history')) {
+    // No menu to switch tournaments any more: the tournament's own page (or your page, to pick one).
+    const t = selectedTournament();
+    if (t) location.replace(`#tournament/${encodeURIComponent(t.id)}`);
+    else location.replace('#home');
+    return;
+  }
   state.viewParam = param && decodeURIComponent(param);
   state.friendAll = false; // a friend's page starts with the latest games
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
   if (state.view !== 'tournaments') state.startFromHome = false;
   const about = state.viewParam && playerById(state.viewParam) ? playerName(state.viewParam) : null;
-  const title = state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : VIEWS[state.view].title;
+  const tourney = state.view === 'tournament' ? tournamentById(state.viewParam) : null;
+  const title = tourney ? tourney.name : state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : VIEWS[state.view].title;
   document.title = `${title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
@@ -4727,9 +4815,20 @@ document.addEventListener('click', async (e) => {
     }
     case 'show-board':
       state.board = el.dataset.board;
-      if (draft) draft.tournaments = null; // the record form follows what's on top of the Leaderboard
-      if (state.view === 'leaderboard') render();
+      state.tournamentAll = false;
+      if (draft) draft.tournaments = null; // the record form follows the tournament you opened
+      if (state.mode === 'db') location.hash = `#tournament/${encodeURIComponent(el.dataset.board)}`;
+      else if (state.view === 'leaderboard') render();
       else location.hash = '#leaderboard';
+      break;
+    case 'record-for-tournament':
+      state.board = id;
+      if (draft && !state.editingRecord) draft.tournaments = null; // counts for this one
+      location.hash = '#record';
+      break;
+    case 'tournament-all':
+      state.tournamentAll = !state.tournamentAll;
+      render();
       break;
     case 'add-player-inline':
       addPlayerToNewTournament();

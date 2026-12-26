@@ -98,8 +98,12 @@ const others = (...playing) => EVERYONE_IN_TOURNAMENT.filter((n) => !playing.inc
 test('live updates: when one player saves, another’s screen follows without reloading', async () => {
   const recorder = await signedIn(PLAYERS.recorder);
   const watcher = await signedIn(PLAYERS.watcher);
-  await go(watcher, '#history');
-  await watcher.selectOption('[data-role="board-filter"]', { label: TOURNAMENT });
+  const openTournament = async (page) => {
+    await go(page, '#home');
+    await page.locator('.pf-row', { hasText: TOURNAMENT }).first().click();
+    await page.waitForSelector('.tp-players');
+  };
+  await openTournament(watcher);
   const cards = () => watcher.locator('.game-card').count();
   const before = await cards();
 
@@ -111,13 +115,12 @@ test('live updates: when one player saves, another’s screen follows without re
   await go(watcher, '#home');
   await watcher.click('.pf-name-btn');
   await watcher.locator('#pf-view [data-action="edit-player"]').click();
-  await go(recorder, '#history');
-  await recorder.selectOption('[data-role="board-filter"]', { label: TOURNAMENT });
+  await openTournament(recorder);
   await recorder.locator('.game-card', { hasText: GAME }).first().locator('[data-action="delete-result"]').click();
   await recorder.waitForTimeout(2500);
   assert.equal(await watcher.locator('#player-dialog[open]').count(), 1, 'the dialog is left alone');
   await watcher.click('#player-dialog [data-action="close-dialog"]');
-  await go(watcher, '#history');
+  await openTournament(watcher);
   assert.ok(await waitFor(async () => (await cards()) === before), 'caught up after the dialog closed');
   assert.deepEqual([...recorder.errors, ...watcher.errors], []);
 });

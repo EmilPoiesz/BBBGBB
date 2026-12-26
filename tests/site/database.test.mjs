@@ -221,13 +221,17 @@ test('a friend’s games library shows their favorites, not yours, and you can�
   assert.deepEqual(page.errors, []);
 });
 
-test('a tournament on your page opens its leaderboard; a friend opens their page', async () => {
+test('a tournament on your page opens its own page; a friend opens theirs', async () => {
   const page = await as(ada, '?db=test#home');
   await page.locator('.pf-row', { hasText: 'Season' }).click();
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => location.hash), '#leaderboard');
-  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Season (season)');
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/s-season');
+  assert.equal((await page.locator('h1').first().textContent()).trim(), 'Season');
+  assert.equal(await page.title(), 'Season · BBBGBB');
+  assert.equal(await page.locator('[data-role="board-filter"]').count(), 0, 'no menu to switch tournaments');
   assert.equal(await page.locator('.standings tbody tr').count(), 4);
+  await page.click('.back-link');
+  await page.waitForSelector('.pf-head');
   await go(page, '#home');
   await page.locator('.pf-friend', { hasText: 'Cleo' }).click();
   await page.waitForTimeout(300);
@@ -299,15 +303,33 @@ test('See all: every game you played, with Edit and Delete where you may', async
   assert.equal(await overflow(mine), 0);
 });
 
-test('a leaderboard links to its History', async () => {
+test('a tournament’s page: its games, players and what you may do; old Leaderboard and History links open it', async () => {
   const page = await as(ada, '?db=test#home');
   await page.locator('.pf-row', { hasText: 'Season' }).click();
   await page.waitForTimeout(300);
-  await page.click('.view-head a[href="#history"]');
+  assert.deepEqual((await page.locator('.tp-games .game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
+  assert.equal(await page.locator('.tp-players input[data-role="roster"]:checked').count(), 4);
+  assert.equal(await page.inputValue('.tp-manage [data-role="rename-tournament"]'), 'Season');
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Finish the season', 'Delete']);
+  await page.click('[data-action="record-for-tournament"]');
+  await page.waitForSelector('#record-form');
+  assert.equal(await page.locator('[data-role="tournament"][value="s-season"]').isChecked(), true, 'Record a game counts for it');
+  await go(page, '#history');
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => location.hash), '#history');
-  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Season (season)');
-  assert.deepEqual((await page.locator('.game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/s-season', 'History opens the tournament');
+  await db.as(ada.id, `insert into public.plays (id, group_id, game_id, date) values ('r-w6', 'grp-bbbgbb', 'g-azul', '2026-12-23')`);
+  await db.as(ada.id, `insert into public.play_tournaments (play_id, tournament_id) values ('r-w6', 't-weekend')`);
+  await db.as(ada.id, `insert into public.results (play_id, person_id, rank) values ('r-w6', 'p-ada', 1), ('r-w6', 'p-ben', 2)`);
+  await page.reload();
+  await go(page, '#tournaments');
+  await page.locator('.tourney-row', { hasText: 'Weekend' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/t-weekend', 'All tournaments opens it too');
+  assert.equal(await page.locator('.tp-games .game-card').count(), 5, 'the latest 5 of its 6 games');
+  await page.click('[data-action="tournament-all"]');
+  assert.equal(await page.locator('.tp-games .game-card').count(), 6);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
 });
 
 test('the front page for visitors and logins that aren’t a player: sign in, or how to join', async () => {
@@ -337,8 +359,7 @@ test('recording: saved as Ada’s, logged, and a second identical one is questio
 
 test('editing in History, and a stale edit refused', async () => {
   const page = await as(ada);
-  await go(page, '#history');
-  await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+  await go(page, '#tournament/s-season');
   const editRoot = () => page.locator('.game-card', { hasText: 'Root' }).first().locator('[data-action="edit-result"]').click();
   await editRoot();
   await page.fill('#record-form textarea', 'Close game');
@@ -348,9 +369,8 @@ test('editing in History, and a stale edit refused', async () => {
   assert.deepEqual((await db.query(`select notes, version from public.plays where id = 'r-2'`)).rows[0], { notes: 'Close game', version: 2 });
 
   await db.query(`update public.plays set notes = 'Changed on another phone' where id = 'r-2'`); // someone else, meanwhile
-  await go(page, '#history');
-  await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
-  await editRoot();
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/s-season', 'back on the tournament after saving');
+  await editRoot(); // this page hasn't seen the other change yet
   await page.fill('#record-form textarea', 'Mine');
   await page.click('#record-form button[type=submit]');
   await page.waitForTimeout(800);
@@ -361,8 +381,7 @@ test('editing in History, and a stale edit refused', async () => {
 
 test('buttons follow the rules: a member edits only their own games and players without a login', async () => {
   const page = await as(ben);
-  await go(page, '#history');
-  await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
+  await go(page, '#tournament/t-weekend');
   assert.equal(await page.locator('.game-card .gc-actions').count(), 0, 'imported games are for admins');
   const actions = (p) => p.locator('.pf-actions button').allTextContents();
   await go(page, '#player/p-ada');
@@ -707,8 +726,7 @@ test('a player’s lists: themselves, players they added, and joined players the
   }
   const who = (await page.locator('.casual-pick label').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').trim());
   assert.deepEqual(who, ['Ben (you)', 'Ada', 'Zed']);
-  await go(page, '#history');
-  await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
+  await go(page, '#tournament/t-weekend');
   assert.match(await page.locator('.game-card').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
 
   const admin = await as(ada, '?db=test#home');
@@ -794,18 +812,28 @@ test('finding friends: start as a player without an invite, search joined player
 test('Finish & crown the winner (and Reopen): for whoever started the tournament, and admins', async () => {
   await db.as(ben.id, `insert into public.tournaments (id, group_id, name) values ('t-bens', 'grp-bbbgbb', 'Ben’s night')`);
   await db.as(ben.id, `insert into public.roster (tournament_id, person_id) values ('t-bens', 'p-ben'), ('t-bens', 'p-ada')`);
-  const buttons = (page, name) => page.locator('.tourney-card', { hasText: name }).locator('.btn-row button').allTextContents();
-  const page = await as(ben, '?db=test#tournaments');
-  await page.waitForSelector('.tourney-card');
-  assert.deepEqual(await buttons(page, 'Weekend'), ['Leaderboard'], 'not his: no Finish');
-  assert.deepEqual(await buttons(page, 'Ben’s night'), ['Leaderboard', 'Finish'], 'his own');
-  await page.locator('.tourney-card', { hasText: 'Weekend' }).locator('[data-action="show-board"]').click();
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator('.finish-row').count(), 0, 'no Finish & crown the winner on Weekend');
+  const page = await as(ben, '?db=test#tournament/t-weekend');
+  await page.waitForSelector('.tp-players');
+  assert.equal(await page.locator('.finish-row').count(), 0, 'not his: no Finish & crown the winner');
+  assert.equal(await page.locator('.tp-manage button').count(), 0, 'nor Delete');
+  await go(page, '#tournament/t-bens');
+  assert.equal(await page.locator('.finish-row [data-action="finish-tournament"]').count(), 1, 'his own');
 
-  const admin = await as(ada, '?db=test#tournaments');
-  await admin.waitForSelector('.tourney-card');
-  assert.deepEqual(await buttons(admin, 'Weekend'), ['Leaderboard', 'Finish', 'Delete']);
-  assert.deepEqual(await buttons(admin, 'Ben’s night'), ['Leaderboard', 'Finish', 'Delete'], 'an admin may');
+  const admin = await as(ada, '?db=test#tournament/t-weekend');
+  await admin.waitForSelector('.tp-players');
+  assert.equal(await admin.locator('.finish-row [data-action="finish-tournament"]').count(), 1, 'an admin may');
+  assert.deepEqual(await admin.locator('.tp-manage button').allTextContents(), ['Delete']);
   assert.deepEqual([...page.errors, ...admin.errors], []);
+});
+
+test('deleting a tournament keeps the games that count for no tournament', async () => {
+  await db.as(ada.id, `insert into public.plays (id, group_id, game_id, date) values ('r-casual', 'grp-bbbgbb', 'g-azul', '2026-12-24')`);
+  await db.as(ada.id, `insert into public.results (play_id, person_id, rank) values ('r-casual', 'p-ada', 1), ('r-casual', 'p-ben', 2)`);
+  const page = await as(ada, '?db=test#tournament/t-old');
+  await page.waitForSelector('.tp-manage');
+  await page.click('.tp-manage [data-action="delete-tournament"]');
+  await page.waitForFunction(() => location.hash === '#home');
+  const left = (await db.query(`select id from public.plays where id in ('r-7', 'r-casual') order by id`)).rows.map((r) => r.id);
+  assert.deepEqual(left, ['r-casual'], 'Old cup’s own game went; the game for no tournament stayed');
+  assert.deepEqual(page.errors, []);
 });
