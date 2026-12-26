@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-28.20">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-28.21">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-28.20",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.20",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.20",
-        "./js/config.js": "./js/config.js?v=2026-12-28.20",
-        "./js/db.js": "./js/db.js?v=2026-12-28.20",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.20"
+        "./js/store.js": "./js/store.js?v=2026-12-28.21",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.21",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.21",
+        "./js/config.js": "./js/config.js?v=2026-12-28.21",
+        "./js/db.js": "./js/db.js?v=2026-12-28.21",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.21"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-28.20"></script>
+  <script type="module" src="js/app.js?v=2026-12-28.21"></script>
 </head>
 <body>
   <header class="site-header">
@@ -190,6 +190,20 @@
         <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
         <button type="submit" class="btn primary">Save player</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="find-dialog" class="dialog" aria-labelledby="find-title">
+    <form method="dialog" class="form" id="find-form">
+      <h2 id="find-title">Add a friend</h2>
+      <label class="field"><span>Find someone who has joined</span>
+        <input type="search" id="find-q" placeholder="Their name" maxlength="60" autocomplete="off"></label>
+      <ul class="find-results" id="find-results" aria-live="polite"></ul>
+      <div class="find-new">
+        <p class="muted small">Not on BBBGBB yet? Add them as a player: you can invite them later.</p>
+        <button type="button" class="btn small" data-action="find-add-new">Add them as a player</button>
+      </div>
+      <div class="dialog-actions"><button class="btn ghost" value="done">Done</button></div>
     </form>
   </dialog>
 

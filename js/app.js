@@ -69,13 +69,17 @@ function myCircle() {
   const ids = new Set();
   for (const g of state.data.games) if (gamePlayers(g).includes(me)) gamePlayers(g).forEach((id) => ids.add(id));
   for (const t of state.data.tournaments) if (t.players.includes(me)) t.players.forEach((id) => ids.add(id));
+  for (const g of state.data.library) for (const copy of copiesOf(g)) if (copy.includes(me)) copy.forEach((id) => ids.add(id));
   circleCache = { data: state.data, ids };
   return ids;
 }
+/** Friend requests and friends (from the database): [{ person, name, color, direction: 'in'|'out', accepted }]. */
+const friendships = () => dbRows()?.friendships ?? [];
+const friendIds = () => new Set(friendships().filter((f) => f.accepted).map((f) => f.person));
 function inMyLists(pid) {
   if (state.mode !== 'db' || !myPerson()) return true;
   if (runsAGroup() && !state.playerView) return true;
-  if (pid === myPerson()) return true;
+  if (pid === myPerson() || friendIds().has(pid)) return true;
   const row = dbRows().people.find((p) => p.id === pid);
   return Boolean(row?.added_by_me) || (Boolean(row?.claimed) && myCircle().has(pid));
 }
@@ -555,7 +559,7 @@ function setSaving(on) {
  */
 async function persist(message, change) {
   if (!canEdit()) {
-    toast(state.mode === 'db' ? 'Sign in on the Players page to make changes.' : 'Only the scorekeeper can make changes.', 'error');
+    toast(state.mode === 'db' ? 'Sign in on the front page to make changes.' : 'Only the scorekeeper can make changes.', 'error');
     return false;
   }
   if (state.saving) return false;
@@ -770,11 +774,12 @@ function renderProfile(root) {
     </section>
 
     <section class="pf-section">
-      <div class="pf-section-head"><h2>Friends</h2><button type="button" class="link-btn pf-add needs-edit" data-action="add-player">+ Add player</button></div>
+      <div class="pf-section-head"><h2>Friends</h2><button type="button" class="link-btn pf-add needs-edit" data-action="find-friends">+ Add player</button></div>
+      ${friendRequestsHTML()}
       ${joined.length ? `<p class="exp-label">Joined</p><div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
       ${notYet.length ? `<p class="exp-label">Not joined yet</p><div class="pf-friends">${notYet.map(chip).join('')}</div>` : ''}
       ${state.mode === 'db' ? duplicateHintsHTML() : ''}
-      ${friends.length ? '' : '<p class="muted">Nobody yet: add players on the Players page.</p>'}
+      ${friends.length ? '' : '<p class="muted">Nobody yet: find your friends with + Add player.</p>'}
     </section>
 
     <section class="pf-section">
@@ -888,6 +893,7 @@ function renderFriend(root) {
       </div>
     </div>
     ${playerActionsHTML(them).replace('lib-actions', 'lib-actions pf-actions')}
+    ${friendIds().has(them.id) ? `<p class="pf-unfriend"><button type="button" class="link-btn" data-action="friend-cancel" data-id="${esc(them.id)}">Remove friend</button></p>` : ''}
 
     <a class="card pf-library" href="#library/${encodeURIComponent(them.id)}">
       <span class="pf-library-text">
@@ -957,7 +963,13 @@ function renderWelcome(root) {
     <section class="card pad welcome">
       ${
         account
-          ? `<p>You’re signed in${account.email ? ` as <strong>${esc(account.email)}</strong>` : ''}, but not as a player yet. Ask someone you play with for an invite link, and open it on this device.</p>
+          ? `<p>You’re signed in${account.email ? ` as <strong>${esc(account.email)}</strong>` : ''}, but not as a player yet.</p>
+             <h2>Start playing</h2>
+             <form class="inline-add" id="start-form">
+               <input name="name" placeholder="Your name" maxlength="60" autocomplete="given-name" aria-label="Your name">
+               <button class="btn small primary">Start</button>
+             </form>
+             <p class="muted small">Got an invite link from someone you play with? Open it on this device instead: you get your games so far.</p>
              <div class="btn-row"><button class="btn ghost" data-action="sign-out">Sign out</button></div>`
           : `<h2>Sign in</h2>
              <p>Sign in to see your games, your library and your friends. ${noPasswordText()}</p>
@@ -965,6 +977,25 @@ function renderWelcome(root) {
       }
     </section>`;
   bindSignInForms(root);
+  $('#start-form', root)?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startPlaying(e.target.elements.name.value);
+  });
+}
+
+/** A login with no player becomes one. */
+async function startPlaying(raw) {
+  const name = raw.trim();
+  if (!name) return toast('Type your name first.', 'error');
+  try {
+    await db.startPlayer(name);
+    await refreshFromDatabase();
+    applyMode();
+    route();
+    toast(`Welcome, ${name}! Find your friends with + Add player.`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 /** A tournament's leaderboard: open one from your profile or the Tournaments page. */
@@ -1350,7 +1381,7 @@ function renderRecord(root) {
   if (!canEdit()) {
     root.innerHTML =
       state.mode === 'db'
-        ? emptyState('Sign in to record', 'Recording games needs a login linked to your player. Sign in on the Players page.', '#players', 'Go to sign-in')
+        ? emptyState('Sign in to record', 'Recording games needs a login linked to your player. Sign in on the front page.', '#home', 'Go to sign-in')
         : emptyState('Scorekeepers only', 'Recording games needs the scorekeeper’s sign-in. If that’s you, sign in on the Players page.', '#players', 'Go to sign-in');
     return;
   }
@@ -1577,6 +1608,7 @@ function renderTournamentPicker() {
     <p class="muted small">${hint} <a class="field-hint" href="#tournaments">Start a new one</a></p>
   </fieldset>
   ${chosen.length ? '' : casualPickHTML()}`;
+  if (state.mode === 'db') bindFind($('#casual-new-player'), $('#casual-found'), { pick: true });
 }
 
 /** A game for no tournament: who played, from everyone you play with (you first), or someone new. */
@@ -1589,9 +1621,10 @@ function casualPickHTML() {
       .map((p) => `<label class="owner-opt"><input type="checkbox" data-role="casual" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.id === myPerson() ? `${p.name} (you)` : p.name)}${p.id === myPerson() ? '' : twinTag(p.id)}</span></label>`)
       .join('')}</div>
     <div class="inline-add add-inline">
-      <input id="casual-new-player" placeholder="Someone new? Type their name" maxlength="40" aria-label="New player’s name" autocomplete="off">
-      <button type="button" class="btn small" data-action="add-casual-player">Add player</button>
+      <input id="casual-new-player" placeholder="Find someone, or a new name" maxlength="40" aria-label="Find someone who has joined, or type a new player’s name" autocomplete="off">
+      <button type="button" class="btn small" data-action="add-casual-player">Add new</button>
     </div>
+    <ul class="find-results" id="casual-found" aria-live="polite"></ul>
   </fieldset>`;
 }
 function addCasualPlayer() {
@@ -4195,6 +4228,120 @@ async function claimInvite() {
 }
 
 /* =========================================================================
+   Finding friends: search players who have joined, ask to be friends
+   ========================================================================= */
+const found = new Map(); // the last search results, by id (for their names)
+
+/** On your page: requests to you (Accept / No thanks), and yours that are waiting. */
+function friendRequestsHTML() {
+  const incoming = friendships().filter((f) => f.direction === 'in' && !f.accepted);
+  const outgoing = friendships().filter((f) => f.direction === 'out' && !f.accepted);
+  return [
+    ...incoming.map(
+      (f) => `<div class="pf-request">${foundAvatar(f)}<span><strong>${esc(f.name)}</strong> wants to be friends.</span>
+        <span class="btn-row tight"><button type="button" class="btn small primary" data-action="friend-accept" data-id="${esc(f.person)}">Accept</button>
+        <button type="button" class="btn small ghost" data-action="friend-decline" data-id="${esc(f.person)}">No thanks</button></span></div>`
+    ),
+    ...outgoing.map(
+      (f) => `<p class="pf-asked muted small">Asked ${esc(f.name)} to be friends (waiting). <button type="button" class="link-btn" data-action="friend-cancel" data-id="${esc(f.person)}">Cancel</button></p>`
+    ),
+  ].join('');
+}
+
+/** An avatar for someone from a search or a request (who may not be among the players you see yet). */
+const foundAvatar = (p) =>
+  `<span class="avatar sm" style="--c:${AVATAR_COLORS[(p.color ?? 0) % AVATAR_COLORS.length]}" aria-hidden="true">${esc(initials(p.name))}</span>`;
+
+/** Search results: who has joined, and what you can do. `pick`: in Who played, friends can be put straight in. */
+function foundHTML(list, { pick = false } = {}) {
+  if (!list.length) return '<li class="muted small">Nobody who has joined has that name.</li>';
+  return list
+    .map((p) => {
+      const listed = p.id === myPerson() || ((p.status === 'friends' || state.data.players.some((x) => x.id === p.id)) && inMyLists(p.id));
+      const action = listed
+        ? pick
+          ? (draft?.casual ?? []).includes(p.id)
+            ? '<span class="muted small">Playing</span>'
+            : `<button type="button" class="btn small" data-action="find-pick" data-id="${esc(p.id)}">Add to the game</button>`
+          : '<span class="muted small">In your friends</span>'
+        : p.status === 'requested'
+          ? `<span class="muted small">Asked</span> <button type="button" class="link-btn" data-action="friend-cancel" data-id="${esc(p.id)}">Cancel</button>`
+          : p.status === 'asks-you'
+            ? `<button type="button" class="btn small primary" data-action="friend-accept" data-id="${esc(p.id)}">Accept</button>`
+            : `<button type="button" class="btn small" data-action="friend-ask" data-id="${esc(p.id)}">Ask to be friends</button>`;
+      return `<li class="find-row">${foundAvatar(p)}<span class="find-name">${esc(p.name)}</span><span class="find-act">${action}</span></li>`;
+    })
+    .join('');
+}
+
+/** Search as they type (2 letters or more), into `results`. */
+function bindFind(input, results, opts = {}) {
+  if (!input || !results) return;
+  let timer = null;
+  const run = async () => {
+    const q = input.value.trim();
+    if (q.length < 2) {
+      results.innerHTML = opts.hint ? `<li class="muted small">${opts.hint}</li>` : '';
+      return;
+    }
+    try {
+      const list = await db.searchPlayers(q);
+      if (input.value.trim() !== q) return; // they typed on
+      list.forEach((p) => found.set(p.id, p));
+      results.innerHTML = foundHTML(list, opts);
+    } catch (err) {
+      results.innerHTML = `<li class="muted small">${esc(err.message)}</li>`;
+    }
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 250);
+  });
+  input.findAgain = run;
+  if (input.value.trim().length >= 2) run();
+}
+/** Search again where a search is showing (after asking, accepting…), so the buttons are up to date. */
+function findAgain() {
+  for (const input of document.querySelectorAll('#find-q, #casual-new-player')) input.findAgain?.();
+}
+
+function openFind() {
+  const input = $('#find-q');
+  input.value = '';
+  $('#find-results').innerHTML = '<li class="muted small">Type at least 2 letters of their name.</li>';
+  $('#find-dialog').showModal();
+  input.focus();
+}
+
+async function friendAction(kind, id) {
+  const name = friendships().find((f) => f.person === id)?.name ?? found.get(id)?.name ?? playerName(id);
+  if (kind === 'cancel' && friendIds().has(id) && !confirm(`Remove ${name} from your friends?\n\nYou stay in each other’s games; you just won’t see ${name}’s library any more (unless you play together).`)) return;
+  try {
+    if (kind === 'ask') {
+      const status = await db.requestFriend(id);
+      toast(status === 'friends' ? `You and ${name} are friends now.` : `Asked ${name}. You’re friends once they accept.`);
+    } else if (kind === 'accept') {
+      await db.answerFriend(id, true);
+      toast(`You and ${name} are friends now.`);
+    } else if (kind === 'decline') {
+      await db.answerFriend(id, false);
+      toast(`Said no thanks to ${name}.`);
+    } else {
+      const wasFriend = friendIds().has(id);
+      await db.unfriend(id);
+      toast(wasFriend ? `${name} is no longer a friend.` : `Took back your request to ${name}.`);
+    }
+    await refreshFromDatabase();
+    render();
+    findAgain();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+bindFind($('#find-q'), $('#find-results'), { hint: 'Type at least 2 letters of their name.' });
+
+/* =========================================================================
    Merging players: the same person added twice (say, by two people who each played with them before they joined)
    ========================================================================= */
 let merging = null; // the dialog's player: { gone, keep }
@@ -4491,6 +4638,30 @@ document.addEventListener('click', async (e) => {
     case 'merge-player':
       openMerge(id, el.dataset.keep);
       break;
+    case 'find-friends':
+      openFind();
+      break;
+    case 'find-add-new': {
+      const name = $('#find-q').value.trim();
+      $('#find-dialog').close();
+      openPlayerDialog();
+      $('#player-form').elements.name.value = name;
+      break;
+    }
+    case 'friend-ask':
+    case 'friend-accept':
+    case 'friend-decline':
+    case 'friend-cancel':
+      friendAction(el.dataset.action.replace('friend-', ''), id);
+      break;
+    case 'find-pick':
+      draft.casual = [...new Set([...(draft.casual ?? []), id])];
+      $('#casual-new-player').value = '';
+      renderTournamentPicker();
+      syncGroup();
+      renderScenarioPicker();
+      renderPlaceGrid();
+      break;
     case 'toggle-view-panel': {
       const panel = $('#pf-view');
       if (!panel) break;
@@ -4754,11 +4925,12 @@ async function refreshWhenFree({ live = false } = {}) {
   state.db.stale = false;
   state.db.staleLive = false;
   try {
-    const before = JSON.stringify(state.data);
+    const seen = () => JSON.stringify([state.data, state.db.rows?.friendships]); // friend requests count too
+    const before = seen();
     await refreshFromDatabase();
     render();
     // Someone else saved something this player can see. (The signal says only that something changed in the group.)
-    if (tell && JSON.stringify(state.data) !== before) toast('Someone just saved a change: this is the latest.');
+    if (tell && seen() !== before) toast('Someone just saved a change: this is the latest.');
   } catch {
     /* offline for a moment: the next change or visit tries again */
   }

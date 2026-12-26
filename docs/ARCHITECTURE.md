@@ -109,6 +109,15 @@ The database side is [the step 3 migration](../supabase/migrations/2026122700000
 
 The site also hides buttons that the rules would refuse: Edit and Delete in History only for whoever recorded a game and admins, Edit on a player for themselves and players without a login, Remove and Unlink for admins, and a game's Edit for whoever looks after one of its owners.
 
+## Finding friends
+
+Someone who signs in without an invite starts their own player (`start_player`: their name, a member of the group). To connect with people who have joined, they search them by name and ask to be friends ([migration](../supabase/migrations/20261231000003_friends.sql)).
+
+- **Search** (`search_players`): joined players only (never anyone without a login), whose name contains what was typed, from 2 letters, at most 10; just name and colour, with how you stand (friends, asked, asks you). Nobody can list everyone.
+- **Requests** (`request_friend`, `answer_friend`, `unfriend`): a request waits until the other accepts; asking someone who already asked you is a yes. `friendships` has no rules of its own: your own come through `load_all` (with the other's name, even before they accept), and only these functions change it.
+- **Friends** see each other like people they play with (`visible_people` includes them): their library and favorites, and each other in the pickers, so they can record games together.
+- A player without a login is still added the usual way (and invited later); a duplicate of someone who has joined is merged through an invite (below).
+
 ## Merging players
 
 The same person often gets added twice: Ben and Cleo each play with Xavier before he joins, and each adds a "Xavier". Merging keeps one player and moves the other's recorded games, tournaments, groups, library, favorites and scenario progress to it; the other is removed ([migration](../supabase/migrations/20261230000001_merge_players.sql), [safety](../supabase/migrations/20261230000002_merge_safety.sql)). Who sees which recorded game doesn't change: that's decided game by game, so after merging Ben's and Cleo's Xaviers each still sees only the games they were in, and Xavier, once he joins, sees all of them.

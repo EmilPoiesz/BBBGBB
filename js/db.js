@@ -178,6 +178,18 @@ export const claimInvite = (token) => call('claim_invite', { token }, 'claim you
 /** An admin (or the player) unlinks a player's login. */
 export const unlinkPlayer = (person) => call('unlink_player', { person }, 'unlink the login');
 
+/* ---------- Finding friends ---------- */
+
+/** A login with no player becomes a new player, with this name. Returns { person, name }. */
+export const startPlayer = (name) => call('start_player', { name }, 'start as a player');
+/** Joined players whose name contains `q` (2 letters or more), at most 10: [{ id, name, color, status }]. */
+export const searchPlayers = (q) => call('search_players', { q }, 'search');
+/** Ask to be friends ('requested'), or say yes to their request ('friends'). */
+export const requestFriend = (person) => call('request_friend', { person }, 'ask them');
+export const answerFriend = (person, accept) => call('answer_friend', { person, accept }, 'answer them');
+/** Take back a request, or stop being friends. */
+export const unfriend = (person) => call('unfriend', { person }, 'take that back');
+
 /* ---------- Merging players: the same person added twice ---------- */
 
 /** Merge `gone` into `keep` (both looked after by you, or `keep` is you), keeping `name`. Returns { person, name }. */

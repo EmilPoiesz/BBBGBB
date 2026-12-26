@@ -1179,6 +1179,18 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-section-head .pf-add { white-space: nowrap; text-decoration: none; }
 .pf-view .btn-row { margin: 0; }
 .pf-done summary { cursor: pointer; font-weight: 700; margin: .2rem 0 .5rem; }
+/* Finding friends: search results and requests */
+.find-results { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.find-results:empty { display: none; }
+.find-row { display: flex; align-items: center; gap: .55rem; padding: .35rem .5rem; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+.find-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.find-act { flex: none; display: flex; align-items: center; gap: .35rem; }
+.find-new { display: grid; gap: .4rem; justify-items: start; margin-top: .8rem; }
+.find-new p { margin: 0; }
+.pf-request { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem .8rem; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+.pf-request > span:nth-child(2) { flex: 1 1 10rem; }
+.pf-asked { margin: 0; }
+.pf-unfriend { margin: .6rem 0 0; font-size: .88rem; }
 /* Merging players: the same person added twice */
 .twin-tag { font-style: normal; font-size: .72em; font-weight: 700; color: var(--muted); margin-left: .15rem; white-space: nowrap; }
 .pf-dupe { margin: .2rem 0 0; padding: .55rem .8rem; border: 2px dashed var(--ink); border-radius: 12px; background: #fff; font-size: .9rem; }

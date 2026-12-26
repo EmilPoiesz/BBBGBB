@@ -734,10 +734,59 @@ test('no All players page: your name opens your box (edit yourself, signed in as
   await page.waitForSelector('#player-dialog[open]');
   assert.equal(await page.inputValue('#player-form [name="name"]'), 'Ben');
   await page.click('#player-dialog [data-action="close-dialog"]');
-  await page.click('.pf-section-head [data-action="add-player"]');
+  await page.click('.pf-section-head [data-action="find-friends"]');
+  await page.waitForSelector('#find-dialog[open]');
+  await page.fill('#find-q', 'Gus');
+  await page.click('[data-action="find-add-new"]');
   await page.waitForSelector('#player-dialog[open]');
-  assert.equal(await page.inputValue('#player-form [name="name"]'), '', 'a new player');
+  assert.equal(await page.inputValue('#player-form [name="name"]'), 'Gus', 'not joined: add them as a player');
   await page.click('#player-dialog [data-action="close-dialog"]');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
+});
+
+test('finding friends: start as a player without an invite, search joined players, ask, and they accept', async () => {
+  const zoe = { id: await db.login('zoe@example.test'), email: 'zoe@example.test' };
+  const page = await as(zoe, '?db=test#home');
+  assert.match(await page.locator('.welcome').innerText(), /not as a player yet/);
+  await page.fill('#start-form [name="name"]', 'Zoe');
+  await page.click('#start-form button');
+  await page.waitForSelector('.pf-head');
+  assert.equal(await page.locator('.pf-head h1').textContent(), 'Zoe');
+  assert.match(await toast(page), /Welcome, Zoe!/);
+
+  await page.click('[data-action="find-friends"]');
+  await page.fill('#find-q', 'c');
+  await page.waitForTimeout(400);
+  assert.match(await page.locator('#find-results').innerText(), /at least 2 letters/);
+  await page.fill('#find-q', 'cle');
+  await page.waitForTimeout(500);
+  assert.match(await page.locator('#find-results').innerText(), /Nobody who has joined has that name/, 'Cleo hasn’t joined');
+  await page.fill('#find-q', 'be');
+  await page.waitForSelector('#find-results .find-row');
+  assert.deepEqual(await page.locator('#find-results .find-name').allTextContents(), ['Ben']);
+  await page.click('#find-results [data-action="friend-ask"]');
+  await page.waitForSelector('#find-results :text("Asked")');
+  assert.match(await toast(page), /Asked Ben\. You’re friends once they accept\./);
+  await page.click('#find-dialog button[value="done"]');
+  assert.match(await page.locator('.pf-asked').innerText(), /Asked Ben to be friends \(waiting\)/);
+
+  const benPage = await as(ben, '?db=test#home');
+  const request = benPage.locator('.pf-request');
+  assert.match(await request.innerText(), /Zoe wants to be friends\./);
+  await request.locator('[data-action="friend-accept"]').click();
+  await benPage.waitForFunction(() => !document.querySelector('.pf-request'));
+  assert.match(await toast(benPage), /You and Zoe are friends now\./);
+  assert.equal((await benPage.locator('.pf-friend > span:last-child').allTextContents()).includes('Zoe'), true);
+
+  await page.reload();
+  await page.waitForSelector('.pf-head');
+  assert.deepEqual(await page.locator('.pf-friend > span:last-child').allTextContents(), ['Ben'], 'Zoe’s friends: Ben');
+  await go(page, '#record');
+  assert.equal(await page.locator('.casual-pick label', { hasText: 'Ben' }).count(), 1, 'Ben, to pick for a game');
+  await page.fill('#casual-new-player', 'ad');
+  await page.waitForSelector('#casual-found .find-row');
+  assert.match(await page.locator('#casual-found').innerText(), /Ada\s+Ask to be friends/, 'Ada: ask first');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual([...page.errors, ...benPage.errors], []);
 });
