@@ -39,7 +39,9 @@ The **Library** has two halves: **Board games**, with who owns them, and **Card 
 
 Others are the same game on a new map, like the Ticket to Ride standalones (Europe, Nordic Countries…). You'd still say "we played Ticket to Ride", and results compare. Keep those as one game and add the map under **Game setup** (*Map: USA, Europe…*), chosen each time you record. Add-ons that need the base game go under **Expansions owned**. Rule of thumb: if the rules or player count change, it's its own game in a family. If only the board or map changes, it's a setup choice.
 
-**The same person twice:** when two of you each added someone before they joined (two "Xavier"s), merge them. Once you see both (say, after a game together), your page says "Xavier is here twice"; tap **Merge**, or **Merge…** on the Xavier you added, and pick which name to keep. You can merge away only a player you added (an admin: anyone in the group). If the real Xavier has already joined, send him an invite for your Xavier instead: when he opens it, he can add it to his. Two players who played in the same game can't be merged. A merge can't be undone from the site, but it can by hand (`supabase/recovery/unmerge_player.sql`).
+**Same names:** each player has their own id, so two players can share a name (the site asks first, in case it's the same person). Where you pick players, a small tag tells them apart: *you*, *joined*, or how many games they have.
+
+**The same person twice:** when two of you each added someone before they joined (two "Xavier"s), or you added someone twice by mistake, merge them. Once you see both (say, after a game together), your page says "Xavier is here twice"; tap **Merge**, or **Merge…** on the Xavier you added, and pick which name to keep. You can merge away only a player you added (an admin: anyone in the group). If the real Xavier has already joined, send him an invite for your Xavier instead: when he opens it, he can add it to his. Two players who played in the same game can't be merged. A merge can't be undone from the site, but it can by hand (`supabase/recovery/unmerge_player.sql`).
 
 ## Game night
 

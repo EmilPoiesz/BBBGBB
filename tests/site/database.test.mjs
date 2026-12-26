@@ -554,3 +554,33 @@ test('a game for no tournament: untick them all, pick who played (or add someone
   assert.match(await page.locator('.pf-games li').first().innerText(), /Azul/, 'in My games');
   assert.deepEqual(page.errors, []);
 });
+
+test('the same name twice: asked first, told apart, and merged from your page when it was a mistake', async () => {
+  const page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#tournament-picker');
+  while (await page.locator('[data-role="tournament"]:checked').count()) {
+    await page.locator('[data-role="tournament"]:checked').first().click();
+    await page.waitForTimeout(100);
+  }
+  for (let i = 0; i < 2; i++) {
+    await page.fill('#casual-new-player', 'Gus');
+    await page.press('#casual-new-player', 'Enter');
+    await page.waitForTimeout(600);
+  }
+  assert.match(page.dialogs.at(-1), /There’s already a player called Gus\. Add Gus anyway, as someone else with the same name\?/);
+  const guses = page.locator('.casual-pick label', { hasText: 'Gus' });
+  assert.equal(await guses.count(), 2);
+  assert.deepEqual(await guses.locator('.twin-tag').allTextContents(), ['no games yet', 'no games yet'], 'told apart (both new, so alike)');
+  assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Gus'`)).rows[0].n), 2, 'two players, each with their own id');
+
+  await go(page, '#home');
+  await page.locator('.pf-dupe', { hasText: 'Gus is here twice' }).locator('[data-action="merge-player"]').click();
+  await page.waitForSelector('#merge-dialog[open]');
+  await page.click('#merge-form button[type="submit"]');
+  await page.waitForSelector('#merge-dialog', { state: 'hidden' });
+  await page.waitForTimeout(300);
+  assert.match(await toast(page), /Merged: Gus now has 0 games\./);
+  assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Gus'`)).rows[0].n), 1);
+  assert.equal(await page.locator('.pf-dupe').count(), 0);
+  assert.deepEqual(page.errors, []);
+});

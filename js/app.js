@@ -696,7 +696,7 @@ function renderProfile(root) {
     </button>`;
   const heading = (title, href, link) => `<div class="pf-section-head"><h2>${title}</h2>${href ? `<a href="${href}">${link} ›</a>` : ''}</div>`;
   const chip = (p) =>
-    `<button type="button" class="pf-friend" data-action="show-player" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></button>`;
+    `<button type="button" class="pf-friend" data-action="show-player" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></button>`;
 
   root.innerHTML = `
     <div class="view-head pf-head" style="--accent:${playerColor(me.id)}">
@@ -1517,7 +1517,7 @@ function casualPickHTML() {
   return `<fieldset class="plain casual-pick">
     <legend>Who played</legend>
     <div class="owner-options">${people
-      .map((p) => `<label class="owner-opt"><input type="checkbox" data-role="casual" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.id === myPerson() ? `${p.name} (you)` : p.name)}</span></label>`)
+      .map((p) => `<label class="owner-opt"><input type="checkbox" data-role="casual" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.id === myPerson() ? `${p.name} (you)` : p.name)}${p.id === myPerson() ? '' : twinTag(p.id)}</span></label>`)
       .join('')}</div>
     <div class="inline-add add-inline">
       <input id="casual-new-player" placeholder="Someone new? Type their name" maxlength="40" aria-label="New player’s name" autocomplete="off">
@@ -1568,7 +1568,7 @@ function renderPlaceGrid() {
               )
               .join('');
       return `<div class="place-row ${out ? 'is-out' : ''}" data-player="${esc(p.id)}">
-        <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}</span></span>
+        <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}${twinTag(p.id)}</span></span>
         <div class="place-options" style="--places:${buttons};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s ${letters.length ? 'team' : 'place'}">${options}</div>
         ${countsFor().length ? `<label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>` : ''}
         <div class="role-slot"></div>
@@ -2901,7 +2901,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
         const theirs = !canManagePerson(p.id);
         return `<label class="owner-opt ${theirs ? 'is-off' : ''}" ${theirs ? `title="Only ${esc(p.name)} can change ${esc(p.name)}’s library"` : ''}><input type="checkbox" name="owners" value="${esc(p.id)}" ${
           owners.has(p.id) ? 'checked' : ''
-        } ${theirs ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`;
+        } ${theirs ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`;
       }
     )
     .join('');
@@ -3246,7 +3246,7 @@ function playerCardHTML(p) {
         <div class="lib-thumb pc-tile"><div class="lib-fallback">${esc(initials(p.name))}</div></div>
         <div class="pc-title">
           <h2 class="lib-name">${esc(p.name)}</h2>
-          ${p.id === myPerson() ? '<span class="pc-note">You</span>' : isClaimed(p.id) ? '<span class="pc-note">Joined</span>' : ''}
+          ${p.id === myPerson() ? '<span class="pc-note">You</span>' : isClaimed(p.id) ? '<span class="pc-note">Joined</span>' : twinTag(p.id) ? `<span class="pc-note">${twinTag(p.id).replace(/<[^>]+>/g, '').trim()}</span>` : ''}
         </div>
       </div>
     </summary>
@@ -3338,8 +3338,9 @@ async function savePlayerFromDialog() {
   const p = id ? playerById(id) : null;
   const name = form.elements.name.value.trim();
   const errorEl = $('#player-error');
-  errorEl.textContent = !name ? 'Give them a name.' : nameTaken(name, id) ? `There’s already a player called ${name}.` : '';
+  errorEl.textContent = !name ? 'Give them a name.' : '';
   if (errorEl.textContent) return;
+  if ((!p || !sameName(name, p.name)) && nameTaken(name, id) && !confirm(sameNameQuestion(name, p ? 'Call them' : 'Add'))) return;
 
   const picked = (field) => [...form.querySelectorAll(`input[name="${field}"]:checked`)].map((el) => el.value);
   const wantIn = new Set(picked('tournaments'));
@@ -3444,7 +3445,7 @@ function newTournamentHTML() {
       <legend>Who’s playing</legend>
       <div class="owner-options">${state.data.players
         .map(
-          (p) => `<label class="owner-opt"><input type="checkbox" data-role="new-player" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+          (p) => `<label class="owner-opt"><input type="checkbox" data-role="new-player" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
         )
         .join('')}</div>
       <div class="inline-add add-inline">
@@ -3466,7 +3467,7 @@ function tournamentCardHTML(t) {
         .map(
           (p) => `<label class="owner-opt"><input type="checkbox" data-role="roster" data-tournament="${esc(t.id)}" data-player="${esc(p.id)}" ${
             roster.includes(p.id) ? 'checked' : ''
-          }>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+          }>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
         )
         .join('')}</div>`
     : `<div class="chips">${roster.map((id) => `<span class="player-chip">${avatar(id, 'sm')}${esc(playerName(id))}</span>`).join('') || '<span class="muted small">No players</span>'}</div>`;
@@ -3658,14 +3659,26 @@ async function deleteTournament(id) {
 }
 
 function nameTaken(name, exceptId) {
-  return state.data.players.some((p) => p.id !== exceptId && p.name.toLowerCase() === name.toLowerCase());
+  return state.data.players.some((p) => p.id !== exceptId && sameName(p.name, name));
+}
+/** Two players may share a name (each has their own id), but it's usually a mistake: ask first. */
+const sameNameQuestion = (name, verb) =>
+  `There’s already a player called ${name}. ${verb} ${name} anyway, as someone else with the same name?\n\n(If it’s the same person, cancel and pick them instead.)`;
+
+/** When two players you see share a name, a word that tells them apart: you, joined, or how many games they have. */
+function twinTag(pid) {
+  const name = playerName(pid);
+  if (!state.data.players.some((p) => p.id !== pid && sameName(p.name, name))) return '';
+  const games = state.data.games.filter((g) => gamePlayers(g).includes(pid)).length;
+  const tag = pid === myPerson() ? 'you' : isClaimed(pid) ? 'joined' : games ? plural(games, 'game') : 'no games yet';
+  return ` <em class="twin-tag">${tag}</em>`;
 }
 
 /** Add a player. `then(id)` runs after saving, before the page redraws. */
 async function addPlayer(rawName, then = () => {}) {
   const name = rawName.trim();
   if (!name) return toast('Type the new player’s name first.', 'error');
-  if (nameTaken(name)) return toast(`There’s already a player called ${name}.`, 'error');
+  if (nameTaken(name) && !confirm(sameNameQuestion(name, 'Add'))) return;
   const id = store.newId('p');
   const saved = await persist(`Add player ${name}`, (data) => {
     stampColors(data);
@@ -3896,7 +3909,7 @@ function renderTonight(root) {
       </div>
       <div class="owner-options">${state.data.players
         .map(
-          (p) => `<label class="owner-opt"><input type="checkbox" data-role="coming" value="${esc(p.id)}" ${coming.includes(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}</span></label>`
+          (p) => `<label class="owner-opt"><input type="checkbox" data-role="coming" value="${esc(p.id)}" ${coming.includes(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
         )
         .join('')}</div>
     </section>
