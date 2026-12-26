@@ -3,7 +3,9 @@
 // A group's admin sees the whole group. Like Angel, who shouldn't see Emil's other friends.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase } from '../helpers/database.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createDatabase, REPO } from '../helpers/database.mjs';
 
 let db, ada, ben, cleo;
 beforeEach(async () => {
@@ -126,4 +128,16 @@ test('player view: an admin loads what a player would see, and is still an admin
   await db.as(ada, `update public.people set name = 'Kimberly' where id = 'p-kim'`); // admin rights unchanged
   assert.deepEqual((await asPlayer(ben)).names, (await seen(ben)).names, 'for a player it’s their usual view');
   await assert.rejects(db.value(null, 'select public.load_all_as_player()'), /permission denied/);
+});
+
+test('imported players (added by nobody) count as added by the group’s admin; players someone added stay theirs', async () => {
+  // (beforeEach: the sample is imported after the migrations ran, so its players were added by nobody.)
+  const update = readFileSync(join(REPO, 'supabase/migrations/20261231000002_imported_players.sql'), 'utf8');
+  await db.exec(update);
+  const mine = async (who) => (await db.loadAll(who)).people.filter((p) => p.added_by_me).map((p) => p.name).sort();
+  assert.deepEqual(await mine(ada), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli', 'Fay', 'Gus', 'Hal'], 'Gus and Hal Ada added herself');
+  assert.deepEqual(await mine(ben), []);
+  await db.as(ben, `insert into public.people (id, name) values ('p-kim', 'Kim')`);
+  await db.exec(update);
+  assert.deepEqual(await mine(ben), ['Kim'], 'running it again changes nothing that someone added');
 });

@@ -371,9 +371,11 @@ test('buttons follow the rules: a member edits only their own games and players 
   await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
   assert.equal(await page.locator('.game-card .gc-actions').count(), 0, 'imported games are for admins');
   await go(page, '#players');
+  assert.deepEqual((await page.locator('.player-card .lib-name').allTextContents()).sort(), ['Ada', 'Ben'], 'Ben’s list: himself and Ada, who joined and plays with him');
   assert.deepEqual(await cardButtons(page, 'Ben'), ['Edit']);
   assert.deepEqual(await cardButtons(page, 'Ada'), []);
-  assert.deepEqual(await cardButtons(page, 'Cleo'), ['Edit', 'Invite'], 'no Merge: Ben didn’t add Cleo');
+  await go(page, '#player/p-cleo');
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite'], 'no Merge: Ben didn’t add Cleo');
 
   const admin = await as(ada);
   await go(admin, '#players');
@@ -671,7 +673,7 @@ test('player view: an admin taps their name to see the site as a player does, an
   await db.as(ben.id, `insert into public.people (id, name) values ('p-kim', 'Kim')`);
   await db.as(ben.id, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-kim')`);
   const page = await as(ada, '?db=test#home');
-  const friends = () => page.locator('.pf-friend span').allTextContents();
+  const friends = () => page.locator('.pf-friend > span:last-child').allTextContents();
   assert.equal((await friends()).includes('Kim'), true, 'the admin sees Ben’s Kim');
   assert.equal(await page.locator('#pf-view').isVisible(), false);
   await page.click('.pf-name-btn');
@@ -695,4 +697,31 @@ test('player view: an admin taps their name to see the site as a player does, an
 
   const member = await as(ben, '?db=test#home');
   assert.equal(await member.locator('.pf-name-btn').count(), 0, 'no switch for players');
+});
+
+test('a player’s lists: themselves, players they added, and joined players they play with', async () => {
+  await db.as(ben.id, `insert into public.people (id, name) values ('p-zed', 'Zed')`);
+  await db.as(ben.id, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-zed')`);
+  const page = await as(ben, '?db=test#home');
+  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  assert.deepEqual(await friends(), ['Ada', 'Zed'], 'Ada joined and plays with him; Zed he added; not Cleo, Dev, Eli or Fay (not joined, not his)');
+  await go(page, '#record');
+  while (await page.locator('[data-role="tournament"]:checked').count()) {
+    await page.locator('[data-role="tournament"]:checked').first().click();
+    await page.waitForTimeout(100);
+  }
+  const who = (await page.locator('.casual-pick label').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').trim());
+  assert.deepEqual(who, ['Ben (you)', 'Ada', 'Zed']);
+  await go(page, '#history');
+  await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
+  assert.match(await page.locator('.game-card').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
+
+  const admin = await as(ada, '?db=test#home');
+  const adminFriends = async () => (await admin.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  assert.deepEqual(await adminFriends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay', 'Zed'], 'the admin lists everyone');
+  await admin.click('.pf-name-btn');
+  await admin.locator('[data-role="player-view"]').check();
+  await admin.waitForSelector('.pf-mode');
+  assert.deepEqual(await adminFriends(), ['Ben'], 'in player view: only Ben, who joined and plays with her');
+  assert.deepEqual([...page.errors, ...admin.errors], []);
 });

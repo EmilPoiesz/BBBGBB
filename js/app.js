@@ -58,6 +58,29 @@ const myGroupIds = (role) => (dbRows()?.memberships ?? []).filter((m) => m.perso
 /** In player view (an admin looking at the site as a player), no admin buttons: as if they weren't one. */
 const isAdminOf = (groupId) => !state.playerView && myGroupIds('admin').includes(groupId);
 const runsAGroup = () => myGroupIds('admin').length > 0; // an admin, whichever view they're in
+
+/* Who's in a player's lists (friends, All players, and the pickers): themselves, the players they added, and joined
+   players they play with (a recorded game together, or a tournament they're both in). Games and standings they share
+   still show everyone in them. An admin in admin view (and local test mode) lists everyone. */
+let circleCache = { data: null, ids: null };
+function myCircle() {
+  if (circleCache.data === state.data) return circleCache.ids;
+  const me = myPerson();
+  const ids = new Set();
+  for (const g of state.data.games) if (gamePlayers(g).includes(me)) gamePlayers(g).forEach((id) => ids.add(id));
+  for (const t of state.data.tournaments) if (t.players.includes(me)) t.players.forEach((id) => ids.add(id));
+  circleCache = { data: state.data, ids };
+  return ids;
+}
+function inMyLists(pid) {
+  if (state.mode !== 'db' || !myPerson()) return true;
+  if (runsAGroup() && !state.playerView) return true;
+  if (pid === myPerson()) return true;
+  const row = dbRows().people.find((p) => p.id === pid);
+  return Boolean(row?.added_by_me) || (Boolean(row?.claimed) && myCircle().has(pid));
+}
+/** The players for a list or a picker, plus any already ticked there (so nothing picked disappears). */
+const listedPlayers = (keep = []) => state.data.players.filter((p) => inMyLists(p.id) || keep.includes(p.id));
 const sharesGroup = (pid) => (dbRows()?.memberships ?? []).some((m) => m.person_id === pid && myGroupIds().includes(m.group_id));
 /** Their name and their library: yourself, and players without a login who play in a group with you. */
 function canManagePerson(pid) {
@@ -687,7 +710,7 @@ function renderProfile(root) {
   const tournaments = tournamentsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
-  const friends = state.data.players.filter((p) => p.id !== me.id && sharesGroup(p.id));
+  const friends = listedPlayers().filter((p) => p.id !== me.id && sharesGroup(p.id));
   const joined = friends.filter((p) => isClaimed(p.id));
   const notYet = friends.filter((p) => !isClaimed(p.id));
   const shown = games.slice(0, PROFILE_GAMES);
@@ -1558,7 +1581,7 @@ function renderTournamentPicker() {
 /** A game for no tournament: who played, from everyone you play with (you first), or someone new. */
 function casualPickHTML() {
   const picked = new Set(draft.casual ?? []);
-  const people = [...state.data.players].sort((a, b) => (b.id === myPerson()) - (a.id === myPerson()) || byName(a, b));
+  const people = listedPlayers([...picked]).sort((a, b) => (b.id === myPerson()) - (a.id === myPerson()) || byName(a, b));
   return `<fieldset class="plain casual-pick">
     <legend>Who played</legend>
     <div class="owner-options">${people
@@ -2973,7 +2996,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
   $('#roles-section').open = rolesOf(game).length > 0;
-  $('#owner-options').innerHTML = state.data.players
+  $('#owner-options').innerHTML = listedPlayers([...owners])
     .map(
       (p) => {
         // Someone with their own login looks after their own library.
@@ -3338,7 +3361,7 @@ function playerCardHTML(p) {
 }
 
 function renderPlayers(root) {
-  const players = state.data.players;
+  const players = listedPlayers();
   root.innerHTML = `
     <div class="view-head">
       <div>
@@ -3522,7 +3545,7 @@ function newTournamentHTML() {
     </div>
     <fieldset class="plain">
       <legend>Who’s playing</legend>
-      <div class="owner-options">${state.data.players
+      <div class="owner-options">${listedPlayers([...picked])
         .map(
           (p) => `<label class="owner-opt"><input type="checkbox" data-role="new-player" value="${esc(p.id)}" ${picked.has(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
         )
@@ -3542,7 +3565,7 @@ function newTournamentHTML() {
 function tournamentCardHTML(t) {
   const roster = rosterIds(t);
   const players = canEdit()
-    ? `<div class="owner-options">${state.data.players
+    ? `<div class="owner-options">${listedPlayers(roster)
         .map(
           (p) => `<label class="owner-opt"><input type="checkbox" data-role="roster" data-tournament="${esc(t.id)}" data-player="${esc(p.id)}" ${
             roster.includes(p.id) ? 'checked' : ''
@@ -3986,7 +4009,7 @@ function renderTonight(root) {
           .map((t) => `<button type="button" class="btn small ghost" data-action="tonight-roster" data-id="${esc(t.id)}">${esc(t.name)}</button>`)
           .join('')}${n ? '<button type="button" class="btn small ghost" data-action="tonight-none">Nobody</button>' : ''}</div>
       </div>
-      <div class="owner-options">${state.data.players
+      <div class="owner-options">${listedPlayers(coming)
         .map(
           (p) => `<label class="owner-opt"><input type="checkbox" data-role="coming" value="${esc(p.id)}" ${coming.includes(p.id) ? 'checked' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></label>`
         )
