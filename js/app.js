@@ -2366,7 +2366,7 @@ function soloBoardHTML(stats) {
 }
 
 function gameBoardHTML(s) {
-  if (!s.plays) return '<div class="game-board unplayed">Not played yet. Who will be the first champion?</div>';
+  if (!s.plays) return ''; // not played yet: no leaderboard
   if (!s.board.length) return coopBoardHTML(s) + soloBoardHTML(s); // only played as a co-op or solo game
   return coopBoardHTML(s) + soloBoardHTML(s) + `<div class="game-board">
     <div class="gb-row gb-head"><span class="gb-title">All-time leaderboard</span><span class="gb-num">Wins</span><span class="gb-num">Avg</span></div>
