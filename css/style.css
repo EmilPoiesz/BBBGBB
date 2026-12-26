@@ -913,6 +913,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .scenario-box { display: grid; gap: .45rem; }
 .sc-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .9rem; }
 .sc-bar { height: .7rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; overflow: hidden; }
+.sc-remove { margin: .35rem 0 0; font-size: .85rem; }
 .sc-bar span { display: block; height: 100%; background: var(--teal); }
 .sc-details summary { cursor: pointer; font-weight: 700; font-size: .85rem; color: var(--blue); width: fit-content; }
 .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.15rem, 1fr)); gap: .3rem; margin-top: .55rem; }

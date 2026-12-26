@@ -643,3 +643,26 @@ test('while the page loads, no tabs and no + New flash up', async () => {
   assert.equal(await page.locator('.tabs').isVisible(), false, 'and never the tabs on the shared database');
   assert.deepEqual(page.errors, []);
 });
+
+test('scenario groups nobody has played: Remove group (groups with recorded games stay)', async () => {
+  await db.as(ada.id, `insert into public.scenario_groups (id, game_id, name, players) values ('c-empty', 'g-bomb', 'Old', '{p-ada,p-cleo}')`);
+  await db.as(ada.id, `insert into public.scenario_groups (id, game_id, name, players, done) values ('c-ticked', 'g-bomb', 'Kids', '{p-ben,p-cleo}', '{4}')`);
+  const page = await as(ada, '?db=test#library/p-eli');
+  await page.waitForSelector('.lib-card');
+  const bomb = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Bomb Busters' }) });
+  const box = (name) => bomb.locator('.sc-campaign-box', { hasText: name });
+  assert.equal(await box('Crew').locator('[data-action="remove-group"]').count(), 0, 'Crew has a recorded game');
+  assert.equal(await box('Old').locator('[data-action="remove-group"]').count(), 1);
+  await box('Old').locator('[data-action="remove-group"]').click();
+  await page.waitForTimeout(600);
+  assert.match(page.dialogs.at(-1), /^Remove the group Old from Bomb Busters\?$/);
+  assert.match(await toast(page), /Removed the group Old\./);
+  assert.equal(await box('Old').count(), 0);
+  await box('Kids').locator('[data-action="remove-group"]').click();
+  await page.waitForTimeout(600);
+  assert.match(page.dialogs.at(-1), /Its 1 mission ticked off by hand go with it\./);
+  const left = (await db.query(`select id from public.scenario_groups where game_id = 'g-bomb' order by id`)).rows.map((r) => r.id);
+  assert.deepEqual(left, ['c-crew']);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});

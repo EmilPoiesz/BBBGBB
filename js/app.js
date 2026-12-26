@@ -2275,6 +2275,11 @@ function scenarioBoxHTML(g) {
         group ? `<span><span class="fact-label">Group:</span> <span class="fact-value">${esc(groupLabel(group))}</span></span>` : esc(`${label}s`)
       }${members}</span><span><b>${done.size}</b> of ${count} done</span></div>
       <div class="sc-bar" aria-hidden="true"><span style="width:${(100 * done.size) / count}%"></span></div>
+      ${
+        canRemoveGroup(g, group)
+          ? `<p class="sc-remove needs-edit"><button type="button" class="link-btn" data-action="remove-group" data-id="${esc(g.id)}" data-campaign="${esc(group.id)}">Remove group</button><span class="muted small"> No recorded game counts for it.</span></p>`
+          : ''
+      }
       <details class="sc-details" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
         <summary>Show all</summary>
         <div class="sc-grid">${numbers}</div>
@@ -2288,6 +2293,33 @@ function scenarioBoxHTML(g) {
     </div>`;
   });
   return `<div class="scenario-box">${groups.length ? `<span class="exp-label">${esc(label)}s</span>` : ''}${parts.join('')}</div>`;
+}
+
+/** A saved group no recorded game counts for (started by mistake, or never played): it can go. Groups made from
+ * recorded games always have games, so they stay. */
+function canRemoveGroup(game, group) {
+  if (!group || group.implicit || !canEdit()) return false;
+  const groups = groupsOf(game);
+  return !state.data.games.some((r) => r.gameId === game.id && groupOfRecord(groups, r)?.id === group.id);
+}
+
+async function removeScenarioGroup(gameId, groupId) {
+  const game = gameById(gameId);
+  const group = campaignsOf(game).find((c) => c.id === groupId);
+  if (!game || !group || !canRemoveGroup(game, group)) return;
+  const ticked = scenarioProgress(game, groupId).byHand.size;
+  const label = scenarioLabel(game).toLowerCase();
+  const lost = ticked ? `\n\nIts ${plural(ticked, label)} ticked off by hand go with it.` : '';
+  if (!confirm(`Remove the group ${groupLabel(group)} from ${game.name}?${lost}`)) return;
+  const saved = await persist(`Remove the group ${groupLabel(group)} from ${game.name}`, (data) => {
+    const g = data.library.find((x) => x.id === gameId);
+    if (!g) return;
+    g.campaigns = (g.campaigns ?? []).filter((c) => c.id !== groupId);
+    if (!g.campaigns.length) delete g.campaigns;
+  });
+  if (!saved) return;
+  render();
+  toast(`Removed the group ${groupLabel(group)}.`);
 }
 
 /** Tick a scenario off by hand (or untick it) for a group, for ones finished before recording games here. */
@@ -4427,6 +4459,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'toggle-scenario':
       if (canEdit()) toggleScenario(id, Number(el.dataset.n), el.dataset.campaign || null);
+      break;
+    case 'remove-group':
+      removeScenarioGroup(id, el.dataset.campaign);
       break;
     case 'delete-result':
       deleteResult(id);
