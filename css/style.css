@@ -514,7 +514,7 @@ legend { padding: 0 .4rem; }
 .fav-btn.on svg { fill: var(--red); }
 .fav-theirs { cursor: default; }
 .fav-theirs:hover svg { transform: none; }
-.lib-card:has(.fav-btn) .lib-info { padding-right: 2.2rem; }
+.lib-card:has(.fav-btn) .lib-name { padding-right: 2.2rem; } /* room for the heart beside the name; the lines below get the full width */
 /* A family: one card, with a lighter sub-card for each of its games */
 .fam-card { overflow: hidden; }
 .fam-card > .lib-body { padding: .9rem .75rem .8rem; }
@@ -577,10 +577,16 @@ legend { padding: 0 .4rem; }
 .lib-name { font-size: 1.25rem; font-weight: 800; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
 .chip { font-size: .8rem; font-weight: 700; padding: .2rem .55rem; border: 2px solid var(--ink); border-radius: 999px; background: var(--paper-2); }
-.owners { display: flex; align-items: center; gap: .5rem; font-size: .88rem; color: var(--muted); font-weight: 600; }
-.avatar-stack { display: inline-flex; }
+.owners { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-size: .88rem; color: var(--muted); font-weight: 600; }
+.owners > span:last-child { flex: 1 1 7rem; min-width: 0; } /* beside the faces, or below them when there's no room */
+.avatar-stack { display: inline-flex; flex: none; }
 .avatar-stack .avatar + .avatar { margin-left: -.45rem; }
-.copy-stacks { display: inline-flex; gap: .3rem; flex-shrink: 0; }
+/* More copies: a line for each, its owners' faces by their names */
+.owners-copies { display: grid; gap: .3rem; }
+.copies-label { font-size: .76rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.copy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.copy-list li { display: flex; align-items: center; gap: .5rem; }
+.copy-list li > span:last-child { min-width: 0; }
 /* Game dialog: which owners share a copy */
 .copy-options { display: grid; gap: .4rem; margin-top: .75rem; padding: .65rem .75rem; border: 2px dashed var(--ink); border-radius: 12px; background: var(--paper-2); }
 .copy-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; margin: 0; }

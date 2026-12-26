@@ -200,10 +200,15 @@ function copiesOf(game) {
   return copies;
 }
 /** "Owned by Emil", "Co-owned by Ida & Ken-Jøran", or "2 copies: Inger · Ernesto". */
-function ownershipText(copies) {
-  const names = (copy) => joinNames(copy.map(playerName));
-  if (copies.length === 1) return `${copies[0].length > 1 ? 'Co-owned' : 'Owned'} by ${names(copies[0])}`;
-  return `${copies.length} copies: ${copies.map(names).join(' · ')}`;
+/** Who owns a game, on its card: "Co-owned by Ada & Ben", or with more copies a line for each, its owners' faces by their names. */
+function ownersHTML(copies) {
+  const faces = (copy) => `<span class="avatar-stack">${copy.map((id) => avatar(id, 'sm')).join('')}</span>`;
+  const names = (copy) => esc(joinNames(copy.map(playerName)));
+  if (copies.length === 1) {
+    return `<div class="owners">${faces(copies[0])}<span>${copies[0].length > 1 ? 'Co-owned' : 'Owned'} by ${names(copies[0])}</span></div>`;
+  }
+  return `<div class="owners owners-copies"><span class="copies-label">${copies.length} copies</span>
+    <ul class="copy-list">${copies.map((copy) => `<li>${faces(copy)}<span>${names(copy)}</span></li>`).join('')}</ul></div>`;
 }
 /** Keep a game's shared copies in step with its owners: only current owners, and only copies two or more share. */
 function tidySharedCopies(game) {
@@ -2524,7 +2529,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
         <div class="lib-info">
           ${sub ? `<h3 class="lib-name">${esc(g.name)}</h3>` : `<h2 class="lib-name">${esc(g.name)}</h2>`}
           ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
-          ${copies.length ? `<div class="owners"><span class="copy-stacks">${copies.map((c) => `<span class="avatar-stack">${c.map((id) => avatar(id, 'sm')).join('')}</span>`).join('')}</span><span>${esc(ownershipText(copies))}</span></div>` : ''}
+          ${copies.length ? ownersHTML(copies) : ''}
         </div>
       </header>
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}

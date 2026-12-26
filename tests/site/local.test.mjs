@@ -102,7 +102,8 @@ test('the library: copies, families and card games', async () => {
   await go(page, '#library');
   const card = (name) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: name }) });
   assert.match(await card('Azul').locator('.owners').innerText(), /Co-owned by Ada & Ben/);
-  assert.match(await card('Wingspan').locator('.owners').innerText(), /2 copies: Dev · Ada/);
+  assert.equal(await card('Wingspan').locator('.copies-label').textContent(), '2 copies');
+  assert.deepEqual(await card('Wingspan').locator('.copy-list li > span:last-child').allTextContents(), ['Dev', 'Ada'], 'a line for each copy, faces by names');
   // A family is one card, with a sub-card for each of its games.
   const family = page.locator('.fam-card', { has: page.locator('.fam-name', { hasText: 'Bohnanza' }) });
   assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne']);
