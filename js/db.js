@@ -14,7 +14,7 @@ let signInProblem = ''; // why the last sign-in with Google didn't work
 export class DbError extends Error {
   constructor(message, kind = 'error') {
     super(message);
-    this.kind = kind; // 'conflict' (someone else changed it first), 'denied' (not allowed), or 'error'
+    this.kind = kind; // 'conflict' (someone else changed it first), 'denied' (not allowed), 'invite', 'merge', or 'error'
   }
 }
 
@@ -97,6 +97,7 @@ function failure(error, doing) {
   const text = `${error?.message ?? ''} ${error?.details ?? ''}`;
   // Invites explain themselves (expired, already used, …); so do refusals that come with a sentence.
   if (text.includes('BBBGBB_INVITE')) return new DbError(error.details || 'That invite doesn’t work.', 'invite');
+  if (text.includes('BBBGBB_MERGE')) return new DbError(error.details || 'Those two can’t be merged.', 'merge');
   if (text.includes('BBBGBB_DENIED') && /[.!]$/.test((error?.details ?? '').trim())) return new DbError(error.details, 'denied');
   if (text.includes('BBBGBB_CONFLICT')) {
     return new DbError('Someone else changed this just now, so your change wasn’t saved. Check the latest (in History), then try again.', 'conflict');
@@ -170,6 +171,13 @@ export const claimInvite = (token) => call('claim_invite', { token }, 'claim you
 
 /** An admin (or the player) unlinks a player's login. */
 export const unlinkPlayer = (person) => call('unlink_player', { person }, 'unlink the login');
+
+/* ---------- Merging players: the same person added twice ---------- */
+
+/** Merge `gone` into `keep` (both looked after by you, or `keep` is you), keeping `name`. Returns { person, name }. */
+export const mergePlayers = (keep, gone, name = null) => call('merge_players', { keep, gone, name }, 'merge the players');
+/** The invite's player is you too: add them to your player. Returns { person, name, merged }. */
+export const mergeInvite = (token) => call('merge_invite', { token }, 'add the player to yours');
 
 /* ---------- Live updates (step 4) ---------- */
 

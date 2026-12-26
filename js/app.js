@@ -84,6 +84,11 @@ function canAdminPerson(pid) {
   return !dbRows() || (dbRows().memberships ?? []).some((m) => m.person_id === pid && isAdminOf(m.group_id));
 }
 const canInvite = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid);
+/** Removing a player, or merging them away: no login, and you added them or run a group they're in. */
+function canRemovePerson(pid) {
+  if (!canEdit() || isClaimed(pid)) return false;
+  return !dbRows() || Boolean(dbRows().people.find((p) => p.id === pid)?.added_by_me) || canAdminPerson(pid);
+}
 
 /* Favorites: the games a player has hearted (in the shared database). Each library shows its player's own; only
    they change them. load_all lists { person_id, game_id } (before the shared-favorites migration: just your ids). */
@@ -725,6 +730,7 @@ function renderProfile(root) {
       ${heading('Friends', '#players', 'All players')}
       ${joined.length ? `<p class="exp-label">Joined</p><div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
       ${notYet.length ? `<p class="exp-label">Not joined yet</p><div class="pf-friends">${notYet.map(chip).join('')}</div>` : ''}
+      ${state.mode === 'db' ? duplicateHintsHTML() : ''}
       ${friends.length ? '' : '<p class="muted">Nobody yet: add players on the Players page.</p>'}
     </section>
 
@@ -3184,6 +3190,7 @@ function playerActionsHTML(p) {
   const buttons = [
     canManagePerson(p.id) ? `<button class="btn small ghost" data-action="edit-player" data-id="${esc(p.id)}">Edit</button>` : '',
     canInvite(p.id) ? `<button class="btn small" data-action="invite-player" data-id="${esc(p.id)}">Invite</button>` : '',
+    canMerge(p.id) ? `<button class="btn small ghost" data-action="merge-player" data-id="${esc(p.id)}">Merge…</button>` : '',
     !isClaimed(p.id) && canAdminPerson(p.id) ? `<button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>` : '',
     isClaimed(p.id) && p.id !== myPerson() && canAdminPerson(p.id)
       ? `<button class="btn small ghost danger" data-action="unlink-player" data-id="${esc(p.id)}">Unlink login</button>`
@@ -4003,8 +4010,11 @@ function renderClaim(root) {
     const step = !state.db.account
       ? `<p><strong>First, sign in.</strong> ${noPasswordText()}</p>${signInFormHTML()}`
       : me
-        ? `<p>This login already plays as <strong>${esc(playerName(me))}</strong>. To claim ${esc(info.name)}, sign out and open the invite link again, then sign in with ${esc(info.name)}’s email.</p>
-           <div class="btn-row"><button class="btn" data-action="sign-out">Sign out</button></div>`
+        ? `<p>You already play as <strong>${esc(playerName(me))}</strong>. Is ${esc(info.name)} you as well, added twice? Then ${esc(info.name)}’s ${
+            facts.length ? esc(joinNames(facts)).replace('your library', 'their library') : 'games'
+          } ${facts.length === 1 && /^1 /.test(facts[0]) ? 'joins' : 'join'} yours.</p>
+           <div class="btn-row"><button class="btn primary" data-action="merge-invite">Yes, ${esc(info.name)} is me too</button></div>
+           <p class="muted small">Someone else? They should open this link on their own phone. <button type="button" class="link-btn" data-action="forget-invite">Leave it</button></p>`
         : `<div class="btn-row"><button class="btn primary" data-action="claim-invite">Yes, I’m ${esc(info.name)}</button></div>
            <p class="muted small">${state.db.account.email ? `Signed in as ${esc(state.db.account.email)}. ` : ''}Not ${esc(info.name)}? <button type="button" class="link-btn" data-action="forget-invite">Leave it</button></p>`;
     root.innerHTML = `<section class="card pad claim">
@@ -4030,6 +4040,164 @@ async function claimInvite() {
   } catch (err) {
     toast(err.message, 'error');
     state.claim = null; // look it up again: it may have expired or been used meanwhile
+    render();
+  }
+}
+
+/* =========================================================================
+   Merging players: the same person added twice (say, by two people who each played with them before they joined)
+   ========================================================================= */
+let merging = null; // the dialog's player: { gone, keep }
+
+/** Everyone each player has played a recorded game with (two players in one game are two people). */
+function playedWith() {
+  const map = new Map();
+  for (const g of state.data.games) {
+    const ids = gamePlayers(g);
+    for (const id of ids) {
+      if (!map.has(id)) map.set(id, new Set());
+      ids.forEach((other) => other !== id && map.get(id).add(other));
+    }
+  }
+  return map;
+}
+const gamesCount = (pid) => state.data.games.filter((g) => gamePlayers(g).includes(pid)).length;
+const ownedCount = (pid) => boardGames().filter((g) => ownersOf(g).includes(pid)).length;
+/** Who `pid` (a player without a login you look after) could be merged with. One of the two must be someone you
+ * could remove (you added them, or you're an admin): yourself, if `pid` is; others without a login, if either is.
+ * Never someone they played a game with. The same name first. */
+function mergeCandidates(pid, together = playedWith()) {
+  const name = playerName(pid);
+  const removable = canRemovePerson(pid);
+  return state.data.players
+    .filter((p) => p.id !== pid && !together.get(pid)?.has(p.id))
+    .filter((p) => (p.id === myPerson() ? removable : !isClaimed(p.id) && canManagePerson(p.id) && (removable || canRemovePerson(p.id))))
+    .sort((a, b) => sameName(b.name, name) - sameName(a.name, name) || (b.id === myPerson()) - (a.id === myPerson()) || byName(a, b));
+}
+const canMerge = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid) && mergeCandidates(pid).length > 0;
+
+/** Players who look like the same person added twice (same name, never in a game together), and what to do:
+ * merge (you look after both, or one is you), or invite (one has joined: they add yours to theirs). */
+function duplicateHints() {
+  const together = playedWith();
+  const people = state.data.players;
+  const hints = [];
+  people.forEach((a, i) =>
+    people.slice(i + 1).forEach((b) => {
+      if (!sameName(a.name, b.name) || together.get(a.id)?.has(b.id)) return;
+      const mine = [a, b].find((p) => p.id === myPerson());
+      const loose = [a, b].filter((p) => !isClaimed(p.id) && canManagePerson(p.id));
+      const joined = [a, b].find((p) => isClaimed(p.id) && p.id !== myPerson());
+      const removable = loose.filter((p) => canRemovePerson(p.id));
+      if (mine && loose.length) {
+        hints.push(removable.length ? { how: 'merge', gone: removable[0].id, keep: mine.id } : { how: 'ask', gone: loose[0].id, keep: mine.id });
+      } else if (loose.length === 2 && removable.length) {
+        const gone = removable.includes(b) ? b : a; // the one you may remove goes; the other is kept
+        hints.push({ how: 'merge', gone: gone.id, keep: (gone === a ? b : a).id });
+      } else if (joined && loose.length && canInvite(loose[0].id)) hints.push({ how: 'invite', gone: loose[0].id, keep: joined.id });
+    })
+  );
+  return hints;
+}
+function duplicateHintsHTML() {
+  return duplicateHints()
+    .map(({ how, gone, keep }) => {
+      const name = esc(playerName(gone));
+      if (how === 'merge') {
+        return `<p class="pf-dupe">${keep === myPerson() ? `There’s another ${name} besides you.` : `${name} is here twice.`} The same person?
+            <button type="button" class="link-btn" data-action="merge-player" data-id="${esc(gone)}" data-keep="${esc(keep)}">Merge</button></p>`;
+      }
+      if (how === 'ask') return `<p class="pf-dupe">There’s another ${name} besides you. If it’s you, ask whoever added it to send you an invite for it.</p>`;
+      return `<p class="pf-dupe">${name} has joined, and there’s another ${name} without a login. The same person? Send them an invite for that one, to add it to theirs.
+            <button type="button" class="link-btn" data-action="invite-player" data-id="${esc(gone)}">Invite</button></p>`;
+    })
+    .join('');
+}
+
+function openMerge(gone, keep = null) {
+  const candidates = mergeCandidates(gone);
+  if (!candidates.length) return toast(`There’s nobody to merge ${playerName(gone)} with.`, 'error');
+  const name = playerName(gone);
+  merging = { gone, keep: candidates.some((p) => p.id === keep) ? keep : candidates[0].id };
+  $('#merge-title').textContent = `Merge ${name}`;
+  $('#merge-text').textContent = `Is ${name} someone who’s already here, added twice? Pick who:`;
+  $('#merge-options').innerHTML = candidates
+    .map((p) => {
+      const tags = [p.id === myPerson() ? 'You' : '', sameName(p.name, name) ? 'Same name' : ''].filter(Boolean);
+      return `<label class="owner-opt merge-opt"><input type="radio" name="merge-keep" value="${esc(p.id)}" ${p.id === merging.keep ? 'checked' : ''}>
+        ${avatar(p.id, 'sm')}<span class="merge-who"><strong>${esc(p.name)}</strong>${tags.map((t) => ` <em>${t}</em>`).join('')}
+        <span class="muted">${plural(gamesCount(p.id), 'game')}</span></span></label>`;
+    })
+    .join('');
+  $('#merge-joined').textContent = `Is it someone who has joined? Send them an invite for this ${name} instead: when they open it, they can add it to theirs.`;
+  updateMerge();
+  $('#merge-dialog').showModal();
+}
+
+/** The name choice and what will happen, for the player picked. */
+function updateMerge() {
+  const { gone, keep } = merging;
+  const names = [...new Set([playerName(keep), playerName(gone)])];
+  const pickName = keep !== myPerson() && names.length > 1;
+  $('#merge-names').hidden = !pickName;
+  $('#merge-name-options').innerHTML = pickName
+    ? names.map((n, i) => `<label class="owner-opt"><input type="radio" name="merge-name" value="${esc(n)}" ${i === 0 ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')
+    : '';
+  const moving = [gamesCount(gone) ? plural(gamesCount(gone), 'recorded game') : '', ownedCount(gone) ? `${plural(ownedCount(gone), 'owned game')}` : '']
+    .filter(Boolean);
+  const into = keep === myPerson() ? 'you' : sameName(playerName(keep), playerName(gone)) ? `the other ${playerName(keep)}` : playerName(keep);
+  const moves = moving.length === 1 && /^1 /.test(moving[0]) ? 'moves' : 'move';
+  $('#merge-summary').textContent = `${moving.length ? `${joinNames(moving)} ${moves} to ${into}, and` : 'Then'} this ${playerName(gone)} is removed${
+    keep === myPerson() ? '.' : `: ${plural(gamesCount(gone) + gamesCount(keep), 'game')} for one player.`
+  }`;
+}
+
+async function submitMerge() {
+  const { gone, keep } = merging;
+  const name = $('#merge-form').elements['merge-name']?.value || null;
+  const into = keep === myPerson() ? 'you' : name || playerName(keep);
+  if (!confirm(`Merge ${playerName(gone)} into ${into}? This can’t be undone here.`)) return;
+  toast('Merging…', 'pending', 30000);
+  try {
+    const result = await db.mergePlayers(keep, gone, name);
+    $('#merge-dialog').close();
+    await refreshFromDatabase();
+    // On the removed player's page (either one: the database merges away the one you may remove): go to the one left.
+    if ([gone, keep].includes(state.viewParam) && state.viewParam !== result.person) {
+      location.hash = result.person === myPerson() ? '#home' : `#${state.view}/${encodeURIComponent(result.person)}`;
+    } else render();
+    toast(`Merged: ${result.person === myPerson() ? 'you now have' : `${result.name} now has`} ${plural(gamesCount(result.person), 'game')}.`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+$('#merge-form')?.addEventListener('change', (e) => {
+  if (e.target.name === 'merge-keep') {
+    merging.keep = e.target.value;
+    updateMerge();
+  }
+});
+$('#merge-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  submitMerge();
+});
+
+/** The invite is for a player who is you too: add them to your player. */
+async function mergeInvite() {
+  const token = localStorage.getItem(INVITE_KEY);
+  const name = state.claim?.info?.name ?? 'this player';
+  if (!confirm(`Add ${name}’s games and library to yours? ${name} is then removed, as the same person as you.`)) return;
+  try {
+    const result = await db.mergeInvite(token);
+    localStorage.removeItem(INVITE_KEY);
+    state.claim = null;
+    await refreshFromDatabase();
+    location.hash = '#home';
+    toast(`Done: ${result.merged}’s games are yours now. You have ${plural(gamesCount(result.person), 'game')}.`);
+  } catch (err) {
+    toast(err.message, 'error');
+    state.claim = null;
     render();
   }
 }
@@ -4165,6 +4333,12 @@ document.addEventListener('click', async (e) => {
       break;
     case 'unlink-player':
       unlinkPlayer(id);
+      break;
+    case 'merge-player':
+      openMerge(id, el.dataset.keep);
+      break;
+    case 'merge-invite':
+      mergeInvite();
       break;
     case 'claim-invite':
       claimInvite();

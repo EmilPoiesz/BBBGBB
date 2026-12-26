@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-28.8">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-28.9">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-28.8",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.8",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.8",
-        "./js/config.js": "./js/config.js?v=2026-12-28.8",
-        "./js/db.js": "./js/db.js?v=2026-12-28.8",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.8"
+        "./js/store.js": "./js/store.js?v=2026-12-28.9",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.9",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.9",
+        "./js/config.js": "./js/config.js?v=2026-12-28.9",
+        "./js/db.js": "./js/db.js?v=2026-12-28.9",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.9"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-28.8"></script>
+  <script type="module" src="js/app.js?v=2026-12-28.9"></script>
 </head>
 <body>
   <header class="site-header">
@@ -188,6 +188,24 @@
       <div class="dialog-actions">
         <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
         <button type="submit" class="btn primary">Save player</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="merge-dialog" class="dialog" aria-labelledby="merge-title">
+    <form id="merge-form" class="form" novalidate>
+      <h2 id="merge-title">Merge</h2>
+      <p id="merge-text"></p>
+      <div id="merge-options" class="merge-options" role="radiogroup" aria-labelledby="merge-text"></div>
+      <div id="merge-names" class="field" hidden>
+        <span>Name to keep</span>
+        <div id="merge-name-options" class="owner-options" role="radiogroup" aria-label="Name to keep"></div>
+      </div>
+      <p id="merge-summary" class="merge-summary"></p>
+      <p id="merge-joined" class="muted small"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
+        <button type="submit" class="btn primary">Merge</button>
       </div>
     </form>
   </dialog>

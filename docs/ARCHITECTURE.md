@@ -108,7 +108,16 @@ The database side is [the step 3 migration](../supabase/migrations/2026122700000
 
 The site also hides buttons that the rules would refuse: Edit and Delete in History only for whoever recorded a game and admins, Edit on a player for themselves and players without a login, Remove and Unlink for admins, and a game's Edit for whoever looks after one of its owners.
 
-Not yet: merging two players who turn out to be the same person (two groups each made an "Emil").
+## Merging players
+
+The same person often gets added twice: Ben and Cleo each play with Xavier before he joins, and each adds a "Xavier". Merging keeps one player and moves the other's recorded games, tournaments, groups, library, favorites and scenario progress to it; the other is removed ([migration](../supabase/migrations/20261230000001_merge_players.sql), [safety](../supabase/migrations/20261230000002_merge_safety.sql)). Who sees which recorded game doesn't change: that's decided game by game, so after merging Ben's and Cleo's Xaviers each still sees only the games they were in, and Xavier, once he joins, sees all of them.
+
+- **Merge** (`merge_players`): merging a player away removes them, so one of the two must be a player you could remove: one you added, or anyone in a group you run. Once Ben and Cleo play a game with Xavier together, Ben sees both Xaviers; his page says "Xavier is here twice", and the Merge button does it. Ben's own Xavier is the one merged away, into Cleo's; he picks which name to keep. Merging into yourself works the same way, for a player you added.
+- **Through an invite** (`merge_invite`): someone who has joined only gets games added with their say-so, and a player someone else added only goes with the say-so of whoever looks after them. Cleo sends the joined Xavier an invite for her Xavier; opening it while signed in as Xavier offers "Is Xavier you as well? … Yes, Xavier is me too". An invite you made yourself can't merge into you.
+- **Refused** when the two played in the same game (then they're two people), or both have a login (unlink one first).
+- **Each once:** in a tournament or group both were in, they're in it once; the same box recorded for both (same game, same owners) becomes one copy. Merging never makes anyone an admin.
+- Every recorded game that changes hands gets a new version, so a page still showing the old players can't save over it.
+- **Undo:** the change log keeps everything about the removed player, and the copies a merge folded into one. [`supabase/recovery/unmerge_player.sql`](../supabase/recovery/unmerge_player.sql), run in the SQL Editor with the player's name, puts them back as they were (tested: merge then undo gives back the same rows).
 
 ## Game night (step 4)
 
@@ -166,7 +175,7 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
 2. **The site on the database** (done, switched on 2026-12-26): sign-in by email (and Google, once switched on); saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
-3. **Claiming** (done, 2026-12-27): invite links, the invite page, unlinking; buttons follow who may do what. Later: merging duplicates.
+3. **Claiming** (done, 2026-12-27): invite links, the invite page, unlinking; buttons follow who may do what. Merging duplicates (done, 2026-12-26).
 4. **Game night and live updates** (2026-12-27): what you can play with who's coming; everyone's screen follows along when someone saves.
 
 ## Notes and open points

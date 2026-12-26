@@ -335,6 +335,7 @@ input, select, textarea {
 textarea { resize: vertical; }
 select { cursor: pointer; }
 input[type="checkbox"] { width: 1.15rem; height: 1.15rem; min-height: 0; accent-color: var(--ink); cursor: pointer; }
+.owner-opt input[type="radio"] { width: 1.15rem; height: 1.15rem; min-height: 0; flex: none; padding: 0; accent-color: var(--ink); cursor: pointer; }
 fieldset { margin: 0; padding: 1rem; border: 2.5px dashed var(--ink); border-radius: 12px; }
 legend { padding: 0 .4rem; }
 .form-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
@@ -1159,6 +1160,15 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .pf-section-head a { font-weight: 700; color: var(--blue); white-space: nowrap; }
 .pf-done summary { cursor: pointer; font-weight: 700; margin: .2rem 0 .5rem; }
+/* Merging players: the same person added twice */
+.pf-dupe { margin: .2rem 0 0; padding: .55rem .8rem; border: 2px dashed var(--ink); border-radius: 12px; background: #fff; font-size: .9rem; }
+.pf-dupe .link-btn { font-weight: 800; }
+.merge-options { display: grid; gap: .45rem; max-height: 45vh; overflow-y: auto; padding: .15rem; }
+.merge-opt { border-radius: 14px; padding: .4rem .8rem .4rem .5rem; }
+.merge-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .4rem; min-width: 0; }
+.merge-who em { font-style: normal; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.merge-who .muted { font-weight: 600; font-size: .85rem; }
+.merge-summary { margin: 0; font-weight: 600; }
 .pf-all { text-decoration: none; }
 .pf-game { flex-wrap: wrap; }
 .pf-game-text { flex: 1 1 0; min-width: 9rem; } /* next to the badge; only the Edit buttons drop below when tight */
