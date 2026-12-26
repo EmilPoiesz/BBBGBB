@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-28.26">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-28.27">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-28.26",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.26",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.26",
-        "./js/config.js": "./js/config.js?v=2026-12-28.26",
-        "./js/db.js": "./js/db.js?v=2026-12-28.26",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.26"
+        "./js/store.js": "./js/store.js?v=2026-12-28.27",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.27",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.27",
+        "./js/config.js": "./js/config.js?v=2026-12-28.27",
+        "./js/db.js": "./js/db.js?v=2026-12-28.27",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.27"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-28.26"></script>
+  <script type="module" src="js/app.js?v=2026-12-28.27"></script>
 </head>
 <body>
   <header class="site-header">
@@ -153,12 +153,16 @@
           <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
         </div>
       </details>
-      <label class="owner-opt coop-opt"><input type="checkbox" name="coop"><span>Cooperative <em>everyone plays together against the game</em></span></label>
-      <label class="owner-opt winner-opt"><input type="checkbox" name="winnerOnly"><span>Winner only <em>someone wins, the rest aren’t ranked</em></span></label>
-      <div class="teams-opt">
-        <label class="owner-opt"><input type="checkbox" name="teams"><span>Played in teams <em>pairs against pairs…</em></span></label>
-        <label class="field team-size"><span>Players per team</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric"></label>
-      </div>
+      <fieldset class="plain game-rules">
+        <legend>Special rules <em>(optional)</em></legend>
+        <p class="muted small">Leave these unticked for an ordinary game, where everyone gets a place.</p>
+        <label class="owner-opt coop-opt"><input type="checkbox" name="coop"><span>Cooperative <em>everyone plays together against the game</em></span></label>
+        <label class="owner-opt winner-opt"><input type="checkbox" name="winnerOnly"><span>Losers unranked <em>only the winner is noted; the others share the places below</em></span></label>
+        <div class="teams-opt">
+          <label class="owner-opt"><input type="checkbox" name="teams"><span>Played in teams <em>pairs against pairs…</em></span></label>
+          <label class="field team-size"><span>Players per team</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric"></label>
+        </div>
+      </fieldset>
       <div class="form-grid three">
         <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
         <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>

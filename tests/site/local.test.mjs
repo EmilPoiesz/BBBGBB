@@ -153,3 +153,23 @@ test('Game night: what fits who’s coming, and Play this', async () => {
   assert.deepEqual(playing, ['Ada', 'Ben', 'Cleo']);
   assert.deepEqual(page.errors, []);
 });
+
+test('Losers unranked: under optional special rules; switched off, an old game can be given places', async () => {
+  const page = await open();
+  await go(page, '#library');
+  const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Skibbo' }) });
+  assert.match(await card.innerText(), /Losers unranked/);
+  await card.locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  assert.match(await page.locator('.game-rules').innerText(), /Special rules \(optional\)\s+Leave these unticked for an ordinary game, where everyone gets a place\./);
+  await page.locator('#game-form [name="winnerOnly"]').uncheck();
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await go(page, '#history');
+  await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
+  await page.locator('.game-card', { hasText: 'Skibbo' }).locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await page.locator('#place-grid [data-role="winner"]').count(), 0, 'no “Won” ticks any more');
+  assert.equal(await page.locator('#place-grid .place-row', { hasText: 'Ada' }).locator('label.place-opt').count(), 3, 'a place for each of the three');
+  assert.deepEqual(page.errors, []);
+});

@@ -1372,11 +1372,11 @@ function draftIsCoop() {
   const editing = state.editingRecord;
   return isCoopGame(gameById(draft.gameId)) || Boolean(editing?.coop && draft.gameId === editing.gameId) || draftIsSolo();
 }
-/** Winner-only games: someone wins and the rest aren't ranked. (An edited one stays one.) */
+/** Losers-unranked games: someone wins and the rest aren't ranked. Follows the game as it is now, also when editing
+ * one recorded before it changed: switch it off on the game, and its old games can be given places. */
 function draftWinnerOnly() {
   if (draftIsCoop()) return false;
-  const editing = state.editingRecord;
-  return gameById(draft.gameId)?.winnerOnly === true || Boolean(editing?.winnerOnly && draft.gameId === editing.gameId);
+  return gameById(draft.gameId)?.winnerOnly === true;
 }
 /** Team games (pairs against pairs…): players per team, or 0 when everyone plays for themselves. */
 const teamSizeOf = (libraryGame) => (libraryGame?.teamSize >= 2 ? libraryGame.teamSize : 0);
@@ -2798,7 +2798,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
     card && g.jokers ? 'Jokers' : '',
     isCoopGame(g) ? 'Co-op' : '',
     teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
-    g.winnerOnly ? 'Winner only' : '',
+    g.winnerOnly ? 'Losers unranked' : '',
   ].filter(Boolean);
   const thumb = card
     ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
@@ -4191,7 +4191,7 @@ function tonightCardHTML(x) {
     isCoopGame(g) ? 'Co-op' : '',
     canPlaySolo(g) && tonight().coming.length === 1 ? 'Solo' : '',
     teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
-    g.winnerOnly ? 'Winner only' : '',
+    g.winnerOnly ? 'Losers unranked' : '',
   ].filter(Boolean);
   const thumb = card
     ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'

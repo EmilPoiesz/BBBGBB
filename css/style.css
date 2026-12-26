@@ -890,6 +890,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .coop-board .coop-line { margin: 0; padding: .65rem; font-size: .92rem; }
 .coop-board + .game-board { margin-top: .6rem; }
 .coop-opt, .winner-opt { width: fit-content; }
+.game-rules { display: grid; gap: .5rem; }
+.game-rules legend em { font-style: normal; font-weight: 400; color: var(--muted); }
+.game-rules > p { margin: -.2rem 0 0; }
+.game-rules .owner-opt { border-radius: 14px; align-items: flex-start; padding: .45rem .8rem .45rem .6rem; }
+.game-rules .owner-opt input { margin-top: .2rem; }
+.game-rules .owner-opt em { display: block; text-transform: none; letter-spacing: 0; font-size: .82rem; font-weight: 400; }
 .winner-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
 .win-opt { width: fit-content; }
 .win-opt span { padding-inline: 1.1rem; }
