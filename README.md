@@ -77,7 +77,7 @@ The data lives in a shared database (Supabase): players, groups, tournaments (se
 | **Visitors** (not signed in) | Read-only: results, tournaments and games, but not who owns what. |
 | **Local testing** (`localhost`) | Without `?db=…`, changes stay in that browser only, so you can try things out safely. |
 
-**Signing in:** Players → Sign in, type your email, and open the link in the email (or type the code from it). No password. A new login can look but not record until it's linked to a player: someone you play with taps **Invite** on your player card and sends you the link; open it, sign in, and tap **Yes, I'm …**. From then on your name and library are yours to change. On a phone, add the site to your home screen first (Safari: Share → *Add to Home Screen*; Chrome: ⋮ → *Add to Home screen*), then sign in there with the code.
+**Signing in:** on the front page, tap **Continue with Google**, or type your email and open the link in the email (or type the code from it). No password. A new login can look but not record until it's linked to a player: someone you play with taps **Invite** on your player card and sends you the link; open it, sign in, and tap **Yes, I'm …**. From then on your name and library are yours to change. On a phone, add the site to your home screen first (Safari: Share → *Add to Home Screen*; Chrome: ⋮ → *Add to Home screen*), then sign in there with the code.
 
 **Backups:** every night a GitHub job writes a readable copy of what visitors see to [`data/bbbgbb.json`](data/bbbgbb.json) and an encrypted copy of everything to `data/backup/` (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#backups)). **Players → Backups → Download a backup** saves a copy from the site.
 

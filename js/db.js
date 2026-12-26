@@ -1,12 +1,14 @@
 // The shared database (Supabase): loading, saving and signing in. See docs/ARCHITECTURE.md.
 //
 // Everyone loads the same way (load_all returns what the database's rules let them see). Saving sends the
-// changes to apply_changes, which applies all of them or none. Signing in is by email: the email has a
-// 6-digit code (works everywhere, also in the home-screen app) and a link (works in the same browser).
+// changes to apply_changes, which applies all of them or none. Signing in is with Google (once switched on for the
+// project) or by email: the email has a 6-digit code (works everywhere, also in the home-screen app) and a link
+// (works in the same browser).
 import { SUPABASE } from './config.js';
 
 let client = null;
 let project = null;
+let signInProblem = ''; // why the last sign-in with Google didn't work
 
 /** Messages from the database that mean something to the person saving. */
 export class DbError extends Error {
@@ -25,13 +27,55 @@ export async function connect(which) {
     auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: `bbbgbb-${which}-auth` },
   });
   await client.auth.getSession();
-  // Tidy the address after a sign-in link, keeping the page (#…) the person was on.
+  // Tidy the address after a sign-in link or back from Google, keeping the page (#…) the person was on. Back from
+  // Google without signing in (say, they pressed Cancel): remember why, to show it.
   const here = new URL(location.href);
-  if (here.searchParams.has('code')) {
-    here.searchParams.delete('code');
+  const fromHash = new URLSearchParams(here.hash.slice(1));
+  const why = here.searchParams.get('error_description') ?? fromHash.get('error_description');
+  if (why) {
+    signInProblem = why;
+    if (fromHash.has('error_description')) here.hash = '';
+  }
+  const leftovers = ['code', 'error', 'error_code', 'error_description'].filter((k) => here.searchParams.has(k));
+  if (leftovers.length || why) {
+    leftovers.forEach((k) => here.searchParams.delete(k));
     history.replaceState(null, '', here);
   }
   return which;
+}
+
+/** Why the last sign-in with Google didn't work, once (then ''). */
+export function takeSignInProblem() {
+  const why = signInProblem;
+  signInProblem = '';
+  return why;
+}
+
+/** Which ways to sign in the project has switched on besides email: { google }. */
+export async function signInMethods() {
+  const { url, key } = SUPABASE[project];
+  try {
+    const res = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
+    const { external = {} } = res.ok ? await res.json() : {};
+    return { google: external.google === true };
+  } catch {
+    return { google: false };
+  }
+}
+
+/** Where sign-ins come back to: this site (on localhost with ?db=…, so it finds the same database). */
+function backHere() {
+  const back = new URL(location.href);
+  back.search = '';
+  back.hash = '';
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) back.searchParams.set('db', project);
+  return back.href;
+}
+
+/** Off to Google, and back here signed in. Google with the same address as an email login is the same login. */
+export async function signInWithGoogle() {
+  const { error } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: backHere() } });
+  if (error) throw new DbError(`Couldn’t sign in with Google: ${error.message}`);
 }
 
 export const projectName = () => project;
@@ -87,12 +131,7 @@ export async function applyChanges(ops, summary, groupId) {
 
 /** Email a sign-in code (and link). New addresses get a login made for them. */
 export async function sendSignInEmail(email) {
-  // Back to this site: on localhost with ?db=…, so the link (which opens in a new tab) finds the same database.
-  const back = new URL(location.href);
-  back.search = '';
-  back.hash = '';
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) back.searchParams.set('db', project);
-  const { error } = await client.auth.signInWithOtp({ email, options: { emailRedirectTo: back.href, shouldCreateUser: true } });
+  const { error } = await client.auth.signInWithOtp({ email, options: { emailRedirectTo: backHere(), shouldCreateUser: true } });
   if (error) {
     throw new DbError(
       /rate|security purposes/i.test(error.message)

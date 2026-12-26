@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · BBBGBB</title>
+  <meta name="description" content="What BBBGBB keeps about you, who sees it, and how to have it removed.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%23f2b632' stroke='%23221c35' stroke-width='3'/%3E%3Ccircle cx='10' cy='10' r='2.6' fill='%23221c35'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23221c35'/%3E%3Ccircle cx='22' cy='22' r='2.6' fill='%23221c35'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#221c35">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .privacy { max-width: 42rem; display: grid; gap: .2rem; }
+    .privacy h2 { margin: 1.1rem 0 .2rem; font-size: 1.15rem; }
+    .privacy h2:first-child { margin-top: 0; }
+    .privacy p, .privacy ul { margin: .3rem 0; line-height: 1.5; }
+    .privacy ul { padding-left: 1.2rem; }
+    .privacy a { color: var(--blue); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="BBBGBB: home">
+        <span class="logo" aria-hidden="true">
+          <span>B</span><span>B</span><span>B</span><span>G</span><span>B</span><span>B</span>
+        </span>
+        <span class="tagline">Big Boy BoardGame Battle Bonanza</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap" id="view">
+    <div class="view-head"><div><h1>Privacy</h1></div></div>
+    <section class="card pad privacy">
+      <p>BBBGBB is a scoreboard for a group of friends and family who play board games together. It has no ads, no tracking and no analytics, and nothing about you is sold or shared for marketing.</p>
+
+      <h2>What it keeps</h2>
+      <ul>
+        <li><strong>Your player:</strong> your name, the games you’ve played with the places and scores, the tournaments you’re in, the board games you own, and your favorite games.</li>
+        <li><strong>Your login, if you sign in:</strong> your email address. If you sign in with Google, Google also passes on the name and profile picture link on your Google account. BBBGBB uses only the email address, to sign you in.</li>
+        <li><strong>A change log:</strong> who recorded or changed what, and when.</li>
+      </ul>
+      <p>You can play without ever signing in: someone else can add you as a player and record your games.</p>
+
+      <h2>Who sees it</h2>
+      <ul>
+        <li><strong>Anyone with the link:</strong> tournaments, results and players’ names, and the games in the library (but not who owns them).</li>
+        <li><strong>The people you play with, once signed in:</strong> also who owns which games, players’ favorites, and the change log.</li>
+        <li><strong>Nobody else sees your email address.</strong> Only Emil, who runs BBBGBB, can see the list of logins.</li>
+      </ul>
+
+      <h2>Where it’s kept</h2>
+      <ul>
+        <li>The database and sign-in run on <a href="https://supabase.com/privacy" rel="noopener">Supabase</a>.</li>
+        <li>The site is hosted on <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub</a>, which also keeps a nightly backup: a public copy of what anyone with the link can see, and an encrypted copy of the rest. Email addresses aren’t in either.</li>
+        <li>Sign-in emails are sent through Gmail. “Continue with Google” goes through <a href="https://policies.google.com/privacy" rel="noopener">Google</a>.</li>
+        <li>Your browser keeps you signed in on that device until you press <strong>Sign out</strong>. BBBGBB sets no cookies.</li>
+        <li>The fonts load from Google Fonts, and game pictures load from the sites they’re linked from. Like any website, those see your device’s internet address.</li>
+      </ul>
+
+      <h2>Removing your data</h2>
+      <p>Ask Emil, or the person who invited you. Your login and email address can be deleted, and your player renamed or removed. You can also <a href="https://github.com/emilpoiesz/BBBGBB/issues" rel="noopener">open an issue on GitHub</a>.</p>
+
+      <p class="muted small">Last changed 26 December 2026.</p>
+    </section>
+    <p class="welcome-more"><a href="./">‹ Back to BBBGBB</a></p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">BBBGBB · Lowest score wins · May the dice be ever in your favour</div>
+  </footer>
+</body>
+</html>

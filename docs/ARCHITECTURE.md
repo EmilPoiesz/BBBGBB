@@ -105,7 +105,14 @@ It uses only what the site already loads, so it needs nothing new in the databas
 
 ## Signing in
 
-By email, no password. The site emails a 6-digit code, which works everywhere, including the site added to a phone's home screen; the same email also has a link that signs in when opened in the same browser. New email addresses get a login made for them. A login only gets to record once it's linked to a player (for now an admin links it in the SQL Editor; step 3 adds invites).
+No password. Two ways:
+
+- **Continue with Google.** The button shows only once Google is switched on for the project (the site asks the project's public sign-in settings, `/auth/v1/settings`). Google sends the person back to the site signed in. Supabase links logins by email address, so signing in with Google as the same address as an email login is the same login, still linked to the same player.
+- **By email.** The site emails a 6-digit code, which works everywhere, including the site added to a phone's home screen; the same email also has a link that signs in when opened in the same browser.
+
+New addresses get a login made for them. A login only gets to record once it's linked to a player, through an invite (see claiming above). A device stays signed in until **Sign out** (at the bottom of every page).
+
+Switching Google on takes a Google Cloud OAuth client (type *Web application*, with each project's `https://<project>.supabase.co/auth/v1/callback` as an authorized redirect URI, and the app published so anyone can use it), and then, in each Supabase project, Authentication → Sign In / Providers → Google with that client's ID and secret. The secret goes only into Supabase, never into this repo.
 
 ## Which data the site uses
 
@@ -145,7 +152,7 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 ## Plan
 
 1. **Database and import** (done, 2026-12-25): tables, rules, import tool, mapping module. Applied to both projects and checked: each reads back the same as its data file.
-2. **The site on the database** (done, switched on 2026-12-26): sign-in by email; saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
+2. **The site on the database** (done, switched on 2026-12-26): sign-in by email (and Google, once switched on); saving changes in one request, with versions and a change log; visitors read as before; the duplicate check; the nightly backup.
 3. **Claiming** (done, 2026-12-27): invite links, the invite page, unlinking; buttons follow who may do what. Later: merging duplicates.
 4. **Game night and live updates** (2026-12-27): what you can play with who's coming; everyone's screen follows along when someone saves.
 

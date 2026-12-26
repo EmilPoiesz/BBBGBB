@@ -42,8 +42,9 @@ const loginOf = (authorization = '') => {
   }
 };
 
-/** Answer the test project's API from the local database: every rpc (load_all, apply_changes, invites…), and sign-out. */
-async function routeSupabase(context, db) {
+/** Answer the test project's API from the local database: every rpc (load_all, apply_changes, invites…), sign-out,
+ * which sign-ins are on (google: Google too), and the start of a Google sign-in (a stand-in page). */
+async function routeSupabase(context, db, { google = false } = {}) {
   await context.route((url) => url.host === TEST_HOST, async (route) => {
     const req = route.request();
     const { pathname } = new URL(req.url());
@@ -62,6 +63,8 @@ async function routeSupabase(context, db) {
       }
     }
     if (pathname === '/auth/v1/logout') return route.fulfill({ status: 204, body: '' });
+    if (pathname === '/auth/v1/settings') return route.fulfill({ json: { external: { email: true, google } } });
+    if (pathname === '/auth/v1/authorize') return route.fulfill({ contentType: 'text/html', body: '<h1>Google</h1>' });
     return route.fulfill({ status: 400, json: { message: `not answered in tests: ${pathname}` } });
   });
   await context.routeWebSocket((url) => url.host === TEST_HOST, () => {}); // no live updates in these tests
@@ -69,12 +72,12 @@ async function routeSupabase(context, db) {
 
 /**
  * A phone-sized page on the site. db: answer ?db=test from this database. login: { id, email } to be signed in as
- * (stored the way the site's sign-in library stores it). Collects page errors in page.errors and confirm() texts
+ * (stored the way the site's sign-in library stores it). google: Google sign-in is switched on. Collects page errors in page.errors and confirm() texts
  * in page.dialogs (accepted unless page.answer is false).
  */
-export async function openPage(browser, site, { db, login, path = '?db=test#home', viewport = { width: 345, height: 700 } } = {}) {
+export async function openPage(browser, site, { db, login, google, path = '?db=test#home', viewport = { width: 345, height: 700 } } = {}) {
   const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true });
-  if (db) await routeSupabase(context, db);
+  if (db) await routeSupabase(context, db, { google });
   if (login) {
     const session = { access_token: token(login.id, login.email), token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r',
       user: { id: login.id, aud: 'authenticated', role: 'authenticated', email: login.email, app_metadata: {}, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' } };

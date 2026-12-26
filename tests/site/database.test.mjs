@@ -61,6 +61,30 @@ test('Sign out at the bottom of every page, while signed in', async () => {
   assert.deepEqual([...visitor.errors, ...page.errors], []);
 });
 
+test('Continue with Google, once Google sign-in is switched on for the project', async () => {
+  const off = await as(null);
+  assert.equal(await off.locator('[data-action="sign-in-google"]').count(), 0, 'switched off: email only');
+  assert.match(await off.locator('.welcome').innerText(), /No password: we email you a code\./);
+  const page = await openPage(browser, server.url, { db, google: true });
+  const button = page.locator('[data-action="sign-in-google"]');
+  assert.equal(await button.textContent(), 'Continue with Google');
+  assert.match(await page.locator('.welcome').innerText(), /continue with Google, or we email you a code/);
+  assert.equal(await page.locator('#email-form').count(), 1, 'email as well');
+  assert.equal(await overflow(page), 0);
+  await button.click();
+  await page.waitForURL(/\/auth\/v1\/authorize/);
+  const to = new URL(page.url());
+  assert.equal(to.searchParams.get('provider'), 'google');
+  assert.equal(to.searchParams.get('redirect_to'), `${server.url}?db=test`, 'back to this site, on the same database');
+  assert.equal(to.searchParams.get('code_challenge_method'), 's256');
+  // Back from Google without signing in (Cancel): say why, and tidy the address.
+  const back = await openPage(browser, server.url, { db, google: true, path: '?db=test&error=access_denied&error_description=The+user+said+no#home' });
+  await back.waitForFunction(() => document.querySelector('#toast')?.textContent.includes('Not signed in'));
+  assert.equal(await toast(back), 'Not signed in: The user said no');
+  assert.equal(new URL(back.url()).search, '?db=test');
+  assert.deepEqual([...off.errors, ...page.errors, ...back.errors], []);
+});
+
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
   assert.equal(await page.locator('h1').first().textContent(), 'Ada');

@@ -33,6 +33,18 @@ test('every page loads on a phone without errors or sideways scrolling', async (
   assert.deepEqual(page.errors, []);
 });
 
+test('the footer links to the privacy page, which reads on a phone and leads back', async () => {
+  const page = await open();
+  await page.click('.site-footer a[href="privacy.html"]');
+  await page.waitForSelector('.privacy');
+  assert.equal(await page.title(), 'Privacy · BBBGBB');
+  assert.deepEqual(await page.locator('.privacy h2').allTextContents(), ['What it keeps', 'Who sees it', 'Where it’s kept', 'Removing your data']);
+  assert.equal(await overflow(page), 0);
+  await page.click('text=‹ Back to BBBGBB');
+  await page.waitForSelector('.site-footer a[href="privacy.html"]');
+  assert.deepEqual(page.errors, []);
+});
+
 test('local test mode keeps its tabs (no page of your own there), plus + New', async () => {
   const page = await open();
   assert.deepEqual(await page.locator('.tabs .tab').allTextContents(), ['History', 'Tournaments', 'Library', 'Players']);

@@ -887,7 +887,7 @@ function renderWelcome(root) {
           ? `<p>You’re signed in${account.email ? ` as <strong>${esc(account.email)}</strong>` : ''}, but not as a player yet. Ask someone you play with for an invite link, and open it on this device.</p>
              <div class="btn-row"><button class="btn ghost" data-action="sign-out">Sign out</button></div>`
           : `<h2>Sign in</h2>
-             <p>Sign in to see your games, your library and your friends. No password: we email you a code.</p>
+             <p>Sign in to see your games, your library and your friends. ${noPasswordText()}</p>
              ${signInFormHTML()}`
       }
     </section>
@@ -3018,14 +3018,19 @@ function accountHTML() {
   }
   return `<section class="card pad">
     <h2>Sign in</h2>
-    ${email ? '' : '<p>Sign in to record games. No password: we email you a code.</p>'}
+    ${email ? '' : `<p>Sign in to record games. ${noPasswordText()}</p>`}
     ${signInFormHTML()}
   </section>`;
 }
 
-/** Email, then the code from the email (or its link). Used on the Players page and the invite page. */
+/** Sign-in without a password, in a sentence for above the form. */
+const noPasswordText = () => (state.db.google ? 'No password: continue with Google, or we email you a code.' : 'No password: we email you a code.');
+const GOOGLE_G = `<svg class="google-g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+
+/** Google (once it's switched on), or email and then the code from the email (or its link). Used on the front page,
+ * the Players page and the invite page. */
 function signInFormHTML() {
-  const { email } = state.db;
+  const { email, google } = state.db;
   return email
     ? `<p>We emailed <strong>${esc(email)}</strong>. Type the code from it here, or open its link on this device.</p>
       <form class="inline-add" id="code-form">
@@ -3033,7 +3038,12 @@ function signInFormHTML() {
         <button class="btn small primary">Sign in</button>
       </form>
       <p class="muted small"><button type="button" class="link-btn" data-action="sign-in-again">Use another email</button></p>`
-    : `<form class="inline-add" id="email-form">
+    : `${
+        google
+          ? `<button type="button" class="btn google-btn" data-action="sign-in-google">${GOOGLE_G}<span>Continue with Google</span></button>
+             <p class="or-line"><span>or</span></p>`
+          : ''
+      }<form class="inline-add" id="email-form">
         <input type="email" name="email" autocomplete="email" placeholder="you@example.com" aria-label="Your email">
         <button class="btn small primary">Email me a code</button>
       </form>`;
@@ -3959,7 +3969,7 @@ function renderClaim(root) {
   } else {
     const facts = [info.plays ? plural(info.plays, 'recorded game') : '', info.owns ? `${plural(info.owns, 'game')} in your library` : ''].filter(Boolean);
     const step = !state.db.account
-      ? `<p><strong>First, sign in.</strong> No password: we email you a code.</p>${signInFormHTML()}`
+      ? `<p><strong>First, sign in.</strong> ${noPasswordText()}</p>${signInFormHTML()}`
       : me
         ? `<p>This login already plays as <strong>${esc(playerName(me))}</strong>. To claim ${esc(info.name)}, sign out and open the invite link again, then sign in with ${esc(info.name)}’s email.</p>
            <div class="btn-row"><button class="btn" data-action="sign-out">Sign out</button></div>`
@@ -4076,6 +4086,10 @@ document.addEventListener('click', async (e) => {
     case 'sign-in-again':
       state.db.email = '';
       render();
+      break;
+    case 'sign-in-google':
+      toast('Off to Google…', 'pending', 30000);
+      db.signInWithGoogle().catch((err) => toast(err.message, 'error'));
       break;
     case 'invite-player':
       openInvite(id);
@@ -4322,8 +4336,12 @@ async function initDatabase(which) {
   try {
     await db.connect(which);
     state.mode = 'db';
-    state.db = { which, rows: null, account: await db.account(), email: '' };
+    state.db = { which, rows: null, account: await db.account(), email: '', google: false };
+    const methods = db.signInMethods(); // alongside the scores
     await refreshFromDatabase();
+    state.db.google = (await methods).google;
+    const problem = db.takeSignInProblem();
+    if (problem) setTimeout(() => toast(`Not signed in: ${problem}`, 'error'), 0);
   } catch (err) {
     $('#view').innerHTML = `<section class="card empty">${DIE}<h2>Couldn’t load the scores</h2><p>${esc(err.message)}</p>
       <p><button class="btn primary" data-action="reload">Try again</button></p></section>`;
