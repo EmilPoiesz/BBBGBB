@@ -306,3 +306,39 @@ test('a shared box: add a joined player you play with as co-owner; once saved, o
   assert.equal(await page.locator('#owner-options label.owner-opt', { hasText: 'Ada' }).locator('input').isDisabled(), true, 'saved: hers to take off');
   assert.deepEqual(page.errors, []);
 });
+
+test('adding a game someone already added: it shows as you type, and adds a copy of the same game; Recently added', async () => {
+  const page = await as(ben, '?db=test#mylibrary');
+  await page.waitForSelector('.lib-card');
+  await page.click('[data-action="add-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  await page.fill('#game-form [name="name"]', 'p');
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('#game-found').isVisible(), false, 'one letter: nothing yet');
+  await page.fill('#game-form [name="name"]', 'pai');
+  await page.waitForSelector('#game-found .gf-row');
+  assert.match(await page.locator('#game-found').innerText(), /Pairs Game\s+4–8 players\s+In the library/, 'his already');
+  await page.fill('#game-form [name="name"]', 'wing');
+  await page.waitForSelector('#game-found .gf-row:has-text("Wingspan")');
+  assert.match(await page.locator('#game-found .gf-row').innerText(), /Wingspan\s+1–5 players · ~70 min/);
+  await page.click('#game-found [data-action="own-game"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  assert.match(await toast(page), /Wingspan is in your library now\./);
+  assert.equal(Number((await db.query(`select count(*) n from public.games where name = 'Wingspan'`)).rows[0].n), 1, 'the same Wingspan, not a second one');
+  await page.selectOption('#lib-sort', 'added');
+  assert.equal(await page.locator('.lib-card .lib-name').first().textContent(), 'Wingspan', 'Recently added: Wingspan first');
+
+  // A new player sees nobody's games yet, but finds them.
+  const zoe = { id: await db.login('zoe@example.test'), email: 'zoe@example.test' };
+  await db.value(zoe.id, 'select public.start_player($1)', ['Zoe']);
+  const fresh = await as(zoe, '?db=test#mylibrary');
+  await fresh.waitForSelector('.view-head');
+  await fresh.click('[data-action="add-game"]');
+  await fresh.fill('#game-form [name="name"]', 'azu');
+  await fresh.waitForSelector('#game-found .gf-row');
+  await fresh.click('#game-found [data-action="own-game"]');
+  await fresh.waitForSelector('.lib-card');
+  assert.deepEqual(await fresh.locator('.lib-card .lib-name').allTextContents(), ['Azul']);
+  assert.equal(await overflow(fresh), 0);
+  assert.deepEqual([...page.errors, ...fresh.errors], []);
+});

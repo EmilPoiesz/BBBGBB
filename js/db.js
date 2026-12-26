@@ -190,6 +190,13 @@ export const answerFriend = (person, accept) => call('answer_friend', { person, 
 /** Take back a request, or stop being friends. */
 export const unfriend = (person) => call('unfriend', { person }, 'take that back');
 
+/* ---------- Finding games someone has already added ---------- */
+
+/** Board games whose name contains `q` (2 letters or more), at most 8: what each is, never who owns it. */
+export const searchGames = (q) => call('search_games', { q }, 'search');
+/** A copy of that game in your library (or in that of `person`, whom you look after). { copy, name } or { already }. */
+export const ownGame = (game, person = null) => call('own_game', { game, person }, 'add it to the library');
+
 /* ---------- Merging players: the same person added twice ---------- */
 
 /** Merge `gone` into `keep` (both looked after by you, or `keep` is you), keeping `name`. Returns { person, name }. */

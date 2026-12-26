@@ -120,6 +120,10 @@ Someone who signs in without an invite starts their own player (`start_player`: 
 - **Friends** see each other like people they play with (`visible_people` includes them): their library and favorites, and each other in the pickers, so they can record games together.
 - A player without a login is still added the usual way (and invited later); a duplicate of someone who has joined is merged through an invite (below).
 
+## Finding games
+
+A game someone has already added doesn't need typing in again ([migration](../supabase/migrations/20261231000006_find_games.sql)). As a new game's name is typed (2 letters or more), `search_games` looks through every board game on the site, including ones added by people you don't play with, and returns what each is (name, picture, players, time, family, co-op, how many own it), at most 8, never who owns it or its notes. **Add to my library** (`own_game`) adds a copy of that same game for you, or for someone you look after: one Azul for everyone, so results and Game night find it under one name. Card games aren't anyone's, so they aren't in it.
+
 ## Merging players
 
 The same person often gets added twice: Ben and Cleo each play with Xavier before he joins, and each adds a "Xavier". Merging keeps one player and moves the other's recorded games, tournaments, groups, library, favorites and scenario progress to it; the other is removed ([migration](../supabase/migrations/20261230000001_merge_players.sql), [safety](../supabase/migrations/20261230000002_merge_safety.sql)). Who sees which recorded game doesn't change: that's decided game by game, so after merging Ben's and Cleo's Xaviers each still sees only the games they were in, and Xavier, once he joins, sees all of them.

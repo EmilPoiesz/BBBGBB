@@ -2393,6 +2393,7 @@ function renderLibrary(root, { owner = null } = {}) {
           ['name', 'A–Z'],
           ['plays', 'Most played'],
           ['recent', 'Recently played'],
+          ['added', 'Recently added'],
           ['time', 'Shortest first'],
         ]
           .map(([v, label]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${label}</option>`)
@@ -2683,6 +2684,17 @@ function setupStatsHTML(games) {
     .join('');
 }
 
+/** When a game came into the library on screen: into theirs (when they became an owner) in someone's games library,
+ * else onto the site. Without the database, the library's own order. */
+function addedAt(g) {
+  const rows = dbRows();
+  if (!rows) return state.data.library.indexOf(g);
+  const owner = state.libOwner;
+  const copies = new Set(rows.copies.filter((c) => c.game_id === g.id).map((c) => c.id));
+  const times = owner ? rows.copy_owners.filter((o) => o.person_id === owner && copies.has(o.copy_id)).map((o) => Date.parse(o.created_at)) : [];
+  return times.length ? Math.min(...times) : Date.parse(rows.games.find((x) => x.id === g.id)?.created_at ?? 0) || 0;
+}
+
 function renderLibraryGrid() {
   const grid = $('#lib-grid');
   const stats = libraryStats();
@@ -2692,6 +2704,7 @@ function renderLibraryGrid() {
     name: byName,
     plays: (a, b) => stats.get(b.id).plays - stats.get(a.id).plays || byName(a, b),
     recent: (a, b) => (stats.get(b.id).last ?? '').localeCompare(stats.get(a.id).last ?? '') || byName(a, b),
+    added: (a, b) => addedAt(b) - addedAt(a) || byName(a, b),
     time: (a, b) => (a.playTime ?? Infinity) - (b.playTime ?? Infinity) || byName(a, b),
   };
   const matches = (g) =>
@@ -3075,6 +3088,60 @@ function updateRolePlaceholder() {
 }
 
 /** Board game or card game: card games hide what only physical games have (picture, owners, expansions, roles). */
+/* Adding a game someone has already added: as the name is typed, games already on the site, to add a copy of. */
+let gameFor = null; // whose library a new game goes into
+let gameSearchTimer = null;
+function gameFoundHTML(list) {
+  if (!list.length) return '';
+  const whose = gameFor === myPerson() ? 'my' : `${esc(playerName(gameFor))}’s`;
+  return `<p class="exp-label">Already on BBBGBB</p><ul class="find-results">${list
+    .map((g) => {
+      const here = gameById(g.id);
+      const have = here && ownersOf(here).includes(gameFor);
+      const players = g.min_players && g.max_players ? (g.min_players === g.max_players ? `${g.min_players} players` : `${g.min_players}–${g.max_players} players`) : '';
+      const facts = [players, g.play_time ? `~${g.play_time} min` : '', g.family ? `${g.family} family` : '', g.coop ? 'Co-op' : ''].filter(Boolean).join(' · ');
+      const pic = g.image ? `<img class="gf-img" src="${esc(g.image)}" alt="" loading="lazy">` : `<span class="gf-img">${esc(initials(g.name))}</span>`;
+      return `<li class="find-row gf-row">${pic}<span class="find-name">${esc(g.name)}${facts ? `<span class="muted small">${esc(facts)}</span>` : ''}</span><span class="find-act">${
+        have ? '<span class="muted small">In the library</span>' : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">Add to ${whose} library</button>`
+      }</span></li>`;
+    })
+    .join('')}</ul><p class="muted small">Not one of these? Fill in the rest below.</p>`;
+}
+function searchGamesAsTyped() {
+  const box = $('#game-found');
+  const form = $('#game-form');
+  clearTimeout(gameSearchTimer);
+  const q = form.elements.name.value.trim();
+  if (state.mode !== 'db' || state.editingGameId || form.dataset.kind === 'cards' || q.length < 2) {
+    box.hidden = true;
+    return;
+  }
+  gameSearchTimer = setTimeout(async () => {
+    try {
+      const list = await db.searchGames(q);
+      if (form.elements.name.value.trim() !== q) return; // typed on
+      box.innerHTML = gameFoundHTML(list);
+      box.hidden = !list.length;
+    } catch {
+      box.hidden = true;
+    }
+  }, 250);
+}
+$('#game-form [name="name"]')?.addEventListener('input', searchGamesAsTyped);
+
+async function ownGame(id) {
+  try {
+    const result = await db.ownGame(id, gameFor === myPerson() ? null : gameFor);
+    $('#game-dialog').close();
+    await refreshFromDatabase();
+    render();
+    const whose = gameFor === myPerson() ? 'your' : `${playerName(gameFor)}’s`;
+    toast(result.already ? `${result.name} is already in ${whose} library.` : `${result.name} is in ${whose} library now.`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 function setDialogKind(kind) {
   const form = $('#game-form');
   form.dataset.kind = kind;
@@ -3088,6 +3155,9 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   const game = id ? gameById(id) : null;
   // A new game belongs to whose library it's added in, else to you (in the shared database); either can be unticked.
   const firstOwner = owner ?? myPerson();
+  gameFor = firstOwner;
+  $('#game-found').hidden = true;
+  $('#game-found').innerHTML = '';
   const owners = new Set(game ? ownersOf(game) : firstOwner ? [firstOwner] : []);
   ownersAtOpen = new Set(game ? ownersOf(game) : []);
   state.editingGameId = id;
@@ -4761,6 +4831,9 @@ document.addEventListener('click', async (e) => {
     case 'find-friends':
       openFind();
       break;
+    case 'own-game':
+      ownGame(id);
+      break;
     case 'find-add-new': {
       const name = $('#find-q').value.trim();
       $('#find-dialog').close();
@@ -4916,7 +4989,10 @@ $('#game-form').addEventListener('submit', (e) => {
   saveGameFromDialog();
 });
 $('#game-form').addEventListener('change', (e) => {
-  if (e.target.name === 'kind') setDialogKind(e.target.value);
+  if (e.target.name === 'kind') {
+    setDialogKind(e.target.value);
+    searchGamesAsTyped(); // card games are nobody's: no matches to add
+  }
   if (e.target.name === 'owners') renderCopyOptions();
   const owner = e.target.dataset.copyOwner;
   if (owner) {

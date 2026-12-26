@@ -1184,6 +1184,16 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-head h1 .tourney-mark { flex: none; display: inline-grid; place-items: center; }
 .tp-manage .field { max-width: 24rem; }
 .tourney-row { margin-bottom: .6rem; }
+/* Adding a game: games already on the site */
+.game-found { margin: -.3rem 0 .2rem; display: grid; gap: .35rem; }
+.game-found[hidden] { display: none; }
+.game-found .exp-label, .game-found p { margin: 0; }
+.gf-row { align-items: center; flex-wrap: wrap; }
+.gf-row .find-name { flex: 1 1 9rem; }
+.gf-row .find-act { margin-left: auto; }
+.gf-img { flex: none; width: 2.6rem; height: 2.6rem; border: 2px solid var(--ink); border-radius: 8px; object-fit: cover; display: grid; place-items: center; background: var(--paper-2); font-family: var(--font-display); font-size: .9rem; }
+.gf-row .find-name { display: grid; gap: .05rem; }
+.gf-row .find-name .muted { font-weight: 600; }
 /* Finding friends: search results and requests */
 .find-results { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }
 .find-results:empty { display: none; }
