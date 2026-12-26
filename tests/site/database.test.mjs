@@ -30,19 +30,23 @@ async function cardButtons(page, name) {
 }
 const playCount = async (game) => Number((await db.query('select count(*) n from public.plays where game_id = $1', [game])).rows[0].n);
 
-test('a visitor reads, but sees no edit buttons and no owners', async () => {
+test('a visitor sees only the sign-in page, whichever page the link is to', async () => {
   const page = await as(null);
+  for (const view of ['#home', '#record', '#history', '#tournaments', '#library', '#library/p-cleo', '#tonight', '#players', '#player/p-cleo', '#mygames']) {
+    await go(page, view);
+    assert.equal(await page.locator('.welcome #email-form').count(), 1, view);
+    assert.equal(await page.locator('.lib-card, .standings, .pf-head').count(), 0, view);
+  }
   assert.equal(await page.locator('.needs-edit:visible').count(), 0);
-  await go(page, '#record');
-  assert.equal((await page.locator('.empty h2').textContent()).trim(), 'Sign in to record');
-  await go(page, '#library');
-  assert.equal(await page.locator('.lib-card .owners').count(), 0);
-  await go(page, '#tonight');
-  assert.match(await page.locator('.tn-note').textContent(), /Sign in to see who owns/);
-  await go(page, '#players');
-  assert.deepEqual(await page.locator('.crew-grid h2').allTextContents(), ['Sign in', 'Backups']);
+  assert.equal(await page.locator('.welcome-more').count(), 0, 'no links to the tournaments or the library');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
+});
+
+test('signing in from a link carries on to the page it was for', async () => {
+  const page = await openPage(browser, server.url, { db, login: ada, path: '?db=test#library/p-cleo' });
+  await page.waitForSelector('.lib-card');
+  assert.equal(await page.locator('h1').textContent(), 'Cleo’s games library');
 });
 
 test('Sign out at the bottom of every page, while signed in', async () => {
@@ -304,9 +308,6 @@ test('the front page for visitors and logins that aren’t a player: sign in, or
   const visitor = await as(null, '?db=test#home');
   assert.equal(await visitor.locator('h1').textContent(), 'Welcome');
   assert.equal(await visitor.locator('#email-form').count(), 1);
-  await visitor.click('text=See the tournaments and their leaderboards');
-  await visitor.waitForTimeout(300);
-  assert.equal(await visitor.evaluate(() => location.hash), '#tournaments');
   const newcomer = await as({ id: await db.login('new@example.test'), email: 'new@example.test' }, '?db=test#home');
   assert.match(await newcomer.locator('.welcome').innerText(), /signed in as new@example\.test, but not as a player yet/);
 });
@@ -374,13 +375,13 @@ test('buttons follow the rules: a member edits only their own games and players 
   assert.deepEqual([...page.errors, ...admin.errors], []);
 });
 
-test('a login that isn’t a player yet can look but not record', async () => {
+test('a login that isn’t a player yet sees nothing but how to join, on any page', async () => {
   const page = await as({ id: await db.login('new@example.test'), email: 'new@example.test' });
-  await go(page, '#players');
-  assert.match(await page.locator('.crew-grid .card').first().innerText(), /isn’t linked to a player yet/);
+  for (const view of ['#players', '#record', '#library', '#tournaments']) {
+    await go(page, view);
+    assert.match(await page.locator('.welcome').innerText(), /not as a player yet/, view);
+  }
   assert.equal(await page.locator('.needs-edit:visible').count(), 0);
-  await go(page, '#record');
-  assert.equal((await page.locator('.empty h2').textContent()).trim(), 'Sign in to record');
 });
 
 test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used up', async () => {
@@ -406,7 +407,7 @@ test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used
   await cleo.waitForTimeout(800);
   assert.match(await toast(cleo), /Welcome, Cleo!/);
   assert.equal(await playerCard(cleo, 'Cleo').locator('.pc-note').textContent(), 'You');
-  assert.equal((await db.loadAll(null)).people.find((p) => p.name === 'Cleo').claimed, true);
+  assert.equal((await db.loadAll(ada.id)).people.find((p) => p.name === 'Cleo').claimed, true);
 
   await page.reload();
   await page.waitForSelector('.player-card');
@@ -437,5 +438,5 @@ test('signing out', async () => {
   await page.waitForTimeout(1000);
   await page.waitForSelector('.view-head');
   await go(page, '#players');
-  assert.equal(await page.locator('.crew-grid h2').first().textContent(), 'Sign in');
+  assert.equal(await page.locator('.welcome #email-form').count(), 1, 'signed out: the sign-in page');
 });

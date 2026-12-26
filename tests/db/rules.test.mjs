@@ -15,12 +15,11 @@ const count = (who, table) => db.value(who, `select count(*)::int from public.${
 const record = (who, id, extra = '') =>
   db.as(who, `insert into public.plays (id, group_id, game_id, date${extra ? ', recorded_by' : ''}) values ($1, 'grp-bbbgbb', 'g-azul', '2026-12-26'${extra})`, [id]);
 
-test('visitors read results, but not who owns what', async () => {
-  assert.equal(await count(null, 'people'), 6);
-  assert.equal(await count(null, 'plays'), 7);
-  assert.equal(await count(null, 'results') > 0, true);
-  assert.equal(await count(null, 'copies'), 0);
-  assert.equal(await count(null, 'copy_owners'), 0);
+test('visitors read nothing at all', async () => {
+  for (const table of ['people', 'groups', 'memberships', 'tournaments', 'roster', 'games', 'copies', 'copy_owners', 'scenario_groups',
+    'plays', 'play_tournaments', 'results']) {
+    assert.equal(await count(null, table), 0, table);
+  }
 });
 
 test('visitors can’t change anything', async () => {
@@ -61,19 +60,20 @@ test('only admins change roles; members can’t make themselves admin', async ()
   assert.equal((await db.as(ben, `update public.memberships set role = 'admin' where person_id = $1`, [ids.Ben])).affectedRows, 0);
 });
 
-test('a stranger (signed in, in no group) reads public results but changes nothing', async () => {
-  assert.equal(await count(stranger, 'plays') > 0, true);
+test('a stranger (signed in, not a player) reads nothing and changes nothing', async () => {
+  assert.equal(await count(stranger, 'plays'), 0);
+  assert.equal(await count(stranger, 'people'), 0);
   assert.equal(await count(stranger, 'copies'), 0);
   await assert.rejects(record(stranger, 'r-x', `, '${stranger}'`), /row-level security/);
   await assert.rejects(db.as(stranger, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', $1)`, [ids.Cleo]), /row-level security/);
 });
 
-test('a private group is hidden from visitors', async () => {
-  await db.query(`update public.groups set public_results = false`);
+test('a group marked as public no longer opens it to visitors', async () => {
+  await db.query(`update public.groups set public_results = true`);
   assert.equal(await count(null, 'plays'), 0);
   assert.equal(await count(null, 'people'), 0);
   assert.equal(await count(ben, 'plays') > 0, true);
-  await db.query(`update public.groups set public_results = true`);
+  await db.query(`update public.groups set public_results = false`);
 });
 
 test('load_all tells who you are, without login ids', async () => {

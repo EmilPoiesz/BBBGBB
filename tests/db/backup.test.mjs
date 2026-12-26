@@ -63,10 +63,10 @@ test('restore into another project (--no-logins) unlinks the players', async () 
   assert.equal(Number((await c.query('select count(*) n from public.plays')).rows[0].n), 7);
 });
 
-test('live updates: the change log is published for Realtime', async () => {
+test('live updates: a bare signal is published for Realtime, not the change log (which names people)', async () => {
   const db = await createDatabase({ data: null });
   const tables = (await db.query(`select tablename from pg_publication_tables where pubname = 'supabase_realtime'`)).rows.map((r) => r.tablename);
-  assert.deepEqual(tables, ['changes']);
+  assert.deepEqual(tables, ['change_signals']);
 });
 
 test('the test-only helper installs on the test data and refuses the real data', async () => {
@@ -76,8 +76,12 @@ test('the test-only helper installs on the test data and refuses the real data',
   const someone = await testProject.login();
   await testProject.value(someone, 'select public.test_claim($1)', ['p-cleo']);
   assert.equal((await testProject.loadAll(someone)).me.person, 'p-cleo');
+  const overview = await testProject.value(await testProject.login(), 'select public.test_overview()');
+  assert.equal(overview.plays, 7);
+  assert.deepEqual(overview.people.filter((p) => p.claimed).map((p) => p.name), ['Cleo']);
+  await assert.rejects(testProject.value(null, 'select public.test_overview()'), /permission denied/);
 
   const realProject = await createDatabase({ data: FIXTURE, group: 'BBBGBB' });
   await assert.rejects(realProject.exec(sql), /not the test project/);
-  assert.equal(Number((await realProject.query(`select count(*) n from pg_proc where proname = 'test_claim'`)).rows[0].n), 0);
+  assert.equal(Number((await realProject.query(`select count(*) n from pg_proc where proname in ('test_claim', 'test_overview')`)).rows[0].n), 0);
 });

@@ -29,3 +29,23 @@ end $$;
 
 revoke execute on function public.test_claim(text) from public, anon;
 grant execute on function public.test_claim(text) to authenticated;
+
+-- Who's who on the test project, for the tests to check before and after (visitors see nothing, so they can't
+-- just load it): every player with whether they're claimed, and how many games are recorded.
+create or replace function public.test_overview() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.groups where id = 'grp-bbbgbb')
+     or not exists (select 1 from public.groups where id = 'grp-bbbgbb-test') then
+    raise exception 'test_overview only works on the test project';
+  end if;
+  if auth.uid() is null then
+    raise exception 'Sign in first';
+  end if;
+  return jsonb_build_object(
+    'people', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'claimed', account_id is not null) order by created_at), '[]'::jsonb)
+               from public.people),
+    'plays', (select count(*) from public.plays));
+end $$;
+revoke execute on function public.test_overview() from public, anon;
+grant execute on function public.test_overview() to authenticated;

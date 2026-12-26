@@ -81,7 +81,7 @@ test('unlinking: the player themselves or an admin', async () => {
   await claim(cleo, (await invite(ada, ids.Cleo)).token);
   await assert.rejects(db.value(ben, 'select public.unlink_player($1)', [ids.Cleo]), /Only the player themselves or a group admin/);
   await db.value(ada, 'select public.unlink_player($1)', [ids.Cleo]);
-  assert.equal((await db.loadAll(null)).people.find((p) => p.name === 'Cleo').claimed, false);
+  assert.equal((await db.loadAll(ada)).people.find((p) => p.name === 'Cleo').claimed, false);
   await db.value(ben, 'select public.unlink_player($1)', [ids.Ben]); // himself
-  assert.equal((await db.loadAll(null)).people.find((p) => p.name === 'Ben').claimed, false);
+  assert.equal((await db.loadAll(ada)).people.find((p) => p.name === 'Ben').claimed, false);
 });

@@ -5,9 +5,10 @@
 //   node tools/backup.mjs --decrypt <file> <out>   decrypt a full backup (asks BACKUP_PASSPHRASE from the environment)
 //
 // Two things, each only when it can:
-// 1. data/bbbgbb.json: what visitors see (results, tournaments, players, games; not who owns what), readable,
-//    so the repo keeps a plain copy with history. Uses the public key. Only once the site runs on the database
-//    (SITE_DATA = 'live'): before that, this file is the real data and must not be touched.
+// 1. data/bbbgbb.json: what visitors see, readable. Uses the public key. Since visitors see nothing (only signed-in
+//    players see anything, and only who they play with), it's an empty document; loading it still keeps a free
+//    project from pausing. Only once the site runs on the database (SITE_DATA = 'live'): before that, this file was
+//    the real data and must not be touched.
 // 2. data/backup/bbbgbb-full.json.enc: every table, everything, encrypted with BACKUP_PASSPHRASE (the repo is
 //    public). Needs SUPABASE_SECRET_KEY, which can read everything. Rewritten only when the data changed.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';

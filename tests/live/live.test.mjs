@@ -17,14 +17,31 @@ const { url, key } = SUPABASE.test;
 const rpc = async (fn, body = {}) =>
   (await fetch(`${url}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
 
+/** Who's who on the test project. Visitors see nothing, so a throwaway login asks test_overview (test project only). */
+let overviewToken = null;
+async function overview() {
+  if (!overviewToken) {
+    const res = await fetch(`${url}/auth/v1/signup`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: '{"data":{}}' });
+    overviewToken = (await res.json()).access_token;
+    assert.ok(overviewToken, 'anonymous sign-ins are on');
+  }
+  const res = await fetch(`${url}/rest/v1/rpc/test_overview`, {
+    method: 'POST', headers: { apikey: key, Authorization: `Bearer ${overviewToken}`, 'Content-Type': 'application/json' }, body: '{}',
+  });
+  const body = await res.json();
+  assert.ok(res.ok, `test_overview is installed: ${JSON.stringify(body)}`);
+  return body;
+}
+
 let server, browser, ids, startClaimed, startPlays;
 const pages = [];
 before(async () => {
-  const all = await rpc('load_all');
+  const all = await overview();
   ids = Object.fromEntries(all.people.map((p) => [p.name, p.id]));
   for (const name of [...Object.values(PLAYERS), NEVER]) assert.ok(ids[name], `the test project has a player called ${name}`);
   startClaimed = all.people.filter((p) => p.claimed).map((p) => p.name).sort();
-  startPlays = all.plays.length;
+  startPlays = all.plays;
+  assert.deepEqual((await rpc('load_all')).people, [], 'a visitor sees nobody');
   server = await startServer();
   browser = await launch();
 });
@@ -32,9 +49,9 @@ after(async () => {
   for (const page of pages) await unlinkSelf(page).catch(() => {});
   await browser?.close();
   await server?.close();
-  const end = await rpc('load_all');
+  const end = await overview();
   assert.deepEqual(end.people.filter((p) => p.claimed).map((p) => p.name).sort(), startClaimed, 'logins back as they were');
-  assert.equal(end.plays.length, startPlays, 'recorded games back as they were');
+  assert.equal(end.plays, startPlays, 'recorded games back as they were');
 });
 
 /** In the page, with the site's own copy of supabase-js and the same storage as the site. */
@@ -88,7 +105,7 @@ test('live updates: when one player saves, another’s screen follows without re
 
   await recordGame(recorder, { tournament: TOURNAMENT, game: GAME, places: { [PLAYERS.recorder]: 1, [PLAYERS.watcher]: 2 }, others: others(PLAYERS.recorder, PLAYERS.watcher) });
   assert.ok(await waitFor(async () => (await cards()) === before + 1), 'the watcher’s History shows the new game');
-  assert.match(await watcher.locator('#toast').textContent(), new RegExp(`Just saved: Record ${GAME}`));
+  assert.match(await watcher.locator('#toast').textContent(), /Someone just saved a change/);
 
   // With a dialog open, the next change waits until it's closed.
   await go(watcher, '#players');
@@ -128,6 +145,6 @@ test('invites: a player invites another, a new login claims them, the link is us
 });
 
 test('the test player the person uses (NEVER) was not touched', async () => {
-  const all = await rpc('load_all');
+  const all = await overview();
   assert.equal(all.people.find((p) => p.name === NEVER).claimed, startClaimed.includes(NEVER));
 });

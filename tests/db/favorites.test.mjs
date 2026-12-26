@@ -25,11 +25,11 @@ test('you heart games; the people you play with see them, nobody else', async ()
   assert.deepEqual(favoritesOf(await db.loadAll(ada), 'p-ada'), ['g-azul']);
 });
 
-test('visitors still load everything, with no favorites', async () => {
+test('visitors load nothing, favorites included', async () => {
   await heart(ada, 'g-azul');
   const visitor = await db.loadAll(null);
   assert.deepEqual(visitor.favorites, []);
-  assert.equal(visitor.plays.length, 7);
+  assert.equal(visitor.plays.length, 0);
 });
 
 test('only a signed-in player keeps favorites, and only their own', async () => {

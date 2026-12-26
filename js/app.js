@@ -895,9 +895,7 @@ function renderWelcome(root) {
              <p>Sign in to see your games, your library and your friends. ${noPasswordText()}</p>
              ${signInFormHTML()}`
       }
-    </section>
-    <p class="welcome-more"><a href="#tournaments">See the tournaments and their leaderboards ›</a></p>
-    <p class="welcome-more"><a href="#library">See the games library ›</a></p>`;
+    </section>`;
   bindSignInForms(root);
 }
 
@@ -3731,7 +3729,7 @@ async function afterSignInChange() {
   applyMode();
   // Signed in from an invite (here, or with the email's link in a new tab): carry on with it.
   if (state.db.account && localStorage.getItem(INVITE_KEY) && state.view !== 'claim') location.hash = '#claim';
-  else render();
+  else route(); // the page in the address, now that there's more to see (or less)
 }
 
 /* =========================================================================
@@ -4075,6 +4073,9 @@ function route() {
   const renamed = { crew: 'players' }; // old addresses from bookmarks
   const name = renamed[hash] ?? hash;
   state.view = VIEWS[name] ? name : 'home';
+  // On the shared database only players see anything: visitors (and logins not linked to a player yet) get the front
+  // page, which is the sign-in page. The address stays, so signing in carries on to it.
+  if (state.mode === 'db' && !myPerson() && state.view !== 'claim') state.view = 'home';
   state.viewParam = param && decodeURIComponent(param);
   state.friendAll = false; // a friend's page starts with the latest games
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
@@ -4388,7 +4389,7 @@ async function initDatabase(which) {
   db.onRemoteChange((change) => {
     if (change.account_id && change.account_id === state.db.account?.id) return; // our own save: already loaded
     clearTimeout(soon);
-    soon = setTimeout(() => refreshWhenFree(change.summary), 400);
+    soon = setTimeout(() => refreshWhenFree({ live: true }), 400);
   });
   // Something was waiting until a dialog closed or typing stopped: load it now.
   document.addEventListener('close', () => state.db.stale && setTimeout(refreshWhenFree, 0), true);
@@ -4401,21 +4402,23 @@ async function initDatabase(which) {
  * game being edited, or typing. Then it waits (stale) until they're done, so what they're changing never silently
  * moves under them (and the version check still catches anyone else's change to the same thing).
  */
-async function refreshWhenFree(summary = '') {
+async function refreshWhenFree({ live = false } = {}) {
   if (state.mode !== 'db') return;
   const typing = document.activeElement?.matches?.('#view input:not([type=checkbox]):not([type=radio]), #view textarea');
   if (state.saving || state.editingRecord || document.querySelector('dialog[open]') || typing) {
     state.db.stale = true;
-    if (summary) state.db.staleSummary = summary;
+    state.db.staleLive ||= live;
     return;
   }
-  const note = summary || state.db.staleSummary || '';
+  const tell = live || state.db.staleLive;
   state.db.stale = false;
-  state.db.staleSummary = '';
+  state.db.staleLive = false;
   try {
+    const before = JSON.stringify(state.data);
     await refreshFromDatabase();
     render();
-    if (note) toast(`Just saved: ${note}`);
+    // Someone else saved something this player can see. (The signal says only that something changed in the group.)
+    if (tell && JSON.stringify(state.data) !== before) toast('Someone just saved a change: this is the latest.');
   } catch {
     /* offline for a moment: the next change or visit tries again */
   }

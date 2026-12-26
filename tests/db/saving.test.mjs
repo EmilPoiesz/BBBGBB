@@ -103,10 +103,13 @@ test('deleting a recorded game and removing a player', async () => {
   same(documentFromRows(await db.loadAll(ada)), doc);
 });
 
-test('every save is in the change log, which members can read and visitors can’t', async () => {
+test('every save is in the change log, which whoever saved and the admins can read (it names people)', async () => {
   await save(ada, (d) => d.games.push(azul));
-  const log = await db.as(ben, 'select summary, jsonb_array_length(ops) n from public.changes');
+  const log = await db.as(ada, 'select summary, jsonb_array_length(ops) n from public.changes');
   assert.deepEqual(log.rows, [{ summary: 'test save', n: 5 }]);
+  assert.equal((await db.as(ben, 'select count(*)::int n from public.changes')).rows[0].n, 0, 'not Ben: it was Ada’s');
+  const signals = await db.as(ben, 'select group_id from public.change_signals');
+  assert.deepEqual(signals.rows, [{ group_id: 'grp-bbbgbb' }], 'Ben hears that something changed in his group, and no more');
   await assert.rejects(db.as(null, 'select count(*) from public.changes'), /permission denied/);
   await assert.rejects(db.applyChanges(null, []), /permission denied/);
 });

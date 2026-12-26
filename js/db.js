@@ -178,9 +178,10 @@ export const unlinkPlayer = (person) => call('unlink_player', { person }, 'unlin
  * function that stops listening. Needs the change log in the supabase_realtime publication (live updates migration).
  */
 export function onRemoteChange(callback) {
+  // A bare signal ({ group_id, account_id }): the change log itself names people, so only its author and admins read it.
   const channel = client
     .channel('bbbgbb-changes')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'changes' }, (payload) => callback(payload.new))
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'change_signals' }, (payload) => callback(payload.new))
     .subscribe((status, err) => {
       // Without live updates the site still loads the latest whenever it comes back into view.
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('Live updates unavailable:', err?.message ?? status);

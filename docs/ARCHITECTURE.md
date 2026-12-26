@@ -64,8 +64,8 @@ These rules are row-level security policies in the schema, so they hold whatever
 
 | | Visitor (not signed in) | Member | Group admin |
 |---|---|---|---|
-| Read results, tournaments, players | Yes, if the group shares its results (default) | Yes | Yes |
-| See who owns which games | No | Yes, for people they share a group with | Yes |
+| See players, tournaments, results | No, nothing at all | Only who they play with (below) | Everyone in the group |
+| See who owns which games | No | Yes, for the people they see | Yes |
 | Record a game | No | Yes, in their groups | Yes |
 | Change or delete a recorded game | No | The ones they recorded | Any in the group |
 | Add a player, add them to the group | No | Yes | Yes |
@@ -75,14 +75,27 @@ These rules are row-level security policies in the schema, so they hold whatever
 
 A player's `account_id` can never be set by an ordinary edit; claiming goes through an invite (step 3). Games recorded before the move have no recorder, so only admins can change them.
 
+### Who sees what
+
+A signed-in player sees only the people they share games with ([migration](../supabase/migrations/20261229000001_who_you_play_with.sql)). Emil's family doesn't see his other friends, even though they're all in one group.
+
+- **People:** themselves; everyone they've played a recorded game with or share a tournament with; the players they added; and who they own a copy of a game with.
+- **Tournaments:** the ones they play in or started. **Recorded games:** the ones they played in or recorded, and every game that counts for a tournament they see.
+- **Games:** the ones nobody owns (card games), the ones they added, the ones someone they see owns, and the ones in recorded games they see. A copy shows only the owners they see.
+- **Favorites and scenario progress:** for people and games they see.
+- **A group's admin** sees everything in the group, to run it.
+- **Visitors** see nothing: every page is the sign-in page. An invite link still greets the person it's for.
+
+Each rule is worked out once per load (`app_private.visible_people()` and friends return the ids), so it stays quick as the scores grow. Looking after an unclaimed player (renaming them, their library) also needs being able to see them. Saving is unaffected: the site only sends changes to rows it loaded, so rows someone can't see are never touched.
+
 ## Several people at once
 
 - **Separate rows.** Each recorded game is its own row, so two phones saving two games at the same moment simply add two rows. Today both would rewrite the one data file.
 - **One save, one request.** The site keeps the rows it loaded. When something changes, `changesFor` in [`js/dbshape.js`](../js/dbshape.js) compares them with the rows of the changed document and sends only the difference to the database function `apply_changes` ([step 2 migration](../supabase/migrations/20261226000001_step2_saving.sql)). It applies all of the changes or none, as the signed-in user, so every rule holds. Then the site loads again (`load_all`), which also brings in what others saved.
 - **Versions.** `games` and `plays` have a `version` that goes up on every change; a change to a recorded game's results or tournaments counts as a change to the game. A save says "only if it's still version 7"; if someone else saved first, nothing is saved, the site loads the latest and says so, and the change can be made again on top.
 - **Duplicates.** Before recording a game, the site loads the latest and looks for the same game, date and players recorded in the last three hours, and asks: "Inger recorded Azul with the same players 2 minutes ago. Record it again anyway?"
-- **Change log.** Every save adds a row to `changes`: who, when, the same summary the GitHub commits had ("Record Azul on 2026-12-26 …"), and each row before and after. Members of the group can read it. Later: "edited by Ernesto" in History, and undo.
-- **Live updates.** The change log is in Supabase Realtime's publication ([live updates migration](../supabase/migrations/20261227000002_live_updates.sql)), and the site listens for new rows: when someone else saves, it loads the latest and says what changed ("Just saved: Record Azul …"). Realtime applies the table's rules, so only members of the group hear about it. It waits while you're in the middle of something (a dialog, editing a recorded game, typing) and catches up as soon as you're done, so nothing moves under what you're changing. Visitors, and anyone whose connection dropped, get the latest whenever the site comes back into view.
+- **Change log.** Every save adds a row to `changes`: who, when, the same summary the GitHub commits had ("Record Azul on 2026-12-26 …"), and each row before and after. Since it names people, only whoever made the change and the group's admins can read it. Later: "edited by Ernesto" in History, and undo.
+- **Live updates.** Every save also adds a bare signal to `change_signals` (the group and who saved, no names), which is in Supabase Realtime's publication ([live updates](../supabase/migrations/20261227000002_live_updates.sql), [signals](../supabase/migrations/20261229000001_who_you_play_with.sql)). The site listens: when someone else saves, it loads the latest, and if anything it shows changed it says so ("Someone just saved a change"). Realtime applies the table's rules, so only members of the group hear about it. It waits while you're in the middle of something (a dialog, editing a recorded game, typing) and catches up as soon as you're done, so nothing moves under what you're changing. Anyone whose connection dropped gets the latest whenever the site comes back into view.
 
 ## Claiming a player (step 3)
 
@@ -101,7 +114,7 @@ Not yet: merging two players who turn out to be the same person (two groups each
 
 The **Game night** page: tick who's coming (it starts with the players of the tournament last shown on a leaderboard, and this browser remembers the choice for 12 hours), and it lists the games you can play: board games someone coming owns, and card games (they only need a deck). Each shows who brings it ("Ida & Ken-Jøran or Emil" for a co-owned copy and another), the player count and play time, co-op or solo, how often and when it was last played, and who hasn't played it yet. Filters: how long, card games on or off; order: least played, longest since played, shortest, A–Z. Games owned by someone coming that don't fit (too many players, too long) are listed underneath. **Play this** opens Record game with that game, counting for the running tournament everyone is in, and everyone else marked as sat out.
 
-It uses only what the site already loads, so it needs nothing new in the database. Visitors can't see who owns what, so for them it shows only card games and says to sign in.
+It uses only what the site already loads, so it needs nothing new in the database. It's for signed-in players (visitors see only the sign-in page).
 
 ## Signing in
 
@@ -142,7 +155,7 @@ The site switched to the database on 26 December 2026 (`SITE_DATA = 'live'`), wi
 
 Every night [`.github/workflows/backup.yml`](../.github/workflows/backup.yml) runs [`tools/backup.mjs`](../tools/backup.mjs), which commits two things when they've changed:
 
-- **`data/bbbgbb.json`:** what visitors see (results, tournaments, players, games; not who owns what), readable, so git keeps a day-by-day history. Made with the public key. Only after the switch: before it, this file is the real data and the job leaves it alone.
+- **`data/bbbgbb.json`:** what visitors see, made with the public key. Since visitors see nothing (from the "who sees what" migration), this stays an empty document; the nightly visit still keeps the free project from pausing. Older days in git history still hold what visitors could see before. Only after the switch: before it, this file was the real data and the job left it alone.
 - **`data/backup/bbbgbb-full.json.enc`:** every row of every table, including libraries, logins' links and the change log, encrypted (AES-256-GCM, key from the passphrase), because the repo is public. Needs two GitHub secrets (Settings → Secrets and variables → Actions): `SUPABASE_SECRET_KEY`, the real project's secret key, which can read everything, and `BACKUP_PASSPHRASE`. Keep the passphrase in a password manager: without it the backup can't be opened. The secret key can only read: [`20261226000002_backup_read.sql`](../supabase/migrations/20261226000002_backup_read.sql) lets it read the tables and nothing more.
 
 To restore: `BACKUP_PASSPHRASE=… node tools/backup.mjs --decrypt data/backup/bbbgbb-full.json.enc backup.json`, then `node tools/restore-sql.mjs backup.json restore.sql` and run `restore.sql` in the SQL Editor. It replaces everything. `--no-logins` restores into another project, e.g. a copy of the real data in the test project.
