@@ -650,7 +650,7 @@ function renderHome(root) {
 /* =========================================================================
    Your page (the front page when you're signed in as a player)
    ========================================================================= */
-const PROFILE_GAMES = 5; // your latest games on your page; "See all" opens My games
+const PROFILE_GAMES = 5; // your latest games on your page; "See all" opens My games history
 
 /** Your place in a tournament: "2nd of 4 · avg 2.20", or why there's none yet. */
 function standingIn(t, personId) {
@@ -671,11 +671,11 @@ function profileGameHTML(game, personId) {
   const others = gamePlayers(game).filter((id) => id !== personId).map(playerName);
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map((t) => t.name);
   const facts = [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
-  return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">
-    <span class="pf-result">${result}</span>
-    <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="muted">${esc(facts.join(' · '))}</span></span>
-  </li>`;
+  return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">${profileGameInner(game, result, facts)}</li>`;
 }
+const profileGameInner = (game, result, facts) =>
+  `<span class="pf-result">${result}</span>
+    <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="muted">${esc(facts.join(' · '))}</span></span>`;
 
 function renderProfile(root) {
   const me = playerById(myPerson());
@@ -735,10 +735,10 @@ function renderProfile(root) {
     </section>
 
     <section class="pf-section">
-      ${heading('My games', '', '')}
+      ${heading('My games history', '', '')}
       ${
         games.length
-          ? `<ol class="pf-games">${shown.map((g) => profileGameHTML(g, me.id)).join('')}</ol>
+          ? `<ol class="pf-games">${shown.map((g) => myGameHTML(g, me.id)).join('')}</ol>
              <a class="card pf-row pf-all" href="#mygames"><span class="pf-row-text"><strong>See all ${plural(games.length, 'game')}</strong><span class="muted">Your full history</span></span><span class="pf-arrow" aria-hidden="true">›</span></a>`
           : '<p class="muted">No games recorded yet.</p>'
       }
@@ -862,6 +862,18 @@ function renderFriend(root) {
 }
 
 /** Every game you've played, newest first, with Edit and Delete where you're allowed. */
+/** A game of yours in a list. One you may change (you recorded it, or you're an admin) opens on a tap, to show
+ * Edit and Delete. */
+function myGameHTML(g, personId) {
+  const row = profileGameHTML(g, personId);
+  if (!canEditPlay(g)) return row;
+  const inner = row.replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
+  return `<li class="pf-game pf-editable" style="--accent:${gameColor(g.gameId)}"><details>
+    <summary>${inner}<span class="pf-more" aria-hidden="true">›</span></summary>
+    <div class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(g.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(g.id)}">Delete</button></div>
+  </details></li>`;
+}
+
 function renderMyGames(root) {
   const me = myPerson() && playerById(myPerson());
   if (!me) {
@@ -870,19 +882,10 @@ function renderMyGames(root) {
   }
   const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse();
   root.innerHTML = `
-    <div class="view-head"><div><h1>My games</h1></div></div>
+    <div class="view-head"><div><h1>My games history</h1></div></div>
     ${
       games.length
-        ? `<ol class="pf-games">${games
-            .map((g) =>
-              profileGameHTML(g, me.id).replace(
-                '</li>',
-                canEditPlay(g)
-                  ? `<span class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(g.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(g.id)}">Delete</button></span></li>`
-                  : '</li>'
-              )
-            )
-            .join('')}</ol>`
+        ? `<ol class="pf-games">${games.map((g) => myGameHTML(g, me.id)).join('')}</ol>`
         : emptyState('No games yet', 'Record one with + New.')
     }`;
 }
@@ -1922,7 +1925,7 @@ async function saveRecord() {
   const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
   const outcome = coop ? coopOutcome(record).toLowerCase() : winLine(record);
   if (editing) {
-    const saved = await persist(`Edit ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
+    const saved = await persist(`Edit ${name}${withExp} on ${record.date}${forWhat ? ` for ${forWhat}` : ''}: ${outcome}`, (data) => {
       const i = data.games.findIndex((g) => g.id === editing.id);
       if (i < 0) throw new Error('That game was deleted on another device, so there’s nothing to change.');
       data.games[i] = record; // same spot, so games on the same day keep their order
@@ -1930,15 +1933,16 @@ async function saveRecord() {
     });
     if (!saved) return;
     toast(`Saved changes to ${name}.`);
+    const back = editing.from;
     stopEditing();
-    location.hash = '#history';
+    location.hash = back;
     return;
   }
   if (state.mode === 'db') {
     const twin = await recentTwin(record);
     if (twin && !confirm(twin)) return;
   }
-  const saved = await persist(`Record ${name}${withExp} on ${record.date} for ${forWhat}: ${outcome}`, (data) => {
+  const saved = await persist(`Record ${name}${withExp} on ${record.date}${forWhat ? ` for ${forWhat}` : ''}: ${outcome}`, (data) => {
     data.games.push(record);
     if (groupPlan) assignGroup(data, record.gameId, record, groupPlan);
   });
@@ -1984,6 +1988,7 @@ function editResult(id) {
   const players = gamePlayers(game);
   state.editingRecord = {
     id,
+    from: location.hash && location.hash !== '#record' ? location.hash : '#history', // back here after saving
     tournaments: [...(game.tournaments ?? [])],
     players,
     coop: Boolean(game.coop) && !isSolo(game), // a solo game turns into a competitive one if more players are added
@@ -4264,7 +4269,7 @@ const VIEWS = {
   players: { title: 'Players & data', render: renderPlayers },
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
-  mygames: { title: 'My games', render: renderMyGames },
+  mygames: { title: 'My games history', render: renderMyGames },
   player: { title: 'Player', render: renderFriend },
 };
 
@@ -4425,10 +4430,12 @@ document.addEventListener('click', async (e) => {
     case 'edit-result':
       editResult(id);
       break;
-    case 'cancel-edit':
+    case 'cancel-edit': {
+      const back = state.editingRecord?.from ?? '#history';
       stopEditing();
-      location.hash = '#history';
+      location.hash = back;
       break;
+    }
     case 'show-board':
       state.board = el.dataset.board;
       if (draft) draft.tournaments = null; // the record form follows what's on top of the Leaderboard

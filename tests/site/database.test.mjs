@@ -584,3 +584,31 @@ test('the same name twice: asked first, told apart, and merged from your page wh
   assert.equal(await page.locator('.pf-dupe').count(), 0);
   assert.deepEqual(page.errors, []);
 });
+
+test('My games history: edit (and delete) from your page or the full list, and back to where you were', async () => {
+  const page = await as(ada, '?db=test#home');
+  const section = page.locator('.pf-section', { hasText: 'My games history' });
+  assert.equal(await section.locator('h2').first().textContent(), 'My games history');
+  assert.equal(await section.locator('.pf-editable').count(), 5, 'Ada runs the group: every game of hers');
+  assert.equal(await section.locator('[data-action="edit-result"]:visible').count(), 0, 'no buttons until a game is tapped');
+  await section.locator('.pf-editable summary').first().click();
+  assert.deepEqual(await section.locator('.pf-game-actions:visible button').allTextContents(), ['Edit', 'Delete'], 'only that game’s');
+  assert.equal(await overflow(page), 0);
+  await section.locator('[data-action="edit-result"]:visible').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await page.locator('h1').first().textContent(), 'Edit game');
+  await page.click('#record-form button[type=submit]');
+  await page.waitForFunction(() => location.hash === '#home');
+  await page.waitForSelector('.pf-head');
+  assert.match(await toast(page), /Saved changes to/);
+
+  await go(page, '#mygames');
+  assert.equal(await page.locator('h1').first().textContent(), 'My games history');
+  assert.equal(await page.title(), 'My games history · BBBGBB');
+  await page.locator('.pf-editable summary').first().click();
+  await page.locator('[data-action="edit-result"]:visible').click();
+  await page.waitForSelector('#record-form');
+  await page.click('[data-action="cancel-edit"]');
+  await page.waitForFunction(() => location.hash === '#mygames');
+  assert.deepEqual(page.errors, []);
+});

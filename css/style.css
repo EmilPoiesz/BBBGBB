@@ -1173,8 +1173,14 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .merge-who .muted { font-weight: 600; font-size: .85rem; }
 .merge-summary { margin: 0; font-weight: 600; }
 .pf-all { text-decoration: none; }
-.pf-game { flex-wrap: wrap; }
-.pf-game-text { flex: 1 1 0; min-width: 9rem; } /* next to the badge; only the Edit buttons drop below when tight */
-.pf-game-actions { display: flex; gap: .35rem; margin-left: auto; }
+.pf-game-text { flex: 1 1 0; min-width: 0; }
+/* A game you may change: tap it for Edit and Delete */
+.pf-editable { display: block; padding: 0; }
+.pf-editable summary { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; cursor: pointer; list-style: none; border-radius: 10px; }
+.pf-editable summary::-webkit-details-marker { display: none; }
+.pf-editable summary:hover { background: var(--paper-2); }
+.pf-more { flex: none; font-size: 1.5rem; line-height: 1; color: var(--muted); transition: transform .15s; }
+.pf-editable details[open] .pf-more { transform: rotate(90deg); }
+.pf-game-actions { display: flex; justify-content: flex-end; gap: .35rem; padding: 0 .8rem .6rem; }
 .pf-together { font-weight: 700; font-size: .9rem; }
 .pf-actions { margin: -.25rem 0 .25rem; }
