@@ -122,6 +122,9 @@ body:not([data-source="files"]) .files-only { display: none !important; }
   border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
 }
 .new-btn:hover { transform: translateY(-1px); }
+/* On your page, + New sits by your name instead of in the top bar. */
+.pf-new { flex: none; margin-left: auto; }
+body:has(.pf-new) .site-header .new-btn { display: none; }
 .new-menu {
   position: fixed; inset: auto; margin: 0; padding: .4rem; min-width: 15rem; max-width: calc(100vw - 1rem);
   border: var(--border); border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow);
@@ -1121,7 +1124,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 
 /* Your page (profile) */
 .pf-head { justify-content: flex-start; align-items: center; gap: 1rem; flex-wrap: nowrap; }
-.pf-head > div:last-child { flex: 1; min-width: 0; }
+.pf-head > div:not(.pf-tile) { flex: 1; min-width: 0; }
+.pf-head h1 { overflow-wrap: break-word; }
+.pf-head h1.long { font-size: clamp(1.25rem, 5.6vw, 2.2rem); } /* a long name keeps to a line or two beside + New */
 .pf-tile { width: 4rem; flex: none; }
 .pf-tile .lib-fallback { font-size: 1.5rem; }
 .pf-head h1 { margin: 0; }

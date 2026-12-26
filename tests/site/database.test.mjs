@@ -92,7 +92,18 @@ test('Continue with Google, once Google sign-in is switched on for the project',
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
   assert.equal(await page.locator('h1').first().textContent(), 'Ada');
-  assert.equal(await page.locator('.pf-sum').textContent(), '5 games · 3 wins');
+  assert.equal(await page.locator('.pf-sum').count(), 0, 'no games and wins line');
+  // + New by your name, not in the top bar; its menu opens under it, on the screen.
+  assert.equal(await page.locator('.site-header .new-btn').isVisible(), false);
+  await page.click('.pf-head .new-btn');
+  await page.waitForSelector('#new-menu:popover-open');
+  await page.waitForTimeout(100);
+  const [button, menu] = await Promise.all(['.pf-head .new-btn', '#new-menu'].map((sel) => page.locator(sel).boundingBox()));
+  assert.ok(menu.y >= button.y + button.height && menu.x >= 0 && menu.x + menu.width <= 345, 'under the button, on the screen');
+  await page.keyboard.press('Escape');
+  await go(page, '#mylibrary');
+  assert.equal(await page.locator('.site-header .new-btn').isVisible(), true, 'elsewhere, + New is in the top bar');
+  await go(page, '#home');
   assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
   const rows = async () => (await page.locator('.pf-list:visible .pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.match(await page.locator('.pf-library').innerText(), /My games library/i);
@@ -261,13 +272,13 @@ test('+ New: record a game, plan a game night, start a tournament; no tabs', asy
   const page = await as(ada, '?db=test#home');
   assert.equal(await page.locator('.tabs').isVisible(), false, 'the tabs are only for local test mode');
   const pick = async (item) => {
-    await page.click('.new-btn');
+    await page.click('.new-btn:visible');
     await page.locator('#new-menu [role="menuitem"]', { hasText: item }).click();
     await page.waitForTimeout(300);
     assert.equal(await page.locator('#new-menu:popover-open').count(), 0, 'the menu closes');
     return page.evaluate(() => location.hash);
   };
-  await page.click('.new-btn');
+  await page.click('.new-btn:visible');
   assert.deepEqual(await page.locator('#new-menu [role="menuitem"] strong').allTextContents(), ['Record a game', 'Plan a game night', 'Start a new tournament']);
   const box = await page.locator('#new-menu').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 345, 'the menu is on screen');
@@ -498,7 +509,7 @@ test('merging: Xavier has joined; Cleo’s Xavier is him too, so he opens her in
   await page.waitForSelector('.pf-head');
   assert.match(page.dialogs.at(-1), /Add Xavier’s games and library to yours\?/);
   assert.match(await toast(page), /Done: Xavier’s games are yours now\. You have 2 games\./);
-  assert.equal(await page.locator('.pf-sum').textContent(), '2 games · 0 wins', 'his game with Ben and the one with Cleo');
+  assert.equal(await page.locator('.pf-games > li').count(), 2, 'his game with Ben and the one with Cleo');
   assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Xavier'`)).rows[0].n), 1);
   assert.deepEqual(page.errors, []);
 });
@@ -624,10 +635,10 @@ test('while the page loads, no tabs and no + New flash up', async () => {
   await page.reload({ waitUntil: 'domcontentloaded' }); // a fresh load (the same address with a # wouldn't reload)
   await page.waitForTimeout(400);
   assert.equal(await page.locator('.tabs').isVisible(), false, 'no History/Tournaments/Library/Players tabs while loading');
-  assert.equal(await page.locator('.new-btn').isVisible(), false, 'no + New before it knows who you are');
+  assert.equal(await page.locator('.new-btn:visible').count(), 0, 'no + New before it knows who you are');
   release();
   await page.waitForSelector('.pf-head');
-  assert.equal(await page.locator('.new-btn').isVisible(), true, 'then + New, for a player');
+  assert.equal(await page.locator('.pf-head .new-btn').isVisible(), true, 'then + New by your name, for a player');
   assert.equal(await page.locator('.tabs').isVisible(), false, 'and never the tabs on the shared database');
   assert.deepEqual(page.errors, []);
 });

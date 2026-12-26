@@ -680,7 +680,6 @@ const profileGameInner = (game, result, facts) =>
 function renderProfile(root) {
   const me = playerById(myPerson());
   const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
-  const wins = games.filter((g) => !g.coop && g.results.some((r) => r.playerId === me.id && r.rank === 1)).length;
   const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(favoritesFirst());
   const tournaments = tournamentsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
@@ -701,10 +700,8 @@ function renderProfile(root) {
   root.innerHTML = `
     <div class="view-head pf-head" style="--accent:${playerColor(me.id)}">
       <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(me.name))}</div></div>
-      <div>
-        <h1>${esc(me.name)}</h1>
-        <p class="pf-sum">${plural(games.length, 'game')} · ${plural(wins, 'win')}</p>
-      </div>
+      <div><h1 ${me.name.length > 7 ? 'class="long"' : ''}>${esc(me.name)}</h1></div>
+      <button type="button" class="new-btn pf-new needs-edit" popovertarget="new-menu" aria-haspopup="menu">+ New</button>
     </div>
 
     <button type="button" class="card pf-library" data-action="my-library">
@@ -1026,13 +1023,20 @@ function fitNameLists(root = document) {
 }
 /* The "+ New" menu (a popover: closes on a tap outside or Escape), placed just under its button. */
 const newMenu = document.querySelector('#new-menu');
-newMenu?.addEventListener('toggle', (e) => {
-  if (e.newState !== 'open') return;
-  const r = document.querySelector('.new-btn').getBoundingClientRect();
+let newMenuButton = null; // the + New that opened it
+document.addEventListener('click', (e) => (newMenuButton = e.target.closest?.('.new-btn') ?? newMenuButton), true);
+/** Under the + New that opened it, moved left only as far as needed to stay on screen. */
+function placeNewMenu() {
+  const button = newMenuButton?.isConnected && newMenuButton.offsetParent ? newMenuButton : [...document.querySelectorAll('.new-btn')].find((b) => b.offsetParent);
+  if (!button) return;
+  const r = button.getBoundingClientRect();
+  const width = newMenu.offsetWidth || 260; // not shown yet: about its width
   newMenu.style.top = `${r.bottom + 8}px`;
-  // Under the button, moved left only as far as needed to stay on screen.
-  newMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - newMenu.offsetWidth - 8))}px`;
-});
+  newMenu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
+}
+// Placed before it shows (no flash in a corner), then once more with its real width.
+newMenu?.addEventListener('beforetoggle', (e) => e.newState === 'open' && placeNewMenu());
+newMenu?.addEventListener('toggle', (e) => e.newState === 'open' && placeNewMenu());
 newMenu?.addEventListener('click', (e) => {
   if (e.target.closest('[role="menuitem"]')) newMenu.hidePopover();
 });
