@@ -106,8 +106,16 @@ export async function openPage(browser, site, { db, login, google, path = '?db=t
 
 /** Go to a view (#history…) and let it render. */
 export async function go(page, hash) {
-  await page.evaluate((h) => (location.hash = h), hash);
-  await page.waitForTimeout(250);
+  // The site draws a page as soon as the address changes: wait for that, not a fixed time.
+  await page.evaluate(
+    (h) =>
+      new Promise((resolve) => {
+        if (location.hash === h) return resolve();
+        addEventListener('hashchange', () => setTimeout(resolve, 0), { once: true });
+        location.hash = h;
+      }),
+    hash
+  );
 }
 
 /** Wider than the phone screen? */
@@ -129,6 +137,13 @@ export async function recordGame(page, { tournament, game, places, others = [] }
   for (const [name, place] of Object.entries(places)) {
     await page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${place}"])`).click();
   }
+  const asked = page.dialogs.length;
   await page.click('#record-form button[type=submit]');
-  await page.waitForTimeout(800);
+  // Saved (the page moves on), refused (an error), or a question answered no: then it's done.
+  for (const t0 = Date.now(); Date.now() - t0 < 5000; await page.waitForTimeout(50)) {
+    if (!new URL(page.url()).hash.startsWith('#record')) break;
+    if (await page.locator('#toast.show.error').count()) break;
+    if (page.dialogs.length > asked && !page.answer) break;
+  }
+  await page.waitForTimeout(50);
 }

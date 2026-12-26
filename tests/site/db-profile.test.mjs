@@ -1,0 +1,279 @@
+// The site on the shared database (?db=test), answered by a local database. Your page and friends’ pages: libraries, favorites, friends, My games history, + New and your lists.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
+import { openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+
+test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
+  const page = await as(ada, '?db=test#home');
+  assert.equal(await page.locator('h1').first().textContent(), 'Ada');
+  assert.equal(await page.locator('.pf-sum').count(), 0, 'no games and wins line');
+  // + New by your name, not in the top bar; its menu opens under it, on the screen.
+  assert.equal(await page.locator('.site-header .new-btn').isVisible(), false);
+  await page.click('.pf-head .new-btn');
+  await page.waitForSelector('#new-menu:popover-open');
+  await page.waitForTimeout(100);
+  const [button, menu] = await Promise.all(['.pf-head .new-btn', '#new-menu'].map((sel) => page.locator(sel).boundingBox()));
+  assert.ok(menu.y >= button.y + button.height && menu.x >= 0 && menu.x + menu.width <= 345, 'under the button, on the screen');
+  await page.keyboard.press('Escape');
+  await go(page, '#mylibrary');
+  assert.equal(await page.locator('.new-btn:visible').count(), 0, 'no + New on other pages');
+  await go(page, '#home');
+  assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
+  const rows = async () => (await page.locator('.pf-list:visible .pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.match(await page.locator('.pf-library').innerText(), /My games library/i);
+  assert.deepEqual(await rows(), ['Weekend Tournament · 2nd of 5 · avg 1.75 ›', 'Season Season · 1st of 4 · avg 1.00 ›'], 'running ones');
+  assert.equal(await page.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
+  await page.locator('.pf-done summary').click();
+  assert.deepEqual((await rows()).at(-1), 'Old cup Tournament · 1st of 2 · avg 1.00 ›');
+  const friends = page.locator('.pf-section', { hasText: 'Friends' });
+  assert.match(await friends.innerText(), /Joined\s+B\s+Ben\s+Not joined yet\s+C\s+Cleo\s+D\s+Dev\s+E\s+Eli\s+F\s+Fay/i);
+  const games = await page.locator('.pf-game .pf-game-text strong').allTextContents();
+  assert.deepEqual(games, ['Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul', 'Azul'], 'the five latest, newest first');
+  assert.match(await page.locator('.pf-all').innerText(), /See all 5 games/);
+  assert.match(await page.locator('.pf-game', { hasText: 'Bomb Busters' }).innerText(), /Completed missions 1–3/);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('My games library: only the board games you own, most played first, no switches', async () => {
+  // Three games of Wingspan, so most played (Wingspan 3, Azul 2) differs from A–Z.
+  for (const n of [1, 2, 3]) {
+    await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-w${n}', 'grp-bbbgbb', 'g-wing', '2026-12-2${n}')`);
+    await db.query(`insert into public.results (play_id, person_id, rank) values ('r-w${n}', 'p-ada', 1), ('r-w${n}', 'p-dev', 2)`);
+  }
+  const page = await as(ada, '?db=test#home');
+  await page.click('.pf-library');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
+  assert.equal(await page.locator('h1').textContent(), 'My games library');
+  assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites', 'favorites first, then most played');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul']);
+  assert.equal(await page.locator('.lib-kind').count(), 0, 'no card games here');
+  assert.equal(await page.locator('#lib-mine').count(), 0, 'no Mine switch');
+  await page.click('text=Everyone’s games and the card games');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#library');
+  assert.equal(await page.locator('h1').textContent(), 'Game library');
+  assert.equal(await page.locator('.lib-card').count(), 7, 'everyone’s board games');
+  assert.equal(await page.locator('.lib-kind').count(), 1, 'board and card games');
+  assert.deepEqual(page.errors, []);
+});
+
+test('favorites: the heart fills, favorites sort first, and your page lists them first', async () => {
+  const page = await as(ada, '?db=test#mylibrary');
+  const heart = (game) => page.locator('.lib-card', { hasText: game }).locator('.fav-btn');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Wingspan'], 'no favorites yet: most played first');
+  assert.equal(await heart('Wingspan').getAttribute('aria-pressed'), 'false');
+  await heart('Wingspan').click();
+  await page.waitForTimeout(300);
+  assert.equal(await heart('Wingspan').getAttribute('aria-pressed'), 'true');
+  assert.equal(await heart('Wingspan').evaluate((b) => getComputedStyle(b.querySelector('path')).fill), 'rgb(224, 79, 57)', 'filled red');
+  assert.deepEqual((await db.loadAll(ada.id)).favorites, [{ person_id: 'p-ada', game_id: 'g-wing' }], 'saved');
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul'], 'the favorite first');
+  await go(page, '#home');
+  assert.match(await page.locator('.pf-library').innerText(), /Wingspan & Azul/);
+  await go(page, '#mylibrary');
+  await heart('Wingspan').click();
+  await page.waitForTimeout(300);
+  assert.deepEqual((await db.loadAll(ada.id)).favorites, [], 'un-hearted');
+  const visitor = await as(null, '?db=test#library');
+  assert.equal(await visitor.locator('.fav-btn').count(), 0, 'no hearts for visitors');
+  assert.deepEqual([...page.errors, ...visitor.errors], []);
+});
+
+test('a friend’s games library, browsed like your own', async () => {
+  const page = await as(ada, '?db=test#player/p-cleo');
+  await page.waitForSelector('.pf-head');
+  await page.click('.pf-library');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#library/p-cleo');
+  assert.equal(await page.locator('h1').textContent(), 'Cleo’s games library');
+  assert.equal(await page.title(), 'Cleo’s games library · BBBGBB');
+  assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites');
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne', 'Root']);
+  assert.equal(await page.locator('.lib-kind').count(), 0, 'board games only');
+  assert.equal(await page.locator('.lib-card button.fav-btn').count(), 0, 'no hearts of yours to tap on someone else’s library');
+  // Cleo has no login, so Ada looks after her library: a new game is Cleo's.
+  await page.click('[data-action="add-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  const ticked = await page.locator('#owner-options input:checked').evaluateAll((els) => els.map((e) => e.closest('label').innerText.trim()));
+  assert.deepEqual(ticked.map((t) => t.replace(/\s+/g, ' ').replace(/^\S+ /, '')), ['Cleo']);
+  await page.click('#game-dialog [data-action="close-dialog"]');
+
+  // Ben has joined: only the copy he shares with Ada can be edited, and nothing can be added for him.
+  const ben = await as(ada, '?db=test#library/p-ben');
+  await ben.waitForSelector('.lib-card');
+  assert.deepEqual(await ben.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Pairs Game']);
+  assert.equal(await ben.locator('[data-action="add-game"]').count(), 0);
+  assert.equal(await ben.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').count(), 1);
+  assert.equal(await ben.locator('.lib-card', { hasText: 'Pairs Game' }).locator('[data-action="edit-game"]').count(), 0);
+  assert.equal(await overflow(ben), 0);
+  // Back to Ben's page from his library, and to your own page from yours.
+  assert.equal(await ben.locator('.back-link').textContent(), '‹ Ben’s page');
+  await ben.click('.back-link');
+  await ben.waitForSelector('.pf-head');
+  assert.equal(await ben.evaluate(() => location.hash), '#player/p-ben');
+  await go(ben, '#mylibrary');
+  assert.equal(await ben.locator('.back-link').textContent(), '‹ Your page');
+  await ben.click('.back-link');
+  await ben.waitForSelector('.pf-head');
+  assert.equal(await ben.evaluate(() => location.hash), '#home');
+  assert.deepEqual([...page.errors, ...ben.errors], []);
+});
+
+test('a friend’s games library shows their favorites, not yours, and you can’t change them', async () => {
+  await db.value(ben.id, 'select public.set_favorite($1, true)', ['g-pairs']); // Ben's favorite
+  await db.value(ada.id, 'select public.set_favorite($1, true)', ['g-azul']); // Ada's, not to be shown on Ben's
+  const page = await as(ada, '?db=test#player/p-ben');
+  await page.waitForSelector('.pf-head');
+  assert.match(await page.locator('.pf-library').innerText(), /Pairs Game & Azul/, 'Ben’s favorite first');
+  await page.click('.pf-library');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Pairs Game', 'Azul'], 'Ben’s favorite first, though Azul is played more');
+  const heartOn = (game) => page.locator('.lib-card', { hasText: game }).locator('.fav-btn');
+  assert.equal(await heartOn('Pairs Game').getAttribute('aria-label'), 'Ben’s favorite');
+  assert.equal(await heartOn('Pairs Game').evaluate((el) => el.tagName), 'SPAN', 'to look at, not a button');
+  assert.equal(await heartOn('Azul').count(), 0, 'Ada’s favorite isn’t on Ben’s library');
+  await go(page, '#mylibrary');
+  assert.equal(await page.locator('.lib-card', { hasText: 'Azul' }).locator('button.fav-btn').getAttribute('aria-pressed'), 'true', 'Ada’s own, on hers');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a tournament on your page opens its own page; a friend opens theirs', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.locator('.pf-row', { hasText: 'Season' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/s-season');
+  assert.equal((await page.locator('h1').first().textContent()).trim(), 'Season');
+  assert.equal(await page.title(), 'Season · BBBGBB');
+  assert.equal(await page.locator('[data-role="board-filter"]').count(), 0, 'no menu to switch tournaments');
+  assert.equal(await page.locator('.standings tbody tr').count(), 4);
+  await page.click('.back-link');
+  await page.waitForSelector('.pf-head');
+  await go(page, '#home');
+  await page.locator('.pf-friend', { hasText: 'Cleo' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#player/p-cleo');
+  await page.goBack();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#home', 'back to your page');
+});
+
+test('a friend’s page: their games library, tournaments you’re both in, games together, head to head', async () => {
+  const page = await as(ada, '?db=test#player/p-cleo');
+  await page.waitForSelector('.pf-head');
+  assert.equal(await page.locator('h1').textContent(), 'Cleo');
+  assert.equal(await page.title(), 'Cleo · BBBGBB');
+  assert.equal(await page.locator('.pf-sum').textContent(), 'Not joined yet · 2 games together · head to head: you 2, Cleo 0');
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite', 'Merge…', 'Remove'], 'what Ada (an admin) may do');
+  const section = (title) => page.locator('.pf-section', { hasText: title });
+  assert.match(await page.locator('.pf-library').innerText(), /Cleo’s games library\s+2 games\s+Al Cabohne & Root/i);
+  const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
+  const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(games, ['Pairs Game Cleo 2nd, you 1st 22 Dec · Weekend', 'Azul Cleo 3rd, you 1st 20 Dec · Weekend & Season']);
+  assert.equal(await overflow(page), 0);
+
+  const ben = await as(ada, '?db=test#player/p-ben');
+  await ben.waitForSelector('.pf-head');
+  assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
+  assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
+  const lines = await ben.locator('.pf-together').allTextContents();
+  assert.deepEqual(lines, ['Same team, 1st', 'Fay won', 'Completed missions 1–3 · Crew', 'Ben 2nd, you 1st', 'Ben 2nd, you 1st']);
+  assert.equal(await ben.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
+  assert.deepEqual([...page.errors, ...ben.errors], []);
+});
+
+test('+ New: record a game, plan a game night, start a tournament; no tabs', async () => {
+  const page = await as(ada, '?db=test#home');
+  assert.equal(await page.locator('.tabs').isVisible(), false, 'the tabs are only for local test mode');
+  const pick = async (item) => {
+    await go(page, '#home'); // + New is on your page only
+    await page.click('.new-btn:visible');
+    await page.locator('#new-menu [role="menuitem"]', { hasText: item }).click();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#new-menu:popover-open').count(), 0, 'the menu closes');
+    return page.evaluate(() => location.hash);
+  };
+  await page.click('.new-btn:visible');
+  assert.deepEqual(await page.locator('#new-menu [role="menuitem"] strong').allTextContents(), ['Record a game', 'Plan a game night', 'Start a new tournament']);
+  const box = await page.locator('#new-menu').boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 345, 'the menu is on screen');
+  await page.keyboard.press('Escape');
+  assert.equal(await pick('Record a game'), '#record');
+  assert.equal(await pick('Plan a game night'), '#tonight');
+  assert.equal(await pick('Start a new tournament'), '#tournaments');
+  assert.equal(await page.evaluate(() => document.activeElement?.name), 'tourney-name', 'straight to the name of the new one');
+  const visitor = await as(null, '?db=test#home');
+  assert.equal(await visitor.locator('.new-btn').isVisible(), false, 'nothing to make for visitors');
+});
+
+test('See all: every game you played, with Edit and Delete where you may', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.click('.pf-all');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#mygames');
+  assert.equal(await page.locator('.pf-game').count(), 5);
+  assert.equal(await page.locator('.pf-game [data-action="edit-result"]').count(), 5, 'Ada is admin');
+  const mine = await as(ben, '?db=test#mygames');
+  assert.equal(await mine.locator('.pf-game').count(), 5);
+  assert.equal(await mine.locator('.pf-game [data-action="edit-result"]').count(), 0, 'imported games are for admins');
+  assert.equal(await overflow(mine), 0);
+});
+
+test('My games history: edit (and delete) from your page or the full list, and back to where you were', async () => {
+  const page = await as(ada, '?db=test#home');
+  const section = page.locator('.pf-section', { hasText: 'My games history' });
+  assert.equal(await section.locator('h2').first().textContent(), 'My games history');
+  assert.equal(await section.locator('.pf-editable').count(), 5, 'Ada runs the group: every game of hers');
+  assert.equal(await section.locator('[data-action="edit-result"]:visible').count(), 0, 'no buttons until a game is tapped');
+  await section.locator('.pf-editable summary').first().click();
+  assert.deepEqual(await section.locator('.pf-game-actions:visible button').allTextContents(), ['Edit', 'Delete'], 'only that game’s');
+  assert.equal(await overflow(page), 0);
+  await section.locator('[data-action="edit-result"]:visible').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await page.locator('h1').first().textContent(), 'Edit game');
+  await page.click('#record-form button[type=submit]');
+  await page.waitForFunction(() => location.hash === '#home');
+  await page.waitForSelector('.pf-head');
+  assert.match(await toast(page), /Saved changes to/);
+
+  await go(page, '#mygames');
+  assert.equal(await page.locator('h1').first().textContent(), 'My games history');
+  assert.equal(await page.title(), 'My games history · BBBGBB');
+  await page.locator('.pf-editable summary').first().click();
+  await page.locator('[data-action="edit-result"]:visible').click();
+  await page.waitForSelector('#record-form');
+  await page.click('[data-action="cancel-edit"]');
+  await page.waitForFunction(() => location.hash === '#mygames');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a player’s lists: themselves, players they added, and joined players they play with', async () => {
+  await db.as(ben.id, `insert into public.people (id, name) values ('p-zed', 'Zed')`);
+  await db.as(ben.id, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-zed')`);
+  const page = await as(ben, '?db=test#home');
+  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  assert.deepEqual(await friends(), ['Ada', 'Zed'], 'Ada joined and plays with him; Zed he added; not Cleo, Dev, Eli or Fay (not joined, not his)');
+  await go(page, '#record');
+  while (await page.locator('[data-role="tournament"]:checked').count()) {
+    await page.locator('[data-role="tournament"]:checked').first().click();
+    await page.waitForTimeout(100);
+  }
+  const who = (await page.locator('.casual-pick label').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').trim());
+  assert.deepEqual(who, ['Ben (you)', 'Ada', 'Zed']);
+  await go(page, '#tournament/t-weekend');
+  assert.match(await page.locator('.game-card').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
+
+  const admin = await as(ada, '?db=test#home');
+  const adminFriends = async () => (await admin.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  assert.deepEqual(await adminFriends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay', 'Zed'], 'the admin lists everyone');
+  await admin.click('.pf-name-btn');
+  await admin.locator('[data-role="player-view"]').check();
+  await admin.waitForSelector('.pf-mode');
+  assert.deepEqual(await adminFriends(), ['Ben'], 'in player view: only Ben, who joined and plays with her');
+  assert.deepEqual([...page.errors, ...admin.errors], []);
+});

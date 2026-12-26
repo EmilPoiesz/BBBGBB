@@ -35,12 +35,29 @@ export function importSql(dataFile = FIXTURE, { group = 'BBBGBB', admins = ['Ada
   return readFileSync(out, 'utf8');
 }
 
-/** A database with the schema and (unless data is null) the test data. */
+/**
+ * A database with the schema and (unless data is null) the test data. The first one of each kind is built from the
+ * migrations and the import, then kept as a snapshot: every later one is a copy of it (several times quicker).
+ */
+const snapshots = new Map();
 export async function createDatabase({ data = FIXTURE, group = 'BBBGBB', admins = ['Ada'], migrations = MIGRATIONS } = {}) {
-  const pg = new PGlite();
-  await pg.exec(SUPABASE);
-  for (const file of migrations) await pg.exec(readFileSync(join(REPO, 'supabase/migrations', file), 'utf8'));
-  if (data) await pg.exec(importSql(data, { group, admins }));
+  const key = JSON.stringify([data, group, admins, migrations]);
+  if (!snapshots.has(key)) {
+    snapshots.set(
+      key,
+      (async () => {
+        const pg = new PGlite();
+        await pg.exec(SUPABASE);
+        for (const file of migrations) await pg.exec(readFileSync(join(REPO, 'supabase/migrations', file), 'utf8'));
+        if (data) await pg.exec(importSql(data, { group, admins }));
+        const snapshot = await pg.dumpDataDir('none');
+        await pg.close();
+        return snapshot;
+      })()
+    );
+  }
+  const pg = new PGlite({ loadDataDir: await snapshots.get(key) });
+  await pg.waitReady;
   return new Database(pg);
 }
 
