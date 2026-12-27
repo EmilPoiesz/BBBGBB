@@ -35,13 +35,17 @@ const API = (isLocalhost && localStorage.getItem('bbbgbb:github-api')) || 'https
 /**
  * The data, in its current shape (version 2):
  *   players      everyone who has played: [{ id, name, color }]
- *   tournaments  every competition: [{ id, name, kind: 'season' | 'tournament', players: [ids], open }]
- *                A season runs for months, a tournament for a night or a weekend. Each has its own players.
+ *   tournaments  every competition: [{ id, name, kind: 'tournament' | 'league' | 'season', league, players: [ids], open }]
+ *                A tournament is a night, a weekend or a trip, with its own players. A league keeps going, in
+ *                seasons: it has the players, and each season (kind 'season', `league` its league's id, no players of
+ *                its own) holds the games played while it ran.
  *   library      the games, with who owns them
  *   games        recorded results; each counts for the tournaments in its `tournaments`
  *
  * Version 1 files (one fixed crew, `seasons` and a season on every game) are converted when they load:
- * every season becomes a season-kind tournament with the whole crew as its players.
+ * every season becomes a season-kind tournament with the whole crew as its players. A season outside a league (from
+ * before leagues) becomes a league with the same id, name and players, its games its Season 1 (as the database's
+ * leagues migration does).
  */
 export function normalize(raw = {}) {
   const players = raw.players ?? [];
@@ -62,18 +66,40 @@ export function normalize(raw = {}) {
     }));
   }
 
+  ({ tournaments, games } = seasonsIntoLeagues(tournaments, games));
+
   return {
     version: 2,
     players,
     tournaments: tournaments.map((t) => ({
       id: t.id,
       name: t.name,
-      kind: t.kind === 'season' ? 'season' : 'tournament',
-      players: [...(t.players ?? [])],
+      kind: ['league', 'season'].includes(t.kind) ? t.kind : 'tournament',
+      ...(t.kind === 'season' && { league: t.league }),
+      players: t.kind === 'season' ? [] : [...(t.players ?? [])],
       open: t.open !== false,
     })),
     library: raw.library ?? [],
     games: games.map((g) => ({ ...g, tournaments: g.tournaments ?? [] })),
+  };
+}
+
+/** Seasons outside a league become leagues: same id, name and players; their games go to the league's Season 1. */
+function seasonsIntoLeagues(tournaments, games) {
+  const leagues = new Set(tournaments.filter((t) => t.kind === 'league').map((t) => t.id));
+  const loose = new Set(tournaments.filter((t) => t.kind === 'season' && !leagues.has(t.league)).map((t) => t.id));
+  if (!loose.size) return { tournaments, games };
+  return {
+    tournaments: tournaments.flatMap((t) => {
+      if (!loose.has(t.id)) return [t];
+      const open = t.open !== false;
+      return [
+        { id: t.id, name: t.name, kind: 'league', players: t.players ?? [], open: true },
+        { id: `${t.id}-s1`, name: 'Season 1', kind: 'season', league: t.id, players: [], open },
+        ...(open ? [] : [{ id: `${t.id}-s2`, name: 'Season 2', kind: 'season', league: t.id, players: [], open: true }]),
+      ];
+    }),
+    games: games.map((g) => (g.tournaments?.some((id) => loose.has(id)) ? { ...g, tournaments: g.tournaments.map((id) => (loose.has(id) ? `${id}-s1` : id)) } : g)),
   };
 }
 

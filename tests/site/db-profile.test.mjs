@@ -22,7 +22,7 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
   const rows = async () => (await page.locator('.pf-list:visible .pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.match(await page.locator('.pf-library').innerText(), /My games library/i);
-  assert.deepEqual(await rows(), ['Weekend Tournament · 2nd of 5 · avg 1.75 ›', 'Season Season · 1st of 4 · avg 1.00 ›'], 'running ones');
+  assert.deepEqual(await rows(), ['Weekend Tournament · 2nd of 5 · avg 1.75 ›', 'Season League · Season 1 · 1st of 4 · avg 1.00 ›'], 'running ones');
   assert.equal(await page.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
   await page.locator('.pf-done summary').click();
   assert.deepEqual((await rows()).at(-1), 'Old cup Tournament · 1st of 2 · avg 1.00 ›');
@@ -200,7 +200,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(games, ['Pairs Game Cleo 2nd, you 1st 22 Dec · Weekend', 'Azul Cleo 3rd, you 1st 20 Dec · Weekend & Season']);
+  assert.deepEqual(games, ['Pairs Game Cleo 2nd, you 1st 22 Dec · Weekend', 'Azul Cleo 3rd, you 1st 20 Dec · Weekend & Season · Season 1']);
   assert.equal(await overflow(page), 0);
 
   const ben = await as(ada, '?db=test#player/p-ben');

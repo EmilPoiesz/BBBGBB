@@ -55,7 +55,7 @@ test('the leaderboard shows what the scoring rules work out', async () => {
   const page = await open();
   assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Weekend');
   assert.deepEqual(await table(page), expected('t-weekend'));
-  await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+  await page.selectOption('[data-role="board-filter"]', { label: 'Season · Season 1' });
   await page.waitForTimeout(200);
   assert.deepEqual(await table(page), expected('s-season'));
 });
@@ -77,7 +77,7 @@ test('“Most played”: up to three games, the most recent first, fewer if they
     assert.equal(await tile.evaluate((el) => el.scrollWidth <= el.clientWidth), true, `${viewport.width}px: not cut off`);
     assert.equal(await tile.getAttribute('title'), 'Al Cabohne, Pairs Game, Skibbo, Bomb Busters & Azul');
     // Season: two games, both shown, no tooltip needed.
-    await page.selectOption('[data-role="board-filter"]', { label: 'Season (season)' });
+    await page.selectOption('[data-role="board-filter"]', { label: 'Season · Season 1' });
     await page.waitForTimeout(200);
     assert.equal(await tile.textContent(), 'Root & Azul');
     assert.equal(await tile.getAttribute('title'), null);

@@ -12,10 +12,11 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.deepEqual((await page.locator('.tp-games .game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
   assert.equal(await page.locator('.tp-players input[data-role="roster"]:checked').count(), 4);
   assert.equal(await page.inputValue('.tp-manage [data-role="rename-tournament"]'), 'Season');
-  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Finish the season', 'Delete']);
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete']);
+  assert.equal(await page.locator('.finish-row button').textContent(), 'End Season 1 & crown the champion', 'the old season is a league now');
   await page.click('[data-action="record-for-tournament"]');
   await page.waitForSelector('#record-form');
-  assert.equal(await page.locator('[data-role="tournament"][value="s-season"]').isChecked(), true, 'Record a game counts for it');
+  assert.equal(await page.locator('[data-role="tournament"][value="s-season-s1"]').isChecked(), true, 'Record a game counts for its season');
   await go(page, '#history');
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#tournament/s-season', 'History opens the tournament');

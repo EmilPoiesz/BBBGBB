@@ -1205,6 +1205,18 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-head h1 .tourney-mark { flex: none; display: inline-grid; place-items: center; }
 .tp-manage .field { max-width: 24rem; }
 .tourney-row { margin-bottom: .6rem; }
+/* A league's page: its running season, past seasons, champions; a finished season's page */
+.lg-season { margin: 0 0 .7rem; font-size: 1.35rem; }
+.lg-seasons .tourney-row { margin-bottom: 0; }
+.lg-titles { display: flex; flex-wrap: wrap; gap: .45rem .2rem; }
+.lg-title-count { display: inline-flex; align-items: center; gap: .15rem; font-family: var(--font-display); font-weight: 400; }
+.lg-crown { width: 22px; height: auto; }
+.pts-was { display: block; font-size: .72rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.champs-card { margin-top: 1rem; }
+.champs-title { margin: 0; padding: .8rem 1rem .2rem; font-size: 1.1rem; }
+.champs .champ-game { font-weight: 700; overflow-wrap: anywhere; }
+.champ-who { display: grid; gap: .3rem; }
+.champs td.c-num { white-space: nowrap; }
 /* Adding a game: games already on the site */
 .game-found { margin: -.3rem 0 .2rem; display: grid; gap: .35rem; }
 .game-found[hidden] { display: none; }

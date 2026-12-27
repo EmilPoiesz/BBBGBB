@@ -495,21 +495,48 @@ function assignGroup(data, gameId, record, plan) {
 function winnersOf(game) {
   return joinNames(game.results.filter((r) => r.rank === 1).map((r) => playerName(r.playerId)));
 }
-/* Tournaments: every competition, from one game night to a months-long season.
-   Each has its own players, and a game counts for every tournament in its `tournaments`. */
+/* Tournaments: a game night, a weekend, a trip, each with its own players; and leagues, which keep going in seasons.
+   A league has the players; each of its seasons is a tournament inside it (kind 'season', `league` its league) with
+   the league's players, and holds the games played while it ran. A game counts for every tournament (or season) in
+   its `tournaments`; never for a league itself. */
 const tournamentById = (id) => state.data.tournaments.find((t) => t.id === id);
 const isSeason = (t) => t?.kind === 'season';
-const kindName = (t) => (isSeason(t) ? 'season' : 'tournament');
-const openTournaments = () => state.data.tournaments.filter((t) => t.open);
+const isLeague = (t) => t?.kind === 'league';
+const kindName = (t) => (isSeason(t) ? 'season' : isLeague(t) ? 'league' : 'tournament');
+const leagueOf = (t) => (isSeason(t) ? tournamentById(t.league) : null);
+/** A league's seasons, first to latest. */
+const seasonsOf = (league) => state.data.tournaments.filter((t) => isSeason(t) && t.league === league.id);
+/** The season a league's new games go to: its running one (the latest, if somehow more than one runs). */
+const currentSeason = (league) => seasonsOf(league).findLast((t) => t.open) ?? null;
+/** A season says which league it's in: "Thursdays · Season 2". */
+const tournamentTitle = (t) => (isSeason(t) && leagueOf(t) ? `${leagueOf(t).name} · ${t.name}` : t.name);
+/** What games count for: tournaments and seasons (not leagues), running ones. */
+const openTournaments = () => state.data.tournaments.filter((t) => t.open && !isLeague(t));
 /** Running ones first, newest first within each group. */
 function tournamentsInOrder() {
   const newest = [...state.data.tournaments].reverse();
   return [...newest.filter((t) => t.open), ...newest.filter((t) => !t.open)];
 }
+/** What people play in, as their pages list it: tournaments and leagues (a league stands for its seasons). */
+const competitionsInOrder = () => tournamentsInOrder().filter((t) => !isSeason(t));
+/** What a game can count for, running ones first: tournaments and seasons. */
+const countableInOrder = () => tournamentsInOrder().filter((t) => !isLeague(t));
+/** The games that count for it; a league's are all its seasons'. */
 function tournamentGames(id) {
+  const t = tournamentById(id);
+  if (isLeague(t)) {
+    const seasons = new Set(seasonsOf(t).map((x) => x.id));
+    return state.data.games.filter((g) => g.tournaments?.some((x) => seasons.has(x)));
+  }
   return state.data.games.filter((g) => g.tournaments?.includes(id));
 }
-const rosterIds = (t) => (t?.players ?? []).filter(playerById);
+/** Who plays in it: a season's players are its league's. */
+const rosterIds = (t) => ((isSeason(t) ? leagueOf(t)?.players : t?.players) ?? []).filter(playerById);
+/** The page that shows it: a running season is shown on its league's page. */
+const pageOf = (id) => {
+  const t = tournamentById(id);
+  return isSeason(t) && t.open && leagueOf(t) ? t.league : id;
+};
 const sameIds = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
 const gamePlayers = (game) => game.results.map((r) => r.playerId);
 /** Who's ahead (running) or who won (finished): names of everyone in 1st place, or '' with no games. */
@@ -525,6 +552,13 @@ function dateSpan(games) {
 }
 /** One line about a tournament: "Running · 3 games · Kim leads" or "Finished · won by Kim · 4 games · 24 Dec 2026". */
 function tournamentSummary(t) {
+  if (isLeague(t)) {
+    const season = currentSeason(t);
+    const games = season ? tournamentGames(season.id) : [];
+    const leaders = season ? tournamentLeaders(season.id) : '';
+    const lead = leaders ? ` · ${leaders} ${leaders.includes('&') ? 'lead' : 'leads'}` : '';
+    return `League · ${season ? season.name : 'between seasons'} · ${games.length ? plural(games.length, 'game') : 'no games yet'}${lead}`;
+  }
   const games = tournamentGames(t.id);
   const leaders = tournamentLeaders(t.id);
   const kind = isSeason(t) ? 'Season' : 'Tournament';
@@ -537,8 +571,9 @@ function tournamentSummary(t) {
 /** The tournament the Leaderboard puts on top and History shows: the one picked, else the newest running one. */
 function selectedTournament() {
   const picked = tournamentById(state.board);
-  if (picked) return picked;
-  const order = tournamentsInOrder();
+  if (isLeague(picked) && currentSeason(picked)) return currentSeason(picked);
+  if (picked && !isLeague(picked)) return picked;
+  const order = countableInOrder();
   return order.find((t) => t.open && !isSeason(t)) ?? order.find((t) => t.open) ?? order[0] ?? null;
 }
 
@@ -665,10 +700,10 @@ function updateBanner() {
   el.innerHTML = html ? `<div class="wrap banner-inner">${html}</div>` : '';
 }
 
-/** Home and History: pick a tournament or season. Running ones first, then finished ones. */
+/** Home and History: pick a tournament or a league's season. Running ones first, then finished ones. */
 function tournamentPickerHTML(current) {
-  const order = tournamentsInOrder();
-  const option = (t) => `<option value="${esc(t.id)}" ${t === current ? 'selected' : ''}>${esc(t.name)}${isSeason(t) ? ' (season)' : ''}</option>`;
+  const order = countableInOrder();
+  const option = (t) => `<option value="${esc(t.id)}" ${t === current ? 'selected' : ''}>${esc(tournamentTitle(t))}</option>`;
   const group = (label, list) => (list.length ? `<optgroup label="${label}">${list.map(option).join('')}</optgroup>` : '');
   return `<label class="field"><span>Showing</span><select data-role="board-filter">${group('Running', order.filter((t) => t.open))}${group(
     'Finished',
@@ -704,6 +739,7 @@ const PROFILE_GAMES = 5; // your latest games on your page; "See all" opens My g
 
 /** Your place in a tournament: "2nd of 4 · avg 2.20", or why there's none yet. */
 function standingIn(t, personId) {
+  if (isLeague(t)) return currentSeason(t) ? `${currentSeason(t).name} · ${standingIn(currentSeason(t), personId)}` : 'Between seasons';
   const games = tournamentGames(t.id);
   const rows = computeStandings(competitive(games), state.data.players);
   const mine = rows.find((r) => r.playerId === personId);
@@ -719,7 +755,7 @@ function profileGameHTML(game, personId) {
     ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
     : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
   const others = gamePlayers(game).filter((id) => id !== personId).map(playerName);
-  const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map((t) => t.name);
+  const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
   const facts = [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
   return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">${profileGameInner(game, result, facts)}</li>`;
 }
@@ -731,7 +767,7 @@ function renderProfile(root) {
   const me = playerById(myPerson());
   const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
   const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(favoritesFirst());
-  const tournaments = tournamentsInOrder().filter((t) => t.players.includes(me.id));
+  const tournaments = competitionsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
   const friends = listedPlayers().filter((p) => p.id !== me.id && sharesGroup(p.id));
@@ -740,7 +776,7 @@ function renderProfile(root) {
   const shown = games.slice(0, PROFILE_GAMES);
   const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
       <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
-      <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${isSeason(t) ? 'Season' : 'Tournament'} · ${esc(standingIn(t, me.id))}</span></span>
+      <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${isLeague(t) ? 'League' : 'Tournament'} · ${esc(standingIn(t, me.id))}</span></span>
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
   const heading = (title, href, link) => `<div class="pf-section-head"><h2>${title}</h2>${href ? `<a href="${href}">${link} ›</a>` : ''}</div>`;
@@ -881,11 +917,12 @@ function renderFriend(root) {
   const together = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(them.id) && gamePlayers(g).includes(me))).reverse();
   const { mine, theirs } = headToHead(together, them.id, me);
   const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(favoritesFirst(undefined, them.id));
-  const shared = tournamentsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
+  const shared = competitionsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
   const running = shared.filter((t) => t.open);
   const completed = shared.filter((t) => !t.open);
   const placeIn = (t, id) => {
-    const row = computeStandings(competitive(tournamentGames(t.id)), state.data.players).find((r) => r.playerId === id);
+    const now = isLeague(t) ? currentSeason(t) : t; // a league: this season's places
+    const row = now && computeStandings(competitive(tournamentGames(now.id)), state.data.players).find((r) => r.playerId === id);
     return row ? ordinal(row.position) : '–';
   };
   const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
@@ -895,7 +932,7 @@ function renderFriend(root) {
     </button>`;
   const shown = state.friendAll ? together : together.slice(0, PROFILE_GAMES);
   const gameRow = (g) => {
-    const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map((t) => t.name);
+    const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
     return `<li class="pf-game" style="--accent:${gameColor(g.gameId)}">
       <span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
         <span class="pf-together">${esc(togetherLine(g, them.id, me))}</span>
@@ -1020,7 +1057,8 @@ async function startPlaying(raw) {
 }
 
 /** A tournament's own page: its leaderboard, its games, its players, and finishing it (for those who may). Open it
- * from your page; go back there for another one. */
+ * from your page; go back there for another one. A league's page shows its running season; a finished season has a
+ * page of its own. */
 const TOURNAMENT_GAMES = 5; // the latest games on its page; "Show all" for the rest
 function renderTournament(root) {
   const t = tournamentById(state.viewParam);
@@ -1028,28 +1066,41 @@ function renderTournament(root) {
     root.innerHTML = emptyState('No such tournament', 'It may have been deleted.', '#home', 'Go to your page');
     return;
   }
+  if (isLeague(t) || (isSeason(t) && t.open && leagueOf(t))) return renderLeague(root, isLeague(t) ? t : leagueOf(t));
+  if (isSeason(t) && leagueOf(t)) return renderSeason(root, t);
   state.board = t.id; // Record a game counts for it (while it's running)
-  const games = sortGames(tournamentGames(t.id)); // oldest first: game 1, game 2…
-  const shown = state.tournamentAll ? games : games.slice(-TOURNAMENT_GAMES);
-  const back = state.mode === 'db' ? '<a class="back-link" href="#home">‹ Your page</a>' : '<a class="back-link" href="#tournaments">‹ Tournaments</a>';
   const mark = t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown');
   const manage = [
-    t.open && isSeason(t) && canFinishTournament(t) ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish the season</button>` : '',
     !t.open && canFinishTournament(t) ? `<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>` : '',
     canAdminTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : '',
   ].filter(Boolean);
   root.innerHTML = `
     <div class="view-head tp-head">
       <div>
-        ${back}
+        ${backToYourPage()}
         <h1><span class="tourney-mark">${mark}</span>${esc(t.name)}</h1>
       </div>
       ${t.open && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(t.id)}">+ Record a game</button>` : ''}
     </div>
     ${boardSectionHTML(t)}
-    ${
-      games.length
-        ? `<section class="pf-section tp-games">
+    ${tournamentGamesHTML(t)}
+    <section class="pf-section tp-players">
+      <h2>Players</h2>
+      ${rosterHTML(t)}
+    </section>
+    ${manageHTML(t, 'Tournament', manage)}`;
+  bindTournamentPage(root);
+}
+
+const backToYourPage = () =>
+  state.mode === 'db' ? '<a class="back-link" href="#home">‹ Your page</a>' : '<a class="back-link" href="#tournaments">‹ Tournaments</a>';
+
+/** Its games, latest first: the last few, or all of them. */
+function tournamentGamesHTML(t) {
+  const games = sortGames(tournamentGames(t.id)); // oldest first: game 1, game 2…
+  if (!games.length) return '';
+  const shown = state.tournamentAll ? games : games.slice(-TOURNAMENT_GAMES);
+  return `<section class="pf-section tp-games">
       <div class="pf-section-head"><h2>Games</h2>${
         games.length > TOURNAMENT_GAMES
           ? `<button type="button" class="link-btn" data-action="tournament-all">${state.tournamentAll ? 'Show the latest' : `Show all ${games.length}`}</button>`
@@ -1059,28 +1110,129 @@ function renderTournament(root) {
         .map((g) => historyCardHTML(g, t, games.slice(0, games.indexOf(g) + 1)))
         .reverse()
         .join('')}</div>
-    </section>`
-        : ''
-    }
-    <section class="pf-section tp-players">
-      <h2>Players</h2>
-      ${rosterHTML(t)}
-    </section>
-    ${
-      canEdit() || manage.length
-        ? `<section class="pf-section tp-manage needs-edit">
-      <h2>${isSeason(t) ? 'Season' : 'Tournament'}</h2>
-      <label class="field"><span>Name</span><input value="${esc(t.name)}" data-role="rename-tournament" data-id="${esc(t.id)}" maxlength="40" autocomplete="off"></label>
-      ${manage.length ? `<div class="btn-row tight">${manage.join('')}</div>` : ''}
-    </section>`
-        : ''
-    }`;
+    </section>`;
+}
+
+/** Its name (for those who may change it) and buttons, at the bottom of its page. */
+function manageHTML(t, heading, buttons, note = '') {
+  const rename = canEdit() && !isSeason(t);
+  if (!rename && !buttons.length) return '';
+  return `<section class="pf-section tp-manage needs-edit">
+      <h2>${heading}</h2>
+      ${rename ? `<label class="field"><span>Name</span><input value="${esc(t.name)}" data-role="rename-tournament" data-id="${esc(t.id)}" maxlength="40" autocomplete="off"></label>` : ''}
+      ${buttons.length ? `<div class="btn-row tight">${buttons.join('')}</div>` : ''}
+      ${note ? `<p class="muted small">${note}</p>` : ''}
+    </section>`;
+}
+
+function bindTournamentPage(root) {
   root.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.role === 'rename-tournament') renameTournament(el.dataset.id, el.value, el);
     else if (el.dataset.role === 'roster') setMembership(el.dataset.tournament, el.dataset.player, el.checked, el);
   });
   fitNameLists(root);
+}
+
+/** A league's page: the running season's leaderboard and games, then the seasons before it, the champions and the
+ * standings over every season, and its players. */
+function renderLeague(root, league) {
+  const season = currentSeason(league);
+  state.board = season?.id ?? league.id; // Record a game counts for the running season
+  const past = seasonsOf(league).filter((x) => !x.open).reverse(); // latest first
+  const manage = [
+    canAdminTournament(league) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(league.id)}">Delete</button>` : '',
+  ].filter(Boolean);
+  root.innerHTML = `
+    <div class="view-head tp-head">
+      <div>
+        ${backToYourPage()}
+        <h1><span class="tourney-mark"><span class="live-dot" aria-hidden="true"></span></span>${esc(league.name)}</h1>
+      </div>
+      ${season && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(season.id)}">+ Record a game</button>` : ''}
+    </div>
+    ${season ? `<h2 class="lg-season">${esc(season.name)}</h2>${boardSectionHTML(season)}${tournamentGamesHTML(season)}` : ''}
+    ${past.length ? pastSeasonsHTML(past) + allTimeHTML(league) : ''}
+    <section class="pf-section tp-players">
+      <h2>Players</h2>
+      ${rosterHTML(league)}
+    </section>
+    ${manageHTML(league, 'League', manage)}`;
+  bindTournamentPage(root);
+}
+
+/** The seasons a league has had, latest first: who won each, how many games, when. */
+function pastSeasonsHTML(past) {
+  const row = (x) => {
+    const games = tournamentGames(x.id);
+    const champions = tournamentLeaders(x.id);
+    const facts = games.length ? [champions ? `Won by ${champions}` : 'No winner', plural(games.length, 'game'), dateSpan(games)] : ['No games'];
+    return `<button type="button" class="card pf-row tourney-row" data-action="show-board" data-board="${esc(x.id)}">
+      <span class="tourney-mark">${crown('tb-crown')}</span>
+      <span class="pf-row-text"><strong>${esc(x.name)}</strong><span class="muted">${esc(facts.join(' · '))}</span></span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </button>`;
+  };
+  return `<section class="pf-section lg-seasons">
+      <h2>Past seasons</h2>
+      <div class="pf-list">${past.map(row).join('')}</div>
+    </section>`;
+}
+
+/** Every season together: how many seasons each player has won, and the standings over all their games. */
+function allTimeHTML(league) {
+  const titles = new Map();
+  for (const x of seasonsOf(league).filter((s) => !s.open)) {
+    for (const r of computeStandings(competitive(tournamentGames(x.id)), state.data.players)) {
+      if (r.position === 1) titles.set(r.playerId, (titles.get(r.playerId) ?? 0) + 1);
+    }
+  }
+  const champions = [...titles].sort(([a, m], [b, n]) => n - m || playerName(a).localeCompare(playerName(b)));
+  const rows = computeStandings(competitive(tournamentGames(league.id)), state.data.players);
+  return `<section class="pf-section lg-alltime">
+      <h2>All-time</h2>
+      ${
+        champions.length
+          ? `<div class="lg-titles" aria-label="Seasons won">${champions
+              .map(([id, n]) => `<span class="player-chip">${avatar(id, 'sm')}${esc(playerName(id))}<span class="lg-title-count">${crown('lg-crown')}${n > 1 ? `×${n}` : ''}</span></span>`)
+              .join('')}</div>`
+          : ''
+      }
+      ${rows.length ? standingsHTML(rows) : ''}
+    </section>`;
+}
+
+/** A finished season's page: its champion and final standings (and how each player did against the season before),
+ * its stats, who won each game most, and its games. */
+function renderSeason(root, season) {
+  const league = leagueOf(season);
+  const seasons = seasonsOf(league);
+  const at = seasons.indexOf(season);
+  const previous = seasons[at - 1] ?? null;
+  const next = seasons[at + 1];
+  state.board = currentSeason(league)?.id ?? null; // Record a game goes to the running season
+  // Ended too soon? Whoever may end it can reopen it, while the season after it is the running one and has no games.
+  const reopen = canFinishTournament(season) && next?.open && at + 2 === seasons.length && !tournamentGames(next.id).length;
+  root.innerHTML = `
+    <div class="view-head tp-head">
+      <div>
+        <a class="back-link" href="#tournament/${encodeURIComponent(league.id)}">‹ ${esc(league.name)}</a>
+        <h1><span class="tourney-mark">${crown('tb-crown')}</span>${esc(season.name)}</h1>
+      </div>
+    </div>
+    ${boardSectionHTML(season, { previous, champions: true })}
+    ${tournamentGamesHTML(season)}
+    ${
+      reopen
+        ? manageHTML(
+            season,
+            'Season',
+            [`<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(season.id)}">Reopen ${esc(season.name)}</button>`],
+            `${esc(next.name)} has no games yet: reopening takes it away, and new games count for ${esc(season.name)} again.`
+          )
+        : ''
+    }`;
+  bindTournamentPage(root);
 }
 
 /** A tournament's players: tick boxes for those who may change them (anyone in the group), else names. */
@@ -1118,10 +1270,12 @@ function renderLeaderboard(root) {
   fitNameLists(root);
 }
 
-/** One tournament's standings, tie rule and stats (its name is in the Showing menu above). */
-function boardSectionHTML(t) {
+/** One tournament's standings, tie rule and stats (its name is in the Showing menu above). A finished season can show
+ * how each player did against the season before (`previous`) and who won each game most (`champions`). */
+function boardSectionHTML(t, { previous = null, champions = false } = {}) {
   const games = tournamentGames(t.id);
-  const rows = standingsWithMovement(competitive(games), state.data.players);
+  const rows = previous ? standingsAgainst(competitive(games), competitive(tournamentGames(previous.id))) : standingsWithMovement(competitive(games), state.data.players);
+  const since = previous ? { since: `since ${previous.name}`, fresh: `Didn’t play in ${previous.name}`, then: previous.name } : undefined;
   const coop = games.filter((g) => g.coop);
   const plainCoop = coop.filter((g) => !isScenarioSession(g) && !isSolo(g));
   const solo = coop.filter((g) => !isScenarioSession(g) && isSolo(g));
@@ -1145,19 +1299,27 @@ function boardSectionHTML(t) {
     body = `<p class="card pad board-empty">Only ${kinds} games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
   } else {
     body =
-      standingsHTML(rows) +
+      standingsHTML(rows, since) +
       coopNote +
       `<p class="rule-note">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.<br>
-        Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}`;
+        Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games) : ''}`;
   }
-  // Finishing comes last on the page, out of the way until the night is over.
+  // Finishing comes last on the page, out of the way until the night is over. A league's season ends when it feels
+  // right (once it has games), and the next one starts with the next game.
   const finish =
-    t.open && !isSeason(t) && canFinishTournament(t)
-      ? `<div class="finish-row needs-edit">
+    !t.open || isLeague(t) || !canFinishTournament(t)
+      ? ''
+      : isSeason(t)
+        ? games.length && leagueOf(t)
+          ? `<div class="finish-row needs-edit">
+          <button class="btn" data-action="finish-tournament" data-id="${esc(t.id)}">End ${esc(t.name)} &amp; crown the champion</button>
+          <p class="muted small">The next game you record starts ${esc(nextSeasonName(leagueOf(t)))}.</p>
+        </div>`
+          : ''
+        : `<div class="finish-row needs-edit">
           <button class="btn" data-action="finish-tournament" data-id="${esc(t.id)}">Finish &amp; crown the winner</button>
           <p class="muted small">After this, new games stop counting for ${esc(t.name)}.</p>
-        </div>`
-      : '';
+        </div>`;
   return `<section class="board-section">${body}${finish}</section>`;
 }
 
@@ -1242,15 +1404,63 @@ addEventListener('resize', () => {
 document.fonts?.addEventListener?.('loadingdone', () => fitNameLists());
 document.fonts?.ready.then(() => fitNameLists());
 
-function movementHTML(m) {
+/** ▲2, ▼1, – or new: the change in place since the last game (or, for a finished season, since the season before). */
+function movementHTML(m, { since = 'since the last game', fresh = 'First game on this board' } = {}) {
   if (m === null || m === undefined) return '';
-  if (m === 'new') return '<span class="move new" title="First game on this board">new</span>';
-  if (m > 0) return `<span class="move up" title="Up ${m} since the last game">▲${m}</span>`;
-  if (m < 0) return `<span class="move down" title="Down ${-m} since the last game">▼${-m}</span>`;
-  return '<span class="move same" title="No change since the last game">–</span>';
+  if (m === 'new') return `<span class="move new" title="${esc(fresh)}">new</span>`;
+  if (m > 0) return `<span class="move up" title="Up ${m} ${esc(since)}">▲${m}</span>`;
+  if (m < 0) return `<span class="move down" title="Down ${-m} ${esc(since)}">▼${-m}</span>`;
+  return `<span class="move same" title="No change ${esc(since)}">–</span>`;
 }
 
-function standingsHTML(rows) {
+/** Standings, with each player's change in place since `earlier` games (the season before) and their average there. */
+function standingsAgainst(games, earlier) {
+  const then = new Map(computeStandings(earlier, state.data.players).map((r) => [r.playerId, r]));
+  return computeStandings(games, state.data.players).map((r) => ({
+    ...r,
+    movement: !earlier.length ? null : then.has(r.playerId) ? then.get(r.playerId).position - r.position : 'new',
+    was: then.get(r.playerId)?.avg ?? null,
+  }));
+}
+
+/** What a league's next season will be called. */
+const nextSeasonName = (league) => `Season ${seasonsOf(league).length + 1}`;
+
+/** For each game played in a season: who won it most often, and how many of its games that was. */
+function gameChampionsHTML(games) {
+  const byGame = new Map();
+  for (const g of competitive(games)) {
+    const entry = byGame.get(g.gameId) ?? { plays: 0, wins: new Map() };
+    entry.plays++;
+    for (const r of g.results) if (r.rank === 1) entry.wins.set(r.playerId, (entry.wins.get(r.playerId) ?? 0) + 1);
+    byGame.set(g.gameId, entry);
+  }
+  const rows = [...byGame]
+    .map(([id, { plays, wins }]) => {
+      const most = Math.max(0, ...wins.values());
+      return { id, plays, most, who: [...wins].filter(([, n]) => n === most).map(([pid]) => pid) };
+    })
+    .filter((x) => x.most > 0)
+    .sort((a, b) => b.plays - a.plays || gameName(a.id).localeCompare(gameName(b.id)));
+  if (!rows.length) return '';
+  return `<section class="card table-card champs-card">
+    <h3 class="champs-title">Game champions</h3>
+    <table class="standings champs">
+      <thead><tr><th scope="col">Game</th><th scope="col">Most wins</th><th class="c-num" scope="col">Won</th></tr></thead>
+      <tbody>${rows
+        .map(
+          (x) => `<tr>
+            <td class="champ-game">${esc(gameName(x.id))}</td>
+            <td><span class="champ-who">${x.who.map((pid) => `<span class="player-cell">${avatar(pid, 'sm')}<span>${esc(playerName(pid))}</span></span>`).join('')}</span></td>
+            <td class="c-num">${x.most} of ${x.plays}</td>
+          </tr>`
+        )
+        .join('')}</tbody>
+    </table>
+  </section>`;
+}
+
+function standingsHTML(rows, since) {
   return `<section class="card table-card">
     <table class="standings">
       <thead><tr>
@@ -1264,9 +1474,9 @@ function standingsHTML(rows) {
       <tbody>${rows
         .map((r) => {
           return `<tr class="${r.position === 1 ? 'is-leader' : ''}">
-            <td class="c-pos"><span class="pos">${r.position}</span>${movementHTML(r.movement)}</td>
+            <td class="c-pos"><span class="pos">${r.position}</span>${movementHTML(r.movement, since)}</td>
             <td><span class="player-cell">${avatar(r.playerId)}<span>${esc(r.name)}</span></span></td>
-            <td class="c-num"><span class="pts-big">${r.avg.toFixed(2)}</span></td>
+            <td class="c-num"><span class="pts-big">${r.avg.toFixed(2)}</span>${r.was != null ? `<span class="pts-was" title="Average in ${esc(since?.then ?? '')}">was ${r.was.toFixed(2)}</span>` : ''}</td>
             <td class="c-num hide-sm">${r.played}</td>
             <td class="c-num hide-sm">${r.wins}</td>
             <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map((n) => (n ? ordinal(n) : 'didn’t win')).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
@@ -1315,8 +1525,9 @@ const intersect = (a, b) => a.filter((id) => b.includes(id));
  * running one), plus every running one that has all of its players (like the season behind a game night).
  */
 function defaultCountsFor() {
-  const picked = tournamentById(state.board);
-  const running = tournamentsInOrder().filter((t) => t.open);
+  const board = tournamentById(state.board);
+  const picked = isLeague(board) ? currentSeason(board) : board; // a league: its running season
+  const running = countableInOrder().filter((t) => t.open);
   // the one on the home page if it's still running, else the newest running tournament, else a running season
   const lead = (picked?.open && picked) || running.find((t) => !isSeason(t)) || running[0];
   if (!lead) return [];
@@ -1333,7 +1544,7 @@ function gameOptionsHTML(library) {
 /** Running tournaments, plus (when editing) the ones the game already counted for, even if they've finished since. */
 function canCountFor(id) {
   const t = tournamentById(id);
-  return Boolean(t && (t.open || state.editingRecord?.tournaments.includes(id)));
+  return Boolean(t && !isLeague(t) && (t.open || state.editingRecord?.tournaments.includes(id)));
 }
 /** What the game in the form counts for: the ticked running tournaments, as long as they share two players or more. */
 function countsFor() {
@@ -1686,14 +1897,14 @@ function renderTournamentPicker() {
   const chosen = countsFor();
   const common = chosen.length ? draftPlayers().map((p) => p.id) : null;
   let blocked = 0;
-  const options = tournamentsInOrder()
+  const options = countableInOrder()
     .filter((t) => canCountFor(t.id))
     .map((t) => {
       const fits = !common || chosen.includes(t.id) || intersect(common, rosterIds(t)).length >= 2;
       if (!fits) blocked++;
       return `<label class="owner-opt ${fits ? '' : 'is-off'}" ${fits ? '' : 'title="Not enough players in common"'}>
         <input type="checkbox" data-role="tournament" value="${esc(t.id)}" ${chosen.includes(t.id) ? 'checked' : ''} ${fits ? '' : 'disabled'}>
-        <span>${esc(t.name)}</span>${isSeason(t) ? '<em>season</em>' : ''}${t.open ? '' : '<em>finished</em>'}</label>`;
+        <span>${esc(leagueOf(t)?.name ?? t.name)}</span>${isSeason(t) ? `<em>${esc(t.name)}</em>` : ''}${t.open ? '' : '<em>finished</em>'}</label>`;
     })
     .join('');
   const hint = !chosen.length
@@ -2120,7 +2331,7 @@ async function saveRecord() {
     ...(used.length ? [`with ${used.join(', ')}`] : []),
   ];
   const withExp = extras.length ? ` (${extras.join('; ')})` : '';
-  const forWhat = joinNames(tournaments.map((id) => tournamentById(id).name));
+  const forWhat = joinNames(tournaments.map((id) => tournamentTitle(tournamentById(id))));
   const outcome = coop ? coopOutcome(record).toLowerCase() : winLine(record);
   if (editing) {
     const saved = await persist(`Edit ${name}${withExp} on ${record.date}${forWhat ? ` for ${forWhat}` : ''}: ${outcome}`, (data) => {
@@ -2150,7 +2361,7 @@ async function saveRecord() {
   // Show the tournament this game counted for (a tournament before a season), or your page for a game for none.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
   if (state.mode !== 'db') location.hash = '#leaderboard';
-  else location.hash = state.board ? `#tournament/${encodeURIComponent(state.board)}` : '#home';
+  else location.hash = state.board ? `#tournament/${encodeURIComponent(pageOf(state.board))}` : '#home';
 }
 
 /**
@@ -2264,7 +2475,7 @@ function historyCardHTML(game, t, upTo) {
     .filter((id) => id !== t.id)
     .map(tournamentById)
     .filter(Boolean)
-    .map((x) => `<span class="chip tourney">${esc(x.name)}</span>`)
+    .map((x) => `<span class="chip tourney">${esc(tournamentTitle(x))}</span>`)
     .join('');
   const scenario =
     scenarioList(game).length && !(isScenarioSession(game) && game.coop.won)
@@ -2276,7 +2487,7 @@ function historyCardHTML(game, t, upTo) {
     <header class="game-card-head">
       <div>
         <h2 class="game-title">${esc(gameName(game.gameId))}</h2>
-        <p class="meta">${fmtDate(game.date, 'long')} · ${esc(t.name)}, game ${upTo.length}</p>
+        <p class="meta">${fmtDate(game.date, 'long')} · ${esc(tournamentTitle(t))}, game ${upTo.length}</p>
         ${choices ? `<div class="game-choices">${choices}</div>` : ''}
       </div>
       ${
@@ -3652,7 +3863,7 @@ function playerActionsHTML(p) {
 /** Each player gets a card, like the library's games: just their name. Tapping it shows what they play in and own. */
 function playerCardHTML(p) {
   const key = `player:${p.id}`;
-  const playsIn = tournamentsInOrder().filter((t) => t.players.includes(p.id));
+  const playsIn = competitionsInOrder().filter((t) => t.players.includes(p.id));
   const owns = boardGames().sort(byName).filter((g) => ownersOf(g).includes(p.id));
 
   return `<details class="card player-card" style="--accent:${playerColor(p.id)}" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
@@ -3734,11 +3945,11 @@ function openPlayerDialog(id = null) {
   form.elements.name.value = p?.name ?? '';
   const tick = (name, value, checked, label) =>
     `<label class="owner-opt"><input type="checkbox" name="${name}" value="${esc(value)}" ${checked ? 'checked' : ''}><span>${esc(label)}</span></label>`;
-  const running = tournamentsInOrder().filter((t) => t.open);
+  const running = competitionsInOrder().filter((t) => t.open);
   $('#player-tournaments').innerHTML = running.length
     ? running.map((t) => tick('tournaments', t.id, p && t.players.includes(p.id), t.name)).join('')
     : '<p class="muted small">Nothing running right now.</p>';
-  const earlier = p ? tournamentsInOrder().filter((t) => !t.open && t.players.includes(p.id)) : [];
+  const earlier = p ? competitionsInOrder().filter((t) => !t.open && t.players.includes(p.id)) : [];
   $('#player-earlier').textContent = earlier.length ? `Earlier: ${joinNames(earlier.map((t) => t.name))}` : '';
   const library = boardGames().sort(byName);
   $('#player-owns').innerHTML = library.length
@@ -3761,7 +3972,7 @@ async function savePlayerFromDialog() {
   const picked = (field) => [...form.querySelectorAll(`input[name="${field}"]:checked`)].map((el) => el.value);
   const wantIn = new Set(picked('tournaments'));
   const wantOwns = new Set(picked('owns'));
-  const running = openTournaments();
+  const running = competitionsInOrder().filter((t) => t.open); // tournaments and leagues: they have the players
   const joins = running.filter((t) => wantIn.has(t.id) && !(p && t.players.includes(p.id)));
   const leaves = p ? running.filter((t) => !wantIn.has(t.id) && t.players.includes(p.id)) : [];
   const gains = state.data.library.filter((g) => wantOwns.has(g.id) && !(p && ownersOf(g).includes(p.id)));
@@ -3851,10 +4062,10 @@ function newTournamentHTML() {
       <label class="field"><span>Name</span><input name="tourney-name" value="${esc(newTourney.name)}" placeholder="e.g. Christmas ${new Date().getFullYear()}" maxlength="40" autocomplete="off"></label>
       <div class="field"><span>Kind</span>
         <div class="seg" role="radiogroup" aria-label="Kind">
-          <label><input type="radio" name="tourney-kind" value="tournament" ${newTourney.kind === 'season' ? '' : 'checked'}><span>Tournament</span></label>
-          <label><input type="radio" name="tourney-kind" value="season" ${newTourney.kind === 'season' ? 'checked' : ''}><span>Season</span></label>
+          <label><input type="radio" name="tourney-kind" value="tournament" ${newTourney.kind === 'league' ? '' : 'checked'}><span>Tournament</span></label>
+          <label><input type="radio" name="tourney-kind" value="league" ${newTourney.kind === 'league' ? 'checked' : ''}><span>League</span></label>
         </div>
-        <p class="muted small seg-hint">A tournament is a night, a weekend, a Christmas. A season runs for months and sits below the tournaments on the Leaderboard.</p>
+        <p class="muted small seg-hint">A tournament is a night, a weekend, a trip: finish it and crown the winner. A league keeps going: end a season when it feels right, crown its champion, and the next game starts the next season.</p>
       </div>
     </div>
     <fieldset class="plain">
@@ -3896,9 +4107,9 @@ function tournamentCardHTML(t) {
     </header>
     <div class="tc-fact"><span class="exp-label">Players</span>${players}</div>
     <div class="btn-row tight">
-      <button class="btn small" data-action="show-board" data-board="${esc(t.id)}">Leaderboard</button>
+      <button class="btn small" data-action="show-board" data-board="${esc(t.id)}">${isLeague(t) ? 'Open' : 'Leaderboard'}</button>
       ${
-        !canFinishTournament(t)
+        !canFinishTournament(t) || isLeague(t)
           ? ''
           : t.open
             ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish</button>`
@@ -3910,7 +4121,7 @@ function tournamentCardHTML(t) {
 }
 
 function renderTournaments(root) {
-  const list = tournamentsInOrder();
+  const list = competitionsInOrder();
   root.innerHTML = `
     <div class="view-head">
       <div>
@@ -3952,17 +4163,17 @@ function addPlayerToNewTournament() {
 }
 
 /**
- * Start a tournament or season. Games already recorded today by exactly these players can join it,
- * and a new season can finish the old one with the same players.
+ * Start a tournament or a league (with its Season 1). Games already recorded today by exactly these players can join
+ * it.
  */
 async function startTournament() {
   const errorEl = $('#new-tournament-error');
   const name = newTourney.name.trim();
-  const kind = newTourney.kind === 'season' ? 'season' : 'tournament';
+  const kind = newTourney.kind === 'league' ? 'league' : 'tournament';
   const players = newTourney.players.filter(playerById);
   const problem = !name
     ? 'Give it a name.'
-    : state.data.tournaments.some((t) => sameName(t.name, name))
+    : state.data.tournaments.some((t) => !isSeason(t) && sameName(t.name, name))
       ? `There’s already one called ${name}.`
       : players.length < 2
         ? 'Pick at least two players.'
@@ -3978,25 +4189,22 @@ async function startTournament() {
         sameDay.length === 1 ? 'it' : 'them'
       } towards ${name} too?`
     );
-  const replaces = kind === 'season' ? openTournaments().filter((t) => isSeason(t) && sameIds(rosterIds(t), players) && canFinishTournament(t)) : [];
-  const finishOld = replaces.length > 0 && confirm(`Finish ${joinNames(replaces.map((t) => t.name))} now that ${name} starts? It stays viewable.`);
-
-  const id = store.newId(kind === 'season' ? 's' : 't');
+  const id = store.newId(kind === 'league' ? 'l' : 't');
+  const season = kind === 'league' ? store.newId('s') : null; // a league starts with its Season 1, where games go
   const gameIds = new Set(include ? sameDay.map((g) => g.id) : []);
-  const oldIds = new Set(finishOld ? replaces.map((t) => t.id) : []);
   const saved = await persist(`Start ${kind} ${name} with ${joinNames(players.map(playerName))}`, (data) => {
     data.tournaments.push({ id, name, kind, players, open: true });
-    for (const g of data.games) if (gameIds.has(g.id)) g.tournaments = [...(g.tournaments ?? []), id];
-    for (const t of data.tournaments) if (oldIds.has(t.id)) t.open = false;
+    if (season) data.tournaments.push({ id: season, name: 'Season 1', kind: 'season', league: id, players: [], open: true });
+    for (const g of data.games) if (gameIds.has(g.id)) g.tournaments = [...(g.tournaments ?? []), season ?? id];
   });
   if (!saved) return;
   newTourney = { name: '', kind: 'tournament', players: [] };
-  if (kind === 'tournament' || state.startFromHome) state.board = id;
+  state.board = season ?? id;
   if (draft) draft.tournaments = null; // the record form picks the new one
   toast(`${name} has begun! Good luck, everyone.`);
   if (state.startFromHome) {
     state.startFromHome = false;
-    location.hash = state.mode === 'db' ? `#tournament/${encodeURIComponent(id)}` : '#leaderboard'; // started from + New: show it
+    location.hash = state.mode === 'db' || season ? `#tournament/${encodeURIComponent(id)}` : '#leaderboard'; // started from + New: show it
   } else {
     render();
   }
@@ -4005,6 +4213,7 @@ async function startTournament() {
 async function finishTournament(id) {
   const t = tournamentById(id);
   if (!t) return;
+  if (isSeason(t)) return endSeason(t);
   if (!canFinishTournament(t)) return toast(`Only whoever started ${t.name}, or an admin, can finish it.`, 'error');
   const games = tournamentGames(id).length;
   const leaders = tournamentLeaders(id);
@@ -4021,9 +4230,54 @@ async function finishTournament(id) {
   render();
 }
 
+/** End a league's running season: its champion is crowned, and the next season starts, for the next game. */
+async function endSeason(season) {
+  const league = leagueOf(season);
+  if (!league) return;
+  if (!canFinishTournament(season)) return toast(`Only whoever started ${league.name}, or an admin, can end its season.`, 'error');
+  const games = tournamentGames(season.id).length;
+  if (!games) return toast(`${season.name} has no games yet.`, 'error');
+  const leaders = tournamentLeaders(season.id);
+  const next = nextSeasonName(league);
+  const crowned = leaders ? `${leaders} ${leaders.includes('&') ? 'share the title' : 'is the champion'} after ${plural(games, 'game')}.` : `${plural(games, 'game')}, none of them for places.`;
+  if (!confirm(`End ${season.name} of ${league.name}? ${crowned} The next game you record starts ${next}.`)) return;
+  const id = store.newId('s');
+  const saved = await persist(`End ${season.name} of league ${league.name}${leaders ? `: ${leaders} ${leaders.includes('&') ? 'win' : 'wins'}` : ''}; ${next} begins`, (data) => {
+    const x = data.tournaments.find((y) => y.id === season.id);
+    if (x) x.open = false;
+    data.tournaments.push({ id, name: next, kind: 'season', league: league.id, players: [], open: true });
+  });
+  if (!saved) return;
+  state.board = id;
+  if (draft && !state.editingRecord) draft.tournaments = null; // the record form picks the new season
+  toast(leaders ? `${leaders} ${leaders.includes('&') ? 'share' : 'wins'} ${season.name}! ${next} has begun.` : `${season.name} ended. ${next} has begun.`);
+  location.hash = `#tournament/${encodeURIComponent(season.id)}`; // its final standings
+}
+
+/** Reopen a season that ended too soon: the season after it (running, no games yet) goes. */
+async function reopenSeason(season) {
+  const league = leagueOf(season);
+  const seasons = league ? seasonsOf(league) : [];
+  const next = seasons[seasons.indexOf(season) + 1];
+  if (!league || !canFinishTournament(season)) return toast(`Only whoever started ${league?.name ?? 'the league'}, or an admin, can reopen a season.`, 'error');
+  if (!next?.open || seasons.at(-1) !== next || tournamentGames(next.id).length) return toast(`${season.name} can only be reopened while the season after it has no games.`, 'error');
+  if (!confirm(`Reopen ${season.name}? ${next.name} has no games yet, so it goes, and new games count for ${season.name} again.`)) return;
+  const saved = await persist(`Reopen ${season.name} of league ${league.name}`, (data) => {
+    data.tournaments = data.tournaments.filter((y) => y.id !== next.id);
+    const x = data.tournaments.find((y) => y.id === season.id);
+    if (x) x.open = true;
+  });
+  if (!saved) return;
+  state.board = season.id;
+  if (draft && !state.editingRecord) draft.tournaments = null;
+  toast(`${season.name} is running again.`);
+  location.hash = `#tournament/${encodeURIComponent(league.id)}`;
+}
+
 async function reopenTournament(id) {
   const t = tournamentById(id);
   if (!t) return;
+  if (isSeason(t)) return reopenSeason(t);
   if (!canFinishTournament(t)) return toast(`Only whoever started ${t.name}, or an admin, can reopen it.`, 'error');
   const saved = await persist(`Reopen ${kindName(t)} ${t.name}`, (data) => {
     const x = data.tournaments.find((y) => y.id === id);
@@ -4038,7 +4292,7 @@ async function renameTournament(id, rawName, input) {
   const t = tournamentById(id);
   const name = rawName.trim();
   if (!t || name === t.name) return;
-  if (!name || state.data.tournaments.some((x) => x.id !== id && sameName(x.name, name))) {
+  if (!name || state.data.tournaments.some((x) => x.id !== id && !isSeason(x) && sameName(x.name, name))) {
     toast(name ? `There’s already one called ${name}.` : 'A name can’t be empty.', 'error');
     input.value = t.name;
     return;
@@ -4051,12 +4305,14 @@ async function renameTournament(id, rawName, input) {
   render();
 }
 
-/** Delete a tournament. Its games that count for nothing else go too; the rest just stop counting for it. */
+/** Delete a tournament (a league: with its seasons). Its games that count for nothing else go too; the rest just stop
+ * counting for it. */
 async function deleteTournament(id) {
   const t = tournamentById(id);
   if (!t) return;
+  const gone = new Set([id, ...(isLeague(t) ? seasonsOf(t).map((x) => x.id) : [])]);
   const games = tournamentGames(id);
-  const only = games.filter((g) => g.tournaments.length === 1).length;
+  const only = games.filter((g) => g.tournaments.every((x) => gone.has(x))).length;
   const kept = games.length - only;
   const parts = [
     only ? `${plural(only, 'game')} that count${only === 1 ? 's' : ''} only for ${t.name} will be deleted.` : '',
@@ -4064,16 +4320,16 @@ async function deleteTournament(id) {
   ].filter(Boolean);
   if (!confirm(`Delete ${t.name}?${parts.length ? `\n\n${parts.join(' ')}` : ''}`)) return;
   const saved = await persist(`Delete ${kindName(t)} ${t.name}${only ? ` and its ${plural(only, 'game')}` : ''}`, (data) => {
-    data.tournaments = data.tournaments.filter((x) => x.id !== id);
+    data.tournaments = data.tournaments.filter((x) => !gone.has(x.id));
     data.games = data.games
-      .filter((g) => !((g.tournaments ?? []).length === 1 && g.tournaments[0] === id)) // counted only for it
-      .map((g) => ((g.tournaments ?? []).includes(id) ? { ...g, tournaments: g.tournaments.filter((x) => x !== id) } : g));
+      .filter((g) => !((g.tournaments ?? []).length && g.tournaments.every((x) => gone.has(x)))) // counted only for it
+      .map((g) => ((g.tournaments ?? []).some((x) => gone.has(x)) ? { ...g, tournaments: g.tournaments.filter((x) => !gone.has(x)) } : g));
   });
   if (!saved) return;
-  if (state.board === id) state.board = null;
+  if (gone.has(state.board)) state.board = null;
   if (draft) draft.tournaments = null;
   toast(`${t.name} deleted.`);
-  if (state.view === 'tournament' && state.viewParam === id) location.hash = '#home';
+  if (state.view === 'tournament' && gone.has(state.viewParam)) location.hash = '#home';
   else render();
 }
 
@@ -4316,7 +4572,7 @@ function renderTonight(root) {
   const off = games.filter((x) => x.owned && !x.ok).sort((a, b) => byName(a.g, b.g));
   // Visitors to the shared database can't see who owns what, so only card games would show up.
   const hidden = state.mode === 'db' && !myPerson();
-  const running = tournamentsInOrder().filter((t) => t.open && t.players.length);
+  const running = competitionsInOrder().filter((t) => t.open && t.players.length);
   const n = coming.length;
   root.innerHTML = `
     <div class="view-head"><div><h1>Game night</h1></div></div>
@@ -4368,7 +4624,7 @@ function playTonight(gameId) {
   stopEditing();
   const { coming } = tonight();
   // The running tournament everyone tonight is in (a tournament before a season), if there is one.
-  const fits = tournamentsInOrder().filter((t) => t.open && isSubset(coming, rosterIds(t)));
+  const fits = countableInOrder().filter((t) => t.open && isSubset(coming, rosterIds(t)));
   const best = fits.find((t) => !isSeason(t)) ?? fits[0];
   draft = newDraft(draft);
   draft.gameId = gameId;
@@ -4888,7 +5144,7 @@ function route() {
   if (state.mode === 'db' && (state.view === 'leaderboard' || state.view === 'history')) {
     // No menu to switch tournaments any more: the tournament's own page (or your page, to pick one).
     const t = selectedTournament();
-    if (t) location.replace(`#tournament/${encodeURIComponent(t.id)}`);
+    if (t) location.replace(`#tournament/${encodeURIComponent(pageOf(t.id))}`);
     else location.replace('#home');
     return;
   }
@@ -4897,8 +5153,8 @@ function route() {
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
   if (state.view !== 'tournaments') state.startFromHome = false;
   const about = state.viewParam && playerById(state.viewParam) ? playerName(state.viewParam) : null;
-  const tourney = state.view === 'tournament' ? tournamentById(state.viewParam) : null;
-  const title = tourney ? tourney.name : state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : VIEWS[state.view].title;
+  const tourney = state.view === 'tournament' ? tournamentById(state.viewParam && pageOf(state.viewParam)) : null;
+  const title = tourney ? tournamentTitle(tourney) : state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : VIEWS[state.view].title;
   document.title = `${title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
@@ -5082,7 +5338,9 @@ document.addEventListener('click', async (e) => {
       state.board = el.dataset.board;
       state.tournamentAll = false;
       if (draft) draft.tournaments = null; // the record form follows the tournament you opened
-      if (state.mode === 'db') location.hash = `#tournament/${encodeURIComponent(el.dataset.board)}`;
+      // A league and its seasons have pages of their own, also without the database.
+      if (state.mode === 'db' || isLeague(tournamentById(el.dataset.board)) || isSeason(tournamentById(el.dataset.board)))
+        location.hash = `#tournament/${encodeURIComponent(pageOf(el.dataset.board))}`;
       else if (state.view === 'leaderboard') render();
       else location.hash = '#leaderboard';
       break;

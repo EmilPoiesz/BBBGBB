@@ -36,7 +36,7 @@ The tables are in [`supabase/migrations/20261225000001_step1_schema.sql`](../sup
 | `people` | Everyone who plays. `account_id` is empty until the person claims their player. |
 | `groups` | A crew that plays together (friends, family). Groups decide who may record and see what. |
 | `memberships` | Who is in which group, as `admin` or `member`. |
-| `tournaments`, `roster` | Seasons and tournaments inside a group, each with its own players. |
+| `tournaments`, `roster` | Tournaments and leagues inside a group, each with its own players. A league's seasons are tournaments too (`kind` 'season', `league_id` their league), with the league's players and no roster of their own; games count for a season, never for the league itself. |
 | `games` | What a game is and how it's scored: player counts, family, co-op, teams, winner-only, scenarios, roles, setup choices, expansions. |
 | `copies`, `copy_owners` | Physical copies. One copy with two owners is co-owned (a couple); two copies are two boxes. |
 | `scenario_groups` | Scenario progress groups, e.g. "Orreveien crew" in Bomb Busters. |
@@ -73,16 +73,17 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Add someone who has joined as co-owner of a copy (a shared box) | No | Into a copy of theirs, someone they play with; only that person takes themselves off ([migration](../supabase/migrations/20261231000005_co_owners.sql)) | Same |
 | Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
 | Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
+| End a league's season and start the next, reopen one ended too soon | No | In the leagues they started | Any in the group |
 | Change roles, remove members, delete tournaments | No | No | Yes |
 
-Finishing is guarded in the database itself ([migration](../supabase/migrations/20261231000004_tournament_finish.sql)): a trigger refuses changing a tournament between running and finished unless you started it or run its group; the tournaments from before count as started by the group's admin. A player's `account_id` can never be set by an ordinary edit; claiming goes through an invite (step 3). Games recorded before the move count as recorded by the group's admin ([migration](../supabase/migrations/20261231000008_imported_plays.sql)), so they're the admin's to change, in Player view too.
+Finishing is guarded in the database itself ([migration](../supabase/migrations/20261231000004_tournament_finish.sql)): a trigger refuses changing a tournament between running and finished unless you started it or run its group; the tournaments from before count as started by the group's admin. A league's seasons ([migration](../supabase/migrations/20261231000009_leagues.sql)) count as started by whoever started the league: only they (or an admin) can add one, end one or take away an empty one (to reopen the season before it); what kind a tournament is and which league a season is in never change. A player's `account_id` can never be set by an ordinary edit; claiming goes through an invite (step 3). Games recorded before the move count as recorded by the group's admin ([migration](../supabase/migrations/20261231000008_imported_plays.sql)), so they're the admin's to change, in Player view too.
 
 ### Who sees what
 
 A signed-in player sees only the people they share games with ([migration](../supabase/migrations/20261229000001_who_you_play_with.sql)). Emil's family doesn't see his other friends, even though they're all in one group.
 
 - **People:** themselves; everyone they've played a recorded game with or share a tournament with; the players they added; and who they own a copy of a game with.
-- **Tournaments:** the ones they play in or started. **Recorded games:** the ones they played in or recorded, and every game that counts for a tournament they see.
+- **Tournaments:** the ones they play in or started, and the seasons of those leagues. **Recorded games:** the ones they played in or recorded, and every game that counts for a tournament they see.
 - **Games:** the ones nobody owns (card games), the ones they added, the ones someone they see owns, and the ones in recorded games they see. A copy shows only the owners they see.
 - **Favorites and scenario progress:** for people and games they see.
 - **A group's admin** sees everything in the group, to run it. Tapping their name on their page gives **Player view**: the site loads with `load_all_as_player()` ([migration](../supabase/migrations/20261231000001_player_view.sql)), which applies the same rules as if they weren't an admin, for that one request only, and the site hides admin buttons. Their rights don't change.
