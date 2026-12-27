@@ -37,8 +37,8 @@ const state = {
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
   tournamentAll: false, // a tournament's page lists every game, not just the latest
-  leagueAdding: null,   // the league whose + Add player is open
-  renaming: null,       // the league whose name is being changed (the pencil by its name)
+  addingTo: null,       // the tournament or league whose + Add player is open
+  renaming: null,       // the tournament or league whose name is being changed (the pencil by its name)
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -120,8 +120,8 @@ function canFinishTournament(t) {
   const row = dbRows()?.tournaments.find((x) => x.id === t.id);
   return !row || Boolean(row.started_by_me) || isAdminOf(row.group_id);
 }
-/** A league's players and name: whoever started it, and the group's admins. A tournament's: anyone in the group. */
-const canManageRoster = (t) => canEdit() && (!isLeague(t) || canFinishTournament(t));
+/** A tournament's or league's players and name: whoever started it, and the group's admins. */
+const canManageRoster = (t) => canEdit() && canFinishTournament(t);
 const canRenameTournament = canManageRoster;
 function canAdminPerson(pid) {
   if (!canEdit()) return false;
@@ -1083,18 +1083,15 @@ function renderTournament(root) {
     <div class="view-head tp-head">
       <div>
         ${backToYourPage()}
-        <h1><span class="tourney-mark">${mark}</span>${esc(t.name)}</h1>
+        ${titleHTML(t, mark)}
       </div>
       ${t.open && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(t.id)}">+ Record a game</button>` : ''}
     </div>
     ${boardSectionHTML(t)}
     ${tournamentGamesHTML(t)}
-    <section class="pf-section tp-players">
-      <h2>Players</h2>
-      ${rosterHTML(t)}
-    </section>
-    ${manageHTML(t, 'Tournament', manage)}`;
-  bindTournamentPage(root);
+    ${playersHTML(t)}
+    ${manageHTML('Tournament', manage)}`;
+  bindTournamentPage(root, t);
 }
 
 const backToYourPage = () =>
@@ -1118,25 +1115,105 @@ function tournamentGamesHTML(t) {
     </section>`;
 }
 
-/** Its name (for those who may change it) and buttons, at the bottom of its page. */
-function manageHTML(t, heading, buttons, note = '') {
-  const rename = canEdit() && !isSeason(t) && !isLeague(t); // a league: the pencil by its name
-  if (!rename && !buttons.length) return '';
+/** Buttons (reopen, delete…) at the bottom of its page, for those who may. */
+function manageHTML(heading, buttons, note = '') {
+  if (!buttons.length) return '';
   return `<section class="pf-section tp-manage needs-edit">
       <h2>${heading}</h2>
-      ${rename ? `<label class="field"><span>Name</span><input value="${esc(t.name)}" data-role="rename-tournament" data-id="${esc(t.id)}" maxlength="40" autocomplete="off"></label>` : ''}
-      ${buttons.length ? `<div class="btn-row tight">${buttons.join('')}</div>` : ''}
+      <div class="btn-row tight">${buttons.join('')}</div>
       ${note ? `<p class="muted small">${note}</p>` : ''}
     </section>`;
 }
 
-function bindTournamentPage(root) {
-  root.addEventListener('change', (e) => {
-    const el = e.target;
-    if (el.dataset.role === 'rename-tournament') renameTournament(el.dataset.id, el.value, el);
-    else if (el.dataset.role === 'roster') setMembership(el.dataset.tournament, el.dataset.player, el.checked, el);
-  });
+const PENCIL = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2.4"/></svg>`;
+
+/** A tournament's or league's name, with a pencil to rename it for whoever started it (or an admin); after a tap on
+ * the pencil, a box to change it. */
+function titleHTML(t, mark) {
+  if (state.renaming === t.id && canRenameTournament(t)) {
+    return `<form class="tp-rename" id="tp-rename">
+          <input name="name" value="${esc(t.name)}" maxlength="40" aria-label="Its name" autocomplete="off" required>
+          <button class="btn small primary">Save</button>
+          <button type="button" class="btn small ghost" data-action="rename-cancel">Cancel</button>
+        </form>`;
+  }
+  return `<h1><span class="tourney-mark">${mark}</span><span>${esc(t.name)}</span>${
+    canRenameTournament(t)
+      ? `<button type="button" class="icon-btn pencil-btn needs-edit" data-action="rename-tournament" data-id="${esc(t.id)}" aria-label="Rename ${esc(t.name)}" title="Rename">${PENCIL}</button>`
+      : ''
+  }</h1>`;
+}
+
+/** Its players. Whoever started it (or an admin) adds players with + Add player (theirs, or someone new) and takes them
+ * out with ×. */
+function playersHTML(t) {
+  const roster = rosterIds(t);
+  const manage = canManageRoster(t);
+  const adding = manage && state.addingTo === t.id;
+  const others = listedPlayers().filter((p) => !roster.includes(p.id)).sort(byName);
+  const chip = (id) => `<span class="player-chip tp-player">${avatar(id, 'sm')}<span>${esc(playerName(id))}${twinTag(id)}</span>${
+    manage
+      ? `<button type="button" class="chip-x needs-edit" data-action="players-remove" data-tournament="${esc(t.id)}" data-id="${esc(id)}" aria-label="Take ${esc(playerName(id))} out of ${esc(t.name)}" title="Take out">×</button>`
+      : ''
+  }</span>`;
+  return `<section class="pf-section tp-players">
+      <div class="pf-section-head"><h2>Players <span class="tn-n">${roster.length}</span></h2>${
+        manage ? `<button type="button" class="btn small needs-edit" data-action="players-add-open" data-id="${esc(t.id)}" aria-expanded="${adding}">${adding ? 'Done' : '+ Add player'}</button>` : ''
+      }</div>
+      <div class="tp-player-list">${roster.map(chip).join('') || '<span class="muted small">No players yet.</span>'}</div>
+      ${
+        adding
+          ? `<div class="card pad tp-add needs-edit">
+        ${
+          others.length
+            ? `<p class="exp-label">Add to ${esc(t.name)}</p><div class="owner-options">${others
+                .map(
+                  (p) => `<button type="button" class="owner-opt tp-add-opt" data-action="players-add" data-tournament="${esc(t.id)}" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span><span class="tp-plus" aria-hidden="true">+</span></button>`
+                )
+                .join('')}</div>`
+            : ''
+        }
+        <div class="inline-add add-inline">
+          <input id="tp-new-player" placeholder="New player’s name" maxlength="40" aria-label="New player’s name" autocomplete="off">
+          <button type="button" class="btn small" data-action="players-add-new" data-id="${esc(t.id)}">Add</button>
+        </div>
+      </div>`
+          : ''
+      }
+    </section>`;
+}
+
+/** A tournament's or league's page: the rename box and the new player's name answer Enter (and Escape). */
+function bindTournamentPage(root, t) {
   fitNameLists(root);
+  const form = $('#tp-rename', root);
+  if (form) {
+    const input = form.elements.name;
+    input.focus();
+    input.select();
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const problem = tournamentNameProblem(t.id, input.value.trim());
+      if (problem) {
+        toast(problem, 'error'); // the box stays open to fix it
+        input.focus();
+        return;
+      }
+      state.renaming = null;
+      renameTournament(t.id, input.value, input);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      state.renaming = null;
+      render();
+    });
+  }
+  $('#tp-new-player', root)?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    addPlayer(e.target.value, () => {}, { into: t.id });
+  });
 }
 
 /** A league's page: the running season's leaderboard and games, then the seasons before it, the champions and the
@@ -1148,101 +1225,19 @@ function renderLeague(root, league) {
   const manage = [
     canAdminTournament(league) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(league.id)}">Delete</button>` : '',
   ].filter(Boolean);
-  const renaming = state.renaming === league.id && canRenameTournament(league);
   root.innerHTML = `
     <div class="view-head tp-head">
       <div>
         ${backToYourPage()}
-        ${
-          renaming
-            ? `<form class="lg-rename" id="league-rename" data-id="${esc(league.id)}">
-          <input name="name" value="${esc(league.name)}" maxlength="40" aria-label="The league’s name" autocomplete="off" required>
-          <button class="btn small primary">Save</button>
-          <button type="button" class="btn small ghost" data-action="rename-cancel">Cancel</button>
-        </form>`
-            : `<h1><span class="tourney-mark"><span class="live-dot" aria-hidden="true"></span></span><span>${esc(league.name)}</span>${
-                canRenameTournament(league)
-                  ? `<button type="button" class="icon-btn pencil-btn needs-edit" data-action="rename-tournament" data-id="${esc(league.id)}" aria-label="Rename ${esc(league.name)}" title="Rename">${PENCIL}</button>`
-                  : ''
-              }</h1>`
-        }
+        ${titleHTML(league, '<span class="live-dot" aria-hidden="true"></span>')}
       </div>
       ${season && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(season.id)}">+ Record a game</button>` : ''}
     </div>
     ${season ? `<h2 class="lg-season">${esc(season.name)}</h2>${boardSectionHTML(season)}${tournamentGamesHTML(season)}` : ''}
     ${past.length ? pastSeasonsHTML(past) + allTimeHTML(league) : ''}
-    ${leaguePlayersHTML(league)}
-    ${manageHTML(league, 'League', manage)}`;
-  bindTournamentPage(root);
-  const form = $('#league-rename', root);
-  if (form) {
-    const input = form.elements.name;
-    input.focus();
-    input.select();
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const problem = tournamentNameProblem(league.id, input.value.trim());
-      if (problem) {
-        toast(problem, 'error'); // the box stays open to fix it
-        input.focus();
-        return;
-      }
-      state.renaming = null;
-      renameTournament(league.id, input.value, input);
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      state.renaming = null;
-      render();
-    });
-  }
-  $('#league-new-player', root)?.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    addPlayer(e.target.value, () => {}, { into: league.id });
-  });
-}
-
-const PENCIL = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2.4"/></svg>`;
-
-/** A league's players. Whoever started it (or an admin) adds players with + Add player (theirs, or someone new) and
- * takes them out with ×. */
-function leaguePlayersHTML(league) {
-  const roster = rosterIds(league);
-  const manage = canManageRoster(league);
-  const adding = manage && state.leagueAdding === league.id;
-  const others = listedPlayers().filter((p) => !roster.includes(p.id)).sort(byName);
-  const chip = (id) => `<span class="player-chip lg-player">${avatar(id, 'sm')}<span>${esc(playerName(id))}${twinTag(id)}</span>${
-    manage
-      ? `<button type="button" class="chip-x needs-edit" data-action="league-remove" data-tournament="${esc(league.id)}" data-id="${esc(id)}" aria-label="Take ${esc(playerName(id))} out of ${esc(league.name)}" title="Take out">×</button>`
-      : ''
-  }</span>`;
-  return `<section class="pf-section tp-players lg-players-section">
-      <div class="pf-section-head"><h2>Players <span class="tn-n">${roster.length}</span></h2>${
-        manage ? `<button type="button" class="btn small needs-edit" data-action="league-add-open" data-id="${esc(league.id)}" aria-expanded="${adding}">${adding ? 'Done' : '+ Add player'}</button>` : ''
-      }</div>
-      <div class="lg-players">${roster.map(chip).join('') || '<span class="muted small">No players yet.</span>'}</div>
-      ${
-        adding
-          ? `<div class="card pad lg-add needs-edit">
-        ${
-          others.length
-            ? `<p class="exp-label">Add to ${esc(league.name)}</p><div class="owner-options">${others
-                .map(
-                  (p) => `<button type="button" class="owner-opt lg-add-opt" data-action="league-add" data-tournament="${esc(league.id)}" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span><span class="lg-plus" aria-hidden="true">+</span></button>`
-                )
-                .join('')}</div>`
-            : ''
-        }
-        <div class="inline-add add-inline">
-          <input id="league-new-player" placeholder="New player’s name" maxlength="40" aria-label="New player’s name" autocomplete="off">
-          <button type="button" class="btn small" data-action="league-add-new" data-id="${esc(league.id)}">Add</button>
-        </div>
-      </div>`
-          : ''
-      }
-    </section>`;
+    ${playersHTML(league)}
+    ${manageHTML('League', manage)}`;
+  bindTournamentPage(root, league);
 }
 
 /** The seasons a league has had, latest first: who won each, how many games, when. */
@@ -1309,20 +1304,19 @@ function renderSeason(root, season) {
     ${
       reopen
         ? manageHTML(
-            season,
             'Season',
             [`<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(season.id)}">Reopen ${esc(season.name)}</button>`],
             `${esc(next.name)} has no games yet: reopening takes it away, and new games count for ${esc(season.name)} again.`
           )
         : ''
     }`;
-  bindTournamentPage(root);
+  bindTournamentPage(root, season);
 }
 
 /** A tournament's players: tick boxes for those who may change them (anyone in the group), else names. */
 function rosterHTML(t) {
   const roster = rosterIds(t);
-  return canEdit() && !isLeague(t) // a league's players are changed on its page
+  return canManageRoster(t) && !isLeague(t) // a league's players are changed on its page
 
     ? `<div class="owner-options">${listedPlayers(roster)
         .map(
@@ -5256,7 +5250,7 @@ function route() {
   }
   state.viewParam = param && decodeURIComponent(param);
   state.friendAll = false; // a friend's page starts with the latest games
-  state.leagueAdding = null;
+  state.addingTo = null;
   state.renaming = null;
   if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
   if (state.view !== 'tournaments') state.startFromHome = false;
@@ -5461,7 +5455,7 @@ document.addEventListener('click', async (e) => {
       state.tournamentAll = !state.tournamentAll;
       render();
       break;
-    case 'rename-tournament': // the pencil by a league's name
+    case 'rename-tournament': // the pencil by a tournament's or league's name
       state.renaming = id;
       render();
       break;
@@ -5469,19 +5463,19 @@ document.addEventListener('click', async (e) => {
       state.renaming = null;
       render();
       break;
-    case 'league-add-open':
-      state.leagueAdding = state.leagueAdding === id ? null : id;
+    case 'players-add-open':
+      state.addingTo = state.addingTo === id ? null : id;
       render();
-      if (state.leagueAdding) $('#league-new-player')?.scrollIntoView({ block: 'nearest' });
+      if (state.addingTo) $('#tp-new-player')?.scrollIntoView({ block: 'nearest' });
       break;
-    case 'league-add':
+    case 'players-add':
       setMembership(el.dataset.tournament, id, true);
       break;
-    case 'league-remove':
+    case 'players-remove':
       setMembership(el.dataset.tournament, id, false);
       break;
-    case 'league-add-new':
-      addPlayer($('#league-new-player').value, () => {}, { into: id });
+    case 'players-add-new':
+      addPlayer($('#tp-new-player').value, () => {}, { into: id });
       break;
     case 'add-player-inline':
       addPlayerToNewTournament();

@@ -10,7 +10,7 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   await page.locator('.pf-row', { hasText: 'Season' }).click();
   await page.waitForTimeout(300);
   assert.deepEqual((await page.locator('.tp-games .game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
-  assert.equal(await page.locator('.tp-players .lg-player').count(), 4, 'the league’s players');
+  assert.equal(await page.locator('.tp-players .tp-player').count(), 4, 'the league’s players');
   assert.equal(await page.locator('h1 [data-action="rename-tournament"]').count(), 1, 'the pencil to rename it');
   assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete']);
   assert.equal(await page.locator('.finish-row button').textContent(), 'End Season 1 & crown the champion', 'the old season is a league now');
@@ -191,4 +191,35 @@ test('deleting a tournament keeps the games that count for no tournament', async
   const left = (await db.query(`select id from public.plays where id in ('r-7', 'r-casual') order by id`)).rows.map((r) => r.id);
   assert.deepEqual(left, ['r-casual'], 'Old cup’s own game went; the game for no tournament stayed');
   assert.deepEqual(page.errors, []);
+});
+
+test('a tournament lists only its players; whoever started it (or an admin) adds, takes out and renames with the pencil', async () => {
+  const page = await as(ada, '?db=test#tournament/t-old');
+  await page.waitForSelector('.tp-players');
+  const players = async () => (await page.locator('.tp-player > span:not(.avatar)').allInnerTexts()).map((t) => t.trim());
+  assert.deepEqual(await players(), ['Ada', 'Ben']);
+  assert.equal(await page.locator('.tp-players input[type="checkbox"]').count(), 0, 'no tick boxes for everyone');
+  await page.click('[data-action="players-add-open"]');
+  await page.click('.tp-add-opt:has-text("Cleo")');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo']);
+  await page.click('.tp-player:has-text("Cleo") .chip-x');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await players(), ['Ada', 'Ben']);
+  await page.click('h1 [data-action="rename-tournament"]');
+  await page.fill('#tp-rename input', 'Old cup 2025');
+  await page.press('#tp-rename input', 'Enter');
+  await page.waitForTimeout(400);
+  assert.equal((await page.locator('h1').textContent()).trim(), 'Old cup 2025');
+  assert.equal((await db.query(`select name from public.tournaments where id = 't-old'`)).rows[0].name, 'Old cup 2025');
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Reopen', 'Delete']);
+  assert.equal(await page.locator('.tp-manage input').count(), 0, 'no name box at the bottom');
+  assert.equal(await overflow(page), 0);
+
+  // Ben plays in Weekend, which he didn't start: he sees its players, and changes nothing about them or its name.
+  const theirs = await as(ben, '?db=test#tournament/t-weekend');
+  await theirs.waitForSelector('.tp-players');
+  assert.equal(await theirs.locator('.tp-player').count(), 6);
+  assert.equal(await theirs.locator('[data-action="players-add-open"], .chip-x, h1 [data-action="rename-tournament"]').count(), 0);
+  assert.deepEqual([...page.errors, ...theirs.errors], []);
 });

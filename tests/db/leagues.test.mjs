@@ -116,7 +116,7 @@ test('an empty season can be taken away by whoever started the league (to reopen
   assert.equal(await tournament('l-del-1'), undefined, 'its seasons go with it');
 });
 
-test('a league’s players and name: whoever started it, or an admin; a tournament’s stay open to its group', async () => {
+test('a league’s (and a tournament’s) players and name: whoever started it, or an admin', async () => {
   await insert(ada, 'l-own', 'league', null, 'Ada’s Thursdays');
   await db.as(ada, `insert into public.roster (tournament_id, person_id) values ('l-own', 'p-ada'), ('l-own', 'p-ben')`);
   const roster = async () => (await db.query(`select person_id from public.roster where tournament_id = 'l-own' order by person_id`)).rows.map((r) => r.person_id);
@@ -131,10 +131,19 @@ test('a league’s players and name: whoever started it, or an admin; a tourname
   await db.as(ada, `update public.tournaments set name = 'Thursdays' where id = 'l-own'`);
   assert.deepEqual(await roster(), ['p-ada', 'p-cleo']);
   assert.equal((await tournament('l-own')).name, 'Thursdays');
-  // Ben's own league is his to change; a tournament's players and name are anyone's in the group, as before.
+  // Ben's own league and tournament are his to change.
   await insert(ben, 'l-bens2', 'league', null, 'Ben’s too');
   await db.as(ben, `insert into public.roster (tournament_id, person_id) values ('l-bens2', 'p-ben'), ('l-bens2', 'p-dev')`);
   await db.as(ben, `update public.tournaments set name = 'Ben’s Fridays' where id = 'l-bens2'`);
-  await db.as(ben, `insert into public.roster (tournament_id, person_id) values ('t-weekend', 'p-ben') on conflict do nothing`);
-  await db.as(ben, `update public.tournaments set name = 'Weekend' where id = 't-weekend'`);
+  await insert(ben, 't-bens-trip', 'tournament', null, 'Ben’s trip');
+  await db.as(ben, `insert into public.roster (tournament_id, person_id) values ('t-bens-trip', 'p-ben'), ('t-bens-trip', 'p-cleo')`);
+  await db.as(ben, `update public.tournaments set name = 'Ben’s ski trip' where id = 't-bens-trip'`);
+  // A tournament someone else started (Weekend, from before: the admin's): he plays in it, but changes neither.
+  await db.query(`insert into public.people (id, name) values ('p-zed', 'Zed')`);
+  await assert.rejects(db.as(ben, `insert into public.roster (tournament_id, person_id) values ('t-weekend', 'p-zed')`), /row-level security/);
+  const weekend = async () => (await db.query(`select count(*)::int n from public.roster where tournament_id = 't-weekend'`)).rows[0].n;
+  const before = await weekend();
+  await db.as(ben, `delete from public.roster where tournament_id = 't-weekend' and person_id = 'p-fay'`); // nothing happens
+  assert.equal(await weekend(), before);
+  await assert.rejects(db.as(ben, `update public.tournaments set name = 'Ben’s weekend' where id = 't-weekend'`), /Only whoever started Weekend, or an admin, can rename it\./);
 });
