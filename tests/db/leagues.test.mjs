@@ -115,3 +115,26 @@ test('an empty season can be taken away by whoever started the league (to reopen
   await db.applyChanges(ada, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del' } }]);
   assert.equal(await tournament('l-del-1'), undefined, 'its seasons go with it');
 });
+
+test('a league’s players and name: whoever started it, or an admin; a tournament’s stay open to its group', async () => {
+  await insert(ada, 'l-own', 'league', null, 'Ada’s Thursdays');
+  await db.as(ada, `insert into public.roster (tournament_id, person_id) values ('l-own', 'p-ada'), ('l-own', 'p-ben')`);
+  const roster = async () => (await db.query(`select person_id from public.roster where tournament_id = 'l-own' order by person_id`)).rows.map((r) => r.person_id);
+  // Ben plays in it, but didn't start it.
+  await assert.rejects(db.as(ben, `insert into public.roster (tournament_id, person_id) values ('l-own', 'p-cleo')`), /row-level security/);
+  await db.as(ben, `delete from public.roster where tournament_id = 'l-own' and person_id = 'p-ada'`); // nothing happens
+  assert.deepEqual(await roster(), ['p-ada', 'p-ben']);
+  await assert.rejects(db.as(ben, `update public.tournaments set name = 'Ben’s now' where id = 'l-own'`), /Only whoever started Ada’s Thursdays, or an admin, can rename it\./);
+  // Ada (who started it, and an admin) may.
+  await db.as(ada, `insert into public.roster (tournament_id, person_id) values ('l-own', 'p-cleo')`);
+  await db.as(ada, `delete from public.roster where tournament_id = 'l-own' and person_id = 'p-ben'`);
+  await db.as(ada, `update public.tournaments set name = 'Thursdays' where id = 'l-own'`);
+  assert.deepEqual(await roster(), ['p-ada', 'p-cleo']);
+  assert.equal((await tournament('l-own')).name, 'Thursdays');
+  // Ben's own league is his to change; a tournament's players and name are anyone's in the group, as before.
+  await insert(ben, 'l-bens2', 'league', null, 'Ben’s too');
+  await db.as(ben, `insert into public.roster (tournament_id, person_id) values ('l-bens2', 'p-ben'), ('l-bens2', 'p-dev')`);
+  await db.as(ben, `update public.tournaments set name = 'Ben’s Fridays' where id = 'l-bens2'`);
+  await db.as(ben, `insert into public.roster (tournament_id, person_id) values ('t-weekend', 'p-ben') on conflict do nothing`);
+  await db.as(ben, `update public.tournaments set name = 'Weekend' where id = 't-weekend'`);
+});

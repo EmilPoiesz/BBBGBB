@@ -3,7 +3,7 @@
 // seasons and all-time standings, reopening a season ended too soon, and who may do what.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ada, ben, as } from '../helpers/site-db.mjs';
+import { db, ada, ben, as } from '../helpers/site-db.mjs';
 import { go, overflow, recordGame } from '../helpers/site.mjs';
 
 const texts = async (locator) => (await locator.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
@@ -103,4 +103,57 @@ test('a league’s players see it; only whoever started it, or an admin, ends a 
   await theirs.waitForTimeout(200);
   assert.equal((await theirs.locator('h1').textContent()).trim(), 'Season');
   assert.deepEqual([...mine.errors, ...theirs.errors], []);
+});
+
+test('a league lists only its players; whoever started it (or an admin) adds, takes out and renames with the pencil', async () => {
+  const page = await as(ada, '?db=test#tournament/s-season');
+  await page.waitForSelector('.lg-season');
+  const players = () => texts(page.locator('.lg-player > span:not(.avatar)'));
+  assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev'], 'only the league’s players');
+  assert.equal(await page.locator('.tp-players input[type="checkbox"]').count(), 0);
+
+  // + Add player: one of yours, or someone new.
+  await page.click('[data-action="league-add-open"]');
+  assert.deepEqual(await texts(page.locator('.lg-add-opt')), ['E Eli +', 'F Fay +']);
+  await page.click('.lg-add-opt:has-text("Eli")');
+  await page.waitForTimeout(400);
+  assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli']);
+  assert.equal(Number((await db.query(`select count(*) n from public.roster where tournament_id = 's-season' and person_id = 'p-eli'`)).rows[0].n), 1);
+  await page.fill('#league-new-player', 'Gus');
+  await page.press('#league-new-player', 'Enter');
+  await page.waitForTimeout(500);
+  assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli', 'Gus'], 'someone new, in the league in the same save');
+  assert.match((await db.query('select summary from public.changes order by id desc limit 1')).rows[0].summary, /^Add player Gus to Season$/);
+  // × takes someone out (asked first).
+  await page.click('.lg-player:has-text("Gus") .chip-x');
+  await page.waitForTimeout(400);
+  assert.equal(page.dialogs.at(-1), 'Take Gus out of Season?');
+  assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli']);
+  assert.equal(await overflow(page), 0);
+
+  // The pencil by its name: change it; Escape leaves it as it was.
+  await page.click('h1 [data-action="rename-tournament"]');
+  await page.fill('#league-rename input', 'Weekend');
+  await page.click('#league-rename button.primary');
+  await page.waitForTimeout(300);
+  assert.match(await page.locator('#toast').textContent(), /There’s already one called Weekend\./);
+  assert.equal(await page.locator('#league-rename').count(), 1, 'still open, to fix it');
+  await page.fill('#league-rename input', 'Thursdays');
+  await page.click('#league-rename button.primary');
+  await page.waitForTimeout(400);
+  assert.equal((await page.locator('h1').textContent()).trim(), 'Thursdays');
+  assert.equal((await db.query(`select name from public.tournaments where id = 's-season'`)).rows[0].name, 'Thursdays');
+  await page.click('h1 [data-action="rename-tournament"]');
+  await page.fill('#league-rename input', 'Something else');
+  await page.press('#league-rename input', 'Escape');
+  await page.waitForTimeout(200);
+  assert.equal((await page.locator('h1').textContent()).trim(), 'Thursdays');
+  assert.equal(await page.locator('.tp-manage input').count(), 0, 'no name box at the bottom any more');
+
+  // Ben plays in it: he sees its players, but adds, takes out and renames nothing.
+  const theirs = await as(ben, '?db=test#tournament/s-season');
+  await theirs.waitForSelector('.lg-season');
+  assert.equal(await theirs.locator('.lg-player').count(), 5);
+  assert.equal(await theirs.locator('[data-action="league-add-open"], .chip-x, h1 [data-action="rename-tournament"]').count(), 0);
+  assert.deepEqual([...page.errors, ...theirs.errors], []);
 });

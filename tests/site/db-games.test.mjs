@@ -10,8 +10,8 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   await page.locator('.pf-row', { hasText: 'Season' }).click();
   await page.waitForTimeout(300);
   assert.deepEqual((await page.locator('.tp-games .game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
-  assert.equal(await page.locator('.tp-players input[data-role="roster"]:checked').count(), 4);
-  assert.equal(await page.inputValue('.tp-manage [data-role="rename-tournament"]'), 'Season');
+  assert.equal(await page.locator('.tp-players .lg-player').count(), 4, 'the league’s players');
+  assert.equal(await page.locator('h1 [data-action="rename-tournament"]').count(), 1, 'the pencil to rename it');
   assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete']);
   assert.equal(await page.locator('.finish-row button').textContent(), 'End Season 1 & crown the champion', 'the old season is a league now');
   await page.click('[data-action="record-for-tournament"]');

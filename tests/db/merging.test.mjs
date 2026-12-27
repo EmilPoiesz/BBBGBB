@@ -78,7 +78,8 @@ test('the library, tournaments, groups and scenario progress come along, each on
   await addPlayer(ben, 'p-x2', 'Xavier');
   await db.as(ben, `insert into public.copies (id, game_id) values ('cp-1', 'g-azul'), ('cp-2', 'g-azul'), ('cp-3', 'g-root')`);
   await db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-1', 'p-x1'), ('cp-2', 'p-x2'), ('cp-3', 'p-x2'), ('cp-3', 'p-dev')`);
-  await db.as(ben, `insert into public.roster (tournament_id, person_id) values ('s-season', 'p-x1'), ('s-season', 'p-x2'), ('t-weekend', 'p-x2')`);
+  // (s-season is a league now: its players are for its admin to change. A merge by Ben still moves them, below.)
+  await db.query(`insert into public.roster (tournament_id, person_id) values ('s-season', 'p-x1'), ('s-season', 'p-x2'), ('t-weekend', 'p-x2')`);
   await db.as(ben, `insert into public.scenario_groups (id, game_id, players) values ('c-x', 'g-bomb', '{p-x2,p-ben}')`);
   await merge(ben, 'p-x1', 'p-x2');
 

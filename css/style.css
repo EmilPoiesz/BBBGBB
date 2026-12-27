@@ -1217,6 +1217,19 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .champs .champ-game { font-weight: 700; overflow-wrap: anywhere; }
 .champ-who { display: grid; gap: .3rem; }
 .champs td.c-num { white-space: nowrap; }
+.pencil-btn { flex: none; width: 2.1rem; height: 2.1rem; }
+.lg-rename { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .2rem; }
+.lg-rename input { flex: 1 1 100%; min-width: 0; font-weight: 700; font-size: 1.2rem; } /* as it's written: the title font is all capitals */
+.lg-players { display: flex; flex-wrap: wrap; gap: .45rem; }
+.lg-player { margin: 0; padding: .25rem .4rem .25rem .3rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; font-weight: 700; }
+.lg-player:not(:has(.chip-x)) { padding-right: .75rem; }
+.chip-x { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-left: .1rem; padding: 0; border: 0; border-radius: 999px; background: var(--paper-2); color: var(--ink); font: inherit; font-weight: 800; line-height: 1; cursor: pointer; }
+.chip-x:hover { background: var(--red); color: #fff; }
+.lg-add { display: grid; gap: .6rem; }
+.lg-add .exp-label { margin: 0; }
+.lg-add-opt { font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer; }
+.lg-add-opt:hover { background: var(--yellow); }
+.lg-plus { font-weight: 800; color: var(--muted); }
 /* Adding a game: games already on the site */
 .game-found { margin: -.3rem 0 .2rem; display: grid; gap: .35rem; }
 .game-found[hidden] { display: none; }
