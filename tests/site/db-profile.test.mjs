@@ -418,6 +418,13 @@ test('box pictures show whole and at their own shape: white margins trimmed, the
   const root = await frame('Root');
   assert.ok(azul.width / azul.height > 1.6, `the white bands are gone: a wide frame (${azul.width}×${azul.height})`);
   assert.ok(root.height / root.width > 1.4, `the tall box shows tall, uncut (${root.width}×${root.height})`);
+  const card = (name) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) }).first();
+  assert.equal(await card('Azul').evaluate((el) => el.classList.contains('wide-pic')), true, 'a wide box goes across the top');
+  assert.ok(azul.width > 200, `…at a good size (${azul.width} wide)`);
+  assert.equal(await card('Root').evaluate((el) => el.classList.contains('wide-pic')), false, 'a tall box stays beside the name');
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('.lib-card.wide-pic'));
+  assert.equal(await card('Azul').evaluate((el) => el.classList.contains('wide-pic')), true, 'and again after a reload');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });

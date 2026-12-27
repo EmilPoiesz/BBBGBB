@@ -2803,9 +2803,9 @@ function gameCardHTML(g, s, { sub = false } = {}) {
   const thumb = card
     ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
     : g.image
-      ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
+      ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
       : thumbFallback(g.name);
-  return `<article class="card lib-card${sub ? ' lib-sub' : ''}" style="--accent:${gameColor(g.id)}">
+  return `<article class="card lib-card${sub ? ' lib-sub' : ''}${isWidePicture(g) ? ' wide-pic' : ''}" style="--accent:${gameColor(g.id)}">
     <div class="lib-band"></div>
     ${heartHTML(g)}
     <div class="lib-body">
@@ -2912,22 +2912,36 @@ function trimmedCanvas(source, width, height) {
 // Pictures saved before margins were trimmed: trimmed as they're shown (kept for the visit, not saved).
 const trimmedPictures = new Map(); // saved picture → the same without margins, or null when there were none
 const pictureSrc = (image) => trimmedPictures.get(image) || image;
+// A wide box (a picture at least 1.2 times as wide as tall) goes across the top of its card, to be seen at a good size;
+// square and tall ones sit beside the name. Learned as each picture loads, kept for the visit.
+const widePictures = new Map(); // picture key → true (wide) / false
+const pictureKey = (g) => `${g.id}:${g.image?.length ?? 0}`;
+const isWidePicture = (g) => Boolean(g.image) && widePictures.get(pictureKey(g)) === true;
 document.addEventListener(
   'load',
   (e) => {
     const img = e.target;
-    if (!(img instanceof HTMLImageElement) || !img.classList.contains('lib-img') || img.dataset.trimmed) return;
-    img.dataset.trimmed = '1';
-    const src = img.getAttribute('src');
-    if (!src?.startsWith('data:') || trimmedPictures.has(src)) return; // a link to another site can't be read
-    try {
-      const { canvas, trimmed } = trimmedCanvas(img, img.naturalWidth, img.naturalHeight);
-      const out = trimmed ? canvas.toDataURL('image/jpeg', 0.85) : null;
-      trimmedPictures.set(src, out);
-      if (out) img.src = out;
-    } catch {
-      trimmedPictures.set(src, null);
+    if (!(img instanceof HTMLImageElement) || !img.classList.contains('lib-img')) return;
+    if (!img.dataset.trimmed) {
+      img.dataset.trimmed = '1';
+      const src = img.getAttribute('src');
+      if (src?.startsWith('data:') && !trimmedPictures.has(src)) {
+        try {
+          const { canvas, trimmed } = trimmedCanvas(img, img.naturalWidth, img.naturalHeight);
+          const out = trimmed ? canvas.toDataURL('image/jpeg', 0.85) : null;
+          trimmedPictures.set(src, out);
+          if (out) {
+            img.src = out; // its shape is learned when the trimmed one loads
+            return;
+          }
+        } catch {
+          trimmedPictures.set(src, null);
+        }
+      }
     }
+    const wide = img.naturalWidth >= img.naturalHeight * 1.2;
+    if (img.dataset.key) widePictures.set(img.dataset.key, wide);
+    img.closest('.lib-card')?.classList.toggle('wide-pic', wide);
   },
   true
 );

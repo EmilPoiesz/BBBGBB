@@ -567,6 +567,13 @@ legend { padding: 0 .4rem; }
 .lib-img { width: 100%; height: auto; max-height: 9rem; object-fit: contain; display: block; }
 .lib-sub .lib-img { max-height: 7rem; }
 .tn-thumb .lib-img { max-height: 5.8rem; }
+/* A wide box goes across the top of its card, with the name and the rest below it. */
+.lib-card.wide-pic > .lib-body > .lib-head { flex-direction: column; align-items: stretch; gap: .75rem; }
+.lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb { width: 100%; }
+.lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb .lib-img { max-height: 14rem; }
+.lib-card.wide-pic .lib-name { padding-right: 0; }
+.lib-card.wide-pic > .fav-btn { top: 2.25rem; right: 1.65rem; background: color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: var(--shadow-sm); }
+.lib-sub.wide-pic > .fav-btn { top: 1.75rem; right: 1.25rem; }
 .lib-fallback {
   width: 100%;
   height: 100%;
