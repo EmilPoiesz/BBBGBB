@@ -1195,8 +1195,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .welcome-more a { color: var(--blue); }
 .back-link { display: inline-block; margin-bottom: .3rem; font-weight: 700; color: var(--blue); text-decoration: none; }
 .back-link:hover { text-decoration: underline; }
-.lib-more { margin: 1.2rem 0 0; font-weight: 700; }
-.lib-more a { color: var(--blue); }
 .pf-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .pf-section-head a { font-weight: 700; color: var(--blue); white-space: nowrap; }
 .pf-section-head .pf-add { white-space: nowrap; text-decoration: none; }

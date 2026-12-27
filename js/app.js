@@ -32,9 +32,11 @@ const state = {
   playerView: localStorage.getItem('bbbgbb:player-view') === '1', // an admin seeing the site as a player does
   libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
+  myKind: 'board',      // a person's games library shows the board games they own or the card games they've played
+  addedCards: new Map(), // card games added from a person's games library this visit: game id → that person
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
-  friendAll: false,
-  tournamentAll: false, // a tournament's page lists every game, not just the latest     // a friend's page lists every game you played together, not just the latest
+  friendAll: false,     // a friend's page lists every game you played together, not just the latest
+  tournamentAll: false, // a tournament's page lists every game, not just the latest
 };
 
 let draft = null;       // the "Record game" form, kept between tab switches
@@ -2364,17 +2366,17 @@ function libraryStats() {
 
 /**
  * The Library: everyone's board games and the card games. With an owner, one person's games library (yours from your
- * page, a friend's from theirs): only the board games they own (card games need only a deck, so they aren't
- * anyone's), favorites first then most played, and a way to the rest.
+ * page, a friend's from theirs): the board games they own, and in a tab of its own the card games they've played
+ * (card games need only a deck, so nobody owns them), favorites first then most played.
  */
 function renderLibrary(root, { owner = null } = {}) {
   state.libOwner = owner && playerById(owner) ? owner : null;
   const own = state.libOwner;
   const mine = own && own === myPerson();
-  const cards = !own && state.libKind === 'cards';
+  const cards = (own ? state.myKind : state.libKind) === 'cards';
   const sort = own ? state.mySort : state.libSort;
-  const nBoard = boardGames().length;
-  const nCards = state.data.library.length - nBoard;
+  const nBoard = own ? boardGames().filter((g) => ownersOf(g).includes(own)).length : boardGames().length;
+  const nCards = own ? cardGamesOf(own).length : state.data.library.length - nBoard;
   // Back to the page the library belongs to: yours, or the friend's (which needs you signed in).
   const back = mine
     ? '<a class="back-link" href="#home">‹ Your page</a>'
@@ -2389,14 +2391,10 @@ function renderLibrary(root, { owner = null } = {}) {
       </div>
       ${!own || canManagePerson(own) ? `<button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>` : ''}
     </div>
-    ${
-      own
-        ? ''
-        : `<div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
+    <div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
       <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
       <label><input type="radio" name="lib-kind" value="cards" ${cards ? 'checked' : ''}><span>Card games <em>${nCards}</em></span></label>
-    </div>`
-    }
+    </div>
     <div class="toolbar">
       <input type="search" id="lib-search" placeholder="${mine ? 'Search my games…' : own ? `Search ${esc(playerName(own))}’s games…` : cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
       <select id="lib-sort" aria-label="Sort library">
@@ -2413,7 +2411,7 @@ function renderLibrary(root, { owner = null } = {}) {
       </select>
     </div>
     <div class="lib-grid" id="lib-grid"></div>
-    ${own ? '<p class="lib-more"><a href="#library">Everyone’s games and the card games ›</a></p>' : ''}`;
+`;
 
   keepPanelsOpen(root);
   renderLibraryGrid();
@@ -2428,7 +2426,8 @@ function renderLibrary(root, { owner = null } = {}) {
   });
   root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
     el.addEventListener('change', () => {
-      state.libKind = el.value;
+      if (state.libOwner) state.myKind = el.value;
+      else state.libKind = el.value;
       render();
     })
   );
@@ -2707,6 +2706,12 @@ function addedAt(g) {
   return times.length ? Math.min(...times) : Date.parse(rows.games.find((x) => x.id === g.id)?.created_at ?? 0) || 0;
 }
 
+/** The card games a person's games library shows: those they've played in a recorded game, and any added from it this visit. */
+function cardGamesOf(person) {
+  const played = new Set(state.data.games.filter((r) => gamePlayers(r).includes(person)).map((r) => r.gameId));
+  return state.data.library.filter((g) => isCardGame(g) && (played.has(g.id) || state.addedCards.get(g.id) === person));
+}
+
 function renderLibraryGrid() {
   const grid = $('#lib-grid');
   const stats = libraryStats();
@@ -2725,21 +2730,25 @@ function renderLibraryGrid() {
     familyOf(g).toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
-  const own = state.libOwner; // one person's games library: the board games they own
-  const cards = !own && state.libKind === 'cards';
-  const ofKind = state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own)));
+  const own = state.libOwner; // one person's games library: the board games they own, or the card games they've played
+  const cards = (own ? state.myKind : state.libKind) === 'cards';
+  const ofKind = own && cards ? cardGamesOf(own) : state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own)));
   const sort = own ? state.mySort : state.libSort;
   const games = ofKind.filter(matches).sort(sorters[sort] ?? byName);
 
   if (!ofKind.length) {
     grid.className = '';
-    grid.innerHTML = own
+    grid.innerHTML = own && cards
       ? own === myPerson()
-        ? emptyState('No games yet', 'Add the games you own with + Add game.')
-        : emptyState(`${playerName(own)} has no games yet`, canManagePerson(own) ? 'Add their games with + Add game.' : 'Once they add some, they’ll show up here.')
-      : cards
-        ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
-        : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
+        ? emptyState('No card games yet', 'A card game shows up here once a game of it you played is recorded. New one? Add it with + Add card game.')
+        : emptyState(`${playerName(own)} hasn’t played any card games yet`, 'Once they play one and it’s recorded, it shows up here.')
+      : own
+        ? own === myPerson()
+          ? emptyState('No games yet', 'Add the games you own with + Add game.')
+          : emptyState(`${playerName(own)} has no games yet`, canManagePerson(own) ? 'Add their games with + Add game.' : 'Once they add some, they’ll show up here.')
+        : cards
+          ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
+          : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
     return;
   }
   grid.className = 'lib-grid';
@@ -3443,6 +3452,11 @@ async function saveGameFromDialog() {
   $('#game-dialog').close();
   toast(isNew ? `${name} added to the library.` : `${name} updated.`);
   state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
+  if (state.libOwner) {
+    state.myKind = state.libKind;
+    // Nobody owns a card game: one added here shows in this library for the rest of the visit, then once it's played.
+    if (isNew && cards) state.addedCards.set(id, state.libOwner);
+  }
   if (backToRecord) {
     draft.gameId = id;
     resetDraftScenarios();
@@ -5032,12 +5046,12 @@ document.addEventListener('click', async (e) => {
     case 'add-game-from-record':
       e.preventDefault();
       state.returnToRecord = true;
-      location.hash = '#library';
+      location.hash = state.mode === 'db' ? '#mylibrary' : '#library'; // into your own games library
       openGameDialog();
       break;
     case 'add-game':
       state.returnToRecord = false;
-      openGameDialog(null, state.libOwner ? 'board' : state.libKind, state.libOwner);
+      openGameDialog(null, state.libOwner ? state.myKind : state.libKind, state.libOwner);
       break;
     case 'edit-game':
       state.returnToRecord = false;
