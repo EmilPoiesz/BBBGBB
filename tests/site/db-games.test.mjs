@@ -12,7 +12,7 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.deepEqual((await page.locator('.tp-games .game-card .game-title').allTextContents()).sort(), ['Azul', 'Root']);
   assert.equal(await page.locator('.tp-players .tp-player').count(), 4, 'the league’s players');
   assert.equal(await page.locator('h1 [data-action="rename-tournament"]').count(), 1, 'the pencil to rename it');
-  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete']);
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete Season 1', 'Delete league']);
   assert.equal(await page.locator('.finish-row button').textContent(), 'End Season 1 & crown the champion', 'the old season is a league now');
   await page.click('[data-action="record-for-tournament"]');
   await page.waitForSelector('#record-form');
@@ -173,11 +173,12 @@ test('Finish & crown the winner (and Reopen): for whoever started the tournament
   assert.equal(await page.locator('.tp-manage button').count(), 0, 'nor Delete');
   await go(page, '#tournament/t-bens');
   assert.equal(await page.locator('.finish-row [data-action="finish-tournament"]').count(), 1, 'his own');
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete tournament'], 'his own to delete too');
 
   const admin = await as(ada, '?db=test#tournament/t-weekend');
   await admin.waitForSelector('.tp-players');
   assert.equal(await admin.locator('.finish-row [data-action="finish-tournament"]').count(), 1, 'an admin may');
-  assert.deepEqual(await admin.locator('.tp-manage button').allTextContents(), ['Delete']);
+  assert.deepEqual(await admin.locator('.tp-manage button').allTextContents(), ['Delete tournament']);
   assert.deepEqual([...page.errors, ...admin.errors], []);
 });
 
@@ -212,7 +213,7 @@ test('a tournament lists only its players; whoever started it (or an admin) adds
   await page.waitForTimeout(400);
   assert.equal((await page.locator('h1').textContent()).trim(), 'Old cup 2025');
   assert.equal((await db.query(`select name from public.tournaments where id = 't-old'`)).rows[0].name, 'Old cup 2025');
-  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Reopen', 'Delete']);
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Reopen', 'Delete tournament']);
   assert.equal(await page.locator('.tp-manage input').count(), 0, 'no name box at the bottom');
   assert.equal(await overflow(page), 0);
 

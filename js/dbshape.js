@@ -328,10 +328,18 @@ export function rowsForSave(doc, loaded, { groupId, newId }) {
  */
 export function diffRows(before, after, tables = SAVED) {
   const ops = [];
+  const goneIds = (table) => {
+    const kept = new Set((after[table] ?? []).map((r) => r.id));
+    return new Set((before[table] ?? []).filter((r) => !kept.has(r.id)).map((r) => r.id));
+  };
+  // A recorded game's link to a tournament goes with the game, or with the tournament, when either is deleted (the
+  // database does that): not sent on its own, as whoever deletes a tournament may not change the game itself.
+  const [gonePlays, goneTournaments] = [goneIds('plays'), goneIds('tournaments')];
+  const cascades = (table, r) => table === 'play_tournaments' && (gonePlays.has(r.play_id) || goneTournaments.has(r.tournament_id));
   for (const table of [...tables].reverse()) {
     const kept = new Set((after[table] ?? []).map((r) => keyOf(table, r)));
     for (const r of before[table] ?? []) {
-      if (!kept.has(keyOf(table, r))) ops.push({ table, op: 'delete', key: pickCols(r, KEYS[table]) });
+      if (!kept.has(keyOf(table, r)) && !cascades(table, r)) ops.push({ table, op: 'delete', key: pickCols(r, KEYS[table]) });
     }
   }
   for (const table of tables) {

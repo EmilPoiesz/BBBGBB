@@ -71,8 +71,8 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   assert.equal(await cleo.locator('.pts-was').textContent(), 'was 4.00');
 
   // Ended too soon: Season 3 has no games, so Season 2 can be reopened, and Season 3 goes.
-  assert.equal(await page.locator('.tp-manage button').textContent(), 'Reopen Season 2');
-  await page.click('.tp-manage button');
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Reopen Season 2', 'Delete Season 2']);
+  await page.click('[data-action="reopen-tournament"]');
   await page.waitForTimeout(500);
   assert.match(page.dialogs.at(-1), /^Reopen Season 2\? Season 3 has no games yet, so it goes, and new games count for Season 2 again\.$/);
   assert.equal(await page.evaluate(() => location.hash), `#tournament/${league}`);
@@ -156,4 +156,64 @@ test('a league lists only its players; whoever started it (or an admin) adds, ta
   assert.equal(await theirs.locator('.tp-player').count(), 5);
   assert.equal(await theirs.locator('[data-action="players-add-open"], .chip-x, h1 [data-action="rename-tournament"]').count(), 0);
   assert.deepEqual([...page.errors, ...theirs.errors], []);
+});
+
+test('whoever started a league deletes its games, a season (the next ones move up) and the league', async () => {
+  // Ben (not an admin) started a league; Ada recorded its games: two in Season 1 (one also for Weekend), one in Season 2.
+  await db.as(ben.id, `insert into public.tournaments (id, group_id, name, kind) values ('l-ben', 'grp-bbbgbb', 'Ben’s league', 'league')`);
+  await db.as(ben.id, `insert into public.roster (tournament_id, person_id) values ('l-ben', 'p-ben'), ('l-ben', 'p-ada'), ('l-ben', 'p-cleo')`);
+  await db.as(ben.id, `insert into public.tournaments (id, group_id, name, kind, league_id, open) values ('l-ben-1', 'grp-bbbgbb', 'Season 1', 'season', 'l-ben', false)`);
+  await db.as(ben.id, `insert into public.tournaments (id, group_id, name, kind, league_id) values ('l-ben-2', 'grp-bbbgbb', 'Season 2', 'season', 'l-ben')`);
+  const play = async (id, date, tournaments) => {
+    await db.as(ada.id, `insert into public.plays (id, group_id, game_id, date, recorded_by) values ($1, 'grp-bbbgbb', 'g-azul', $2, $3)`, [id, date, ada.id]);
+    await db.as(ada.id, `insert into public.results (play_id, person_id, rank) values ($1, 'p-ada', 1), ($1, 'p-ben', 2)`, [id]);
+    for (const t of tournaments) await db.as(ada.id, `insert into public.play_tournaments (play_id, tournament_id) values ($1, $2)`, [id, t]);
+  };
+  await play('r-s1a', '2026-12-01', ['l-ben-1']);
+  await play('r-s1b', '2026-12-02', ['l-ben-1', 't-weekend']);
+  await play('r-s1c', '2026-12-03', ['l-ben-1']);
+  await play('r-s2a', '2026-12-10', ['l-ben-2']);
+  const plays = async () => (await db.query(`select id from public.plays where id like 'r-s%' order by id`)).rows.map((r) => r.id);
+
+  const page = await as(ben, '?db=test#tournament/l-ben-1');
+  await page.waitForSelector('.tp-games');
+  // A game that counts only for his league is his to delete (and edit); one also in Weekend isn't.
+  const card = (day) => page.locator('.game-card', { hasText: new RegExp(`\\b${day} Dec 2026`) });
+  assert.equal(await card(3).locator('[data-action="delete-result"]').count(), 1);
+  assert.equal(await card(2).locator('[data-action="delete-result"]').count(), 0, 'it also counts for Weekend');
+  await card(3).locator('[data-action="delete-result"]').click();
+  await page.waitForTimeout(400);
+  assert.deepEqual(await plays(), ['r-s1a', 'r-s1b', 'r-s2a']);
+
+  // Delete Season 1: its own game goes, the Weekend one stays there, and Season 2 becomes Season 1.
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete Season 1']);
+  await page.click('.tp-manage button');
+  await page.waitForTimeout(500);
+  assert.equal(
+    page.dialogs.at(-1),
+    'Delete Season 1 of Ben’s league?\n\n1 game that counts only for Season 1 will be deleted. 1 game that also counts for something else will stay there. The seasons after it move up a number.'
+  );
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/l-ben');
+  assert.deepEqual(await plays(), ['r-s1b', 'r-s2a']);
+  assert.deepEqual((await db.query(`select tournament_id from public.play_tournaments where play_id = 'r-s1b'`)).rows, [{ tournament_id: 't-weekend' }]);
+  assert.equal(await page.locator('.lg-season').textContent(), 'Season 1');
+  assert.equal((await db.query(`select name from public.tournaments where id = 'l-ben-2'`)).rows[0].name, 'Season 1');
+  assert.equal(await page.locator('.lg-seasons').count(), 0, 'no past seasons left');
+
+  // The running season can go too: the league goes on with a new, empty one.
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete Season 1', 'Delete league']);
+  await page.click('.tp-manage button:has-text("Delete Season 1")');
+  await page.waitForTimeout(500);
+  assert.match(page.dialogs.at(-1), /Ben’s league goes on with a new, empty Season 1\.$/);
+  assert.deepEqual(await plays(), ['r-s1b']);
+  assert.equal(await page.locator('.lg-season').textContent(), 'Season 1');
+  assert.match(await page.locator('.board-empty').textContent(), /No games yet/);
+
+  // And the league.
+  await page.click('.tp-manage button:has-text("Delete league")');
+  await page.waitForTimeout(500);
+  assert.equal(page.dialogs.at(-1), 'Delete Ben’s league?');
+  assert.equal(await page.evaluate(() => location.hash), '#home');
+  assert.equal(Number((await db.query(`select count(*) n from public.tournaments where id like 'l-ben%'`)).rows[0].n), 0);
+  assert.deepEqual(page.errors, []);
 });

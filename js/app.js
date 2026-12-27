@@ -102,18 +102,16 @@ function canEditGame(game) {
   const owners = ownersOf(game);
   return !dbRows() || !owners.length || owners.some(canManagePerson);
 }
-/** A recorded game: whoever recorded it, and the group's admins. */
+/** A recorded game: whoever recorded it, the group's admins, and whoever started everything it counts for. */
 function canEditPlay(record) {
   if (!canEdit()) return false;
   const row = dbRows()?.plays.find((p) => p.id === record.id);
-  return !row || row.recorded_by_person === myPerson() || isAdminOf(row.group_id);
+  if (!row || row.recorded_by_person === myPerson() || isAdminOf(row.group_id)) return true;
+  const started = (id) => Boolean(dbRows().tournaments.find((x) => x.id === id)?.started_by_me);
+  return (record.tournaments ?? []).length > 0 && record.tournaments.every(started);
 }
-/** Deleting a tournament, removing a player, unlinking a login: admins. */
-function canAdminTournament(t) {
-  if (!canEdit()) return false;
-  const row = dbRows()?.tournaments.find((x) => x.id === t.id);
-  return !row || isAdminOf(row.group_id);
-}
+/** Deleting a tournament, a league or one of its seasons: whoever started it, and the group's admins. */
+const canDeleteTournament = (t) => canFinishTournament(t);
 /** Finishing a tournament (crowning its winner) or reopening it: whoever started it, and the group's admins. */
 function canFinishTournament(t) {
   if (!canEdit()) return false;
@@ -1077,7 +1075,7 @@ function renderTournament(root) {
   const mark = t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown');
   const manage = [
     !t.open && canFinishTournament(t) ? `<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>` : '',
-    canAdminTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : '',
+    canDeleteTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete tournament</button>` : '',
   ].filter(Boolean);
   root.innerHTML = `
     <div class="view-head tp-head">
@@ -1222,9 +1220,15 @@ function renderLeague(root, league) {
   const season = currentSeason(league);
   state.board = season?.id ?? league.id; // Record a game counts for the running season
   const past = seasonsOf(league).filter((x) => !x.open).reverse(); // latest first
-  const manage = [
-    canAdminTournament(league) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(league.id)}">Delete</button>` : '',
-  ].filter(Boolean);
+  const manage = canDeleteTournament(league)
+    ? [
+        // The running season: only once it has games (an empty one has nothing to delete).
+        season && tournamentGames(season.id).length
+          ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(season.id)}">Delete ${esc(season.name)}</button>`
+          : '',
+        `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(league.id)}">Delete league</button>`,
+      ].filter(Boolean)
+    : [];
   root.innerHTML = `
     <div class="view-head tp-head">
       <div>
@@ -1301,15 +1305,14 @@ function renderSeason(root, season) {
     </div>
     ${boardSectionHTML(season, { previous, champions: true })}
     ${tournamentGamesHTML(season)}
-    ${
-      reopen
-        ? manageHTML(
-            'Season',
-            [`<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(season.id)}">Reopen ${esc(season.name)}</button>`],
-            `${esc(next.name)} has no games yet: reopening takes it away, and new games count for ${esc(season.name)} again.`
-          )
-        : ''
-    }`;
+    ${manageHTML(
+      'Season',
+      [
+        reopen ? `<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(season.id)}">Reopen ${esc(season.name)}</button>` : '',
+        canDeleteTournament(season) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(season.id)}">Delete ${esc(season.name)}</button>` : '',
+      ].filter(Boolean),
+      reopen ? `${esc(next.name)} has no games yet: reopening takes it away, and new games count for ${esc(season.name)} again.` : ''
+    )}`;
   bindTournamentPage(root, season);
 }
 
@@ -4202,7 +4205,7 @@ function tournamentCardHTML(t) {
             ? `<button class="btn small needs-edit" data-action="finish-tournament" data-id="${esc(t.id)}">Finish</button>`
             : `<button class="btn small ghost needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>`
       }
-      ${canAdminTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : ''}
+      ${canDeleteTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete</button>` : ''}
     </div>
   </article>`;
 }
@@ -4401,31 +4404,46 @@ async function renameTournament(id, rawName, input) {
   render();
 }
 
-/** Delete a tournament (a league: with its seasons). Its games that count for nothing else go too; the rest just stop
- * counting for it. */
+/** Delete a tournament (a league: with its seasons; a season: the league goes on). Its games that count for nothing
+ * else go too; the rest just stop counting for it. */
 async function deleteTournament(id) {
   const t = tournamentById(id);
   if (!t) return;
+  const season = isSeason(t) && leagueOf(t) ? t : null;
+  const league = season ? leagueOf(season) : null;
+  if (!canDeleteTournament(t)) return toast(`Only whoever started ${(league ?? t).name}, or an admin, can delete ${season ? 'its seasons' : 'it'}.`, 'error');
   const gone = new Set([id, ...(isLeague(t) ? seasonsOf(t).map((x) => x.id) : [])]);
+  const label = season ? season.name : t.name;
   const games = tournamentGames(id);
   const only = games.filter((g) => g.tournaments.every((x) => gone.has(x))).length;
   const kept = games.length - only;
+  const later = season ? seasonsOf(league).slice(seasonsOf(league).indexOf(season) + 1) : [];
   const parts = [
-    only ? `${plural(only, 'game')} that count${only === 1 ? 's' : ''} only for ${t.name} will be deleted.` : '',
+    only ? `${plural(only, 'game')} that count${only === 1 ? 's' : ''} only for ${label} will be deleted.` : '',
     kept ? `${plural(kept, 'game')} that also count${kept === 1 ? 's' : ''} for something else will stay there.` : '',
+    season?.open ? `${league.name} goes on with a new, empty ${season.name}.` : later.length ? 'The seasons after it move up a number.' : '',
   ].filter(Boolean);
-  if (!confirm(`Delete ${t.name}?${parts.length ? `\n\n${parts.join(' ')}` : ''}`)) return;
-  const saved = await persist(`Delete ${kindName(t)} ${t.name}${only ? ` and its ${plural(only, 'game')}` : ''}`, (data) => {
+  if (!confirm(`Delete ${season ? `${season.name} of ${league.name}` : t.name}?${parts.length ? `\n\n${parts.join(' ')}` : ''}`)) return;
+  const fresh = season?.open ? store.newId('s') : null; // a league always has a running season
+  const saved = await persist(`Delete ${kindName(t)} ${tournamentTitle(t)}${only ? ` and its ${plural(only, 'game')}` : ''}`, (data) => {
     data.tournaments = data.tournaments.filter((x) => !gone.has(x.id));
     data.games = data.games
       .filter((g) => !((g.tournaments ?? []).length && g.tournaments.every((x) => gone.has(x)))) // counted only for it
       .map((g) => ((g.tournaments ?? []).some((x) => gone.has(x)) ? { ...g, tournaments: g.tournaments.filter((x) => !gone.has(x)) } : g));
+    if (league) {
+      // The seasons left keep counting up from 1; a deleted running season gets a new, empty one in its place.
+      const left = data.tournaments.filter((x) => x.kind === 'season' && x.league === league.id);
+      left.forEach((x, i) => {
+        if (/^Season \d+$/.test(x.name)) x.name = `Season ${i + 1}`;
+      });
+      if (fresh) data.tournaments.push({ id: fresh, name: `Season ${left.length + 1}`, kind: 'season', league: league.id, players: [], open: true });
+    }
   });
   if (!saved) return;
-  if (gone.has(state.board)) state.board = null;
+  if (gone.has(state.board)) state.board = fresh;
   if (draft) draft.tournaments = null;
-  toast(`${t.name} deleted.`);
-  if (state.view === 'tournament' && gone.has(state.viewParam)) location.hash = '#home';
+  toast(`${season ? `${season.name} of ${league.name}` : t.name} deleted.`);
+  if (state.view === 'tournament' && gone.has(state.viewParam)) location.hash = league ? `#tournament/${encodeURIComponent(league.id)}` : '#home';
   else render();
 }
 

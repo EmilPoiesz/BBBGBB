@@ -97,10 +97,10 @@ test('a league’s players see its seasons and their games; others don’t', asy
   assert.deepEqual(await sees(stranger), { tournaments: [], play: false });
 });
 
-test('an empty season can be taken away by whoever started the league (to reopen the one before); not one with games', async () => {
+test('whoever started a league reopens a season ended too soon, deletes a season with its games, and the league', async () => {
   await insert(ben, 'l-del', 'league', null, 'Short');
   await insert(ben, 'l-del-1', 'season', 'l-del', 'Season 1');
-  await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-del', 'grp-bbbgbb', 'g-azul', '2026-12-26')`);
+  await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-del', 'grp-bbbgbb', 'g-azul', '2026-12-26')`); // not his: recorded by nobody
   await db.query(`insert into public.play_tournaments (play_id, tournament_id) values ('r-del', 'l-del-1')`);
   await setOpen(ben, 'l-del-1', false);
   await insert(ben, 'l-del-2', 'season', 'l-del', 'Season 2');
@@ -110,10 +110,29 @@ test('an empty season can be taken away by whoever started the league (to reopen
   ]);
   assert.equal(await tournament('l-del-2'), undefined);
   assert.equal((await tournament('l-del-1')).open, true, 'Season 1 runs again');
-  await assert.rejects(db.applyChanges(ben, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del-1' } }]), /BBBGBB_DENIED/, 'it has a game');
-  await assert.rejects(db.applyChanges(ben, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del' } }]), /BBBGBB_DENIED/, 'a league: admins only');
-  await db.applyChanges(ada, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del' } }]);
-  assert.equal(await tournament('l-del-1'), undefined, 'its seasons go with it');
+  // Someone else who plays in it may do none of that.
+  await db.as(ada, `insert into public.roster (tournament_id, person_id) values ('l-del', 'p-cleo')`);
+  const cleo = await db.login();
+  await db.query(`update public.people set account_id = $1 where id = 'p-cleo'`, [cleo]);
+  await assert.rejects(db.applyChanges(cleo, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del-1' } }]), /BBBGBB_DENIED/);
+  await assert.rejects(db.applyChanges(cleo, [{ table: 'plays', op: 'delete', key: { id: 'r-del' } }]), /BBBGBB_DENIED/);
+  // Ben may: the game (it counts only for his league's season), the season, the league.
+  await db.applyChanges(ben, [{ table: 'results', op: 'delete', key: { play_id: 'r-del', person_id: 'p-ada' } }, { table: 'plays', op: 'delete', key: { id: 'r-del' } }]);
+  assert.equal(Number((await db.query(`select count(*) n from public.plays where id = 'r-del'`)).rows[0].n), 0);
+  await db.applyChanges(ben, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del-1' } }]);
+  await db.applyChanges(ben, [{ table: 'tournaments', op: 'delete', key: { id: 'l-del' } }]);
+  assert.equal(await tournament('l-del'), undefined);
+});
+
+test('a game that also counts for someone else’s tournament stays theirs; deleting your season just stops it counting there', async () => {
+  await insert(ben, 'l-mix', 'league', null, 'Mixed');
+  await insert(ben, 'l-mix-1', 'season', 'l-mix', 'Season 1');
+  await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-mix', 'grp-bbbgbb', 'g-azul', '2026-12-26')`);
+  await db.query(`insert into public.play_tournaments (play_id, tournament_id) values ('r-mix', 'l-mix-1'), ('r-mix', 't-weekend')`);
+  await assert.rejects(db.applyChanges(ben, [{ table: 'plays', op: 'delete', key: { id: 'r-mix' } }]), /BBBGBB_DENIED/, 'Weekend isn’t his');
+  await db.applyChanges(ben, [{ table: 'tournaments', op: 'delete', key: { id: 'l-mix' } }]);
+  const counts = (await db.query(`select tournament_id from public.play_tournaments where play_id = 'r-mix'`)).rows.map((r) => r.tournament_id);
+  assert.deepEqual(counts, ['t-weekend'], 'still in Weekend');
 });
 
 test('a league’s (and a tournament’s) players and name: whoever started it, or an admin', async () => {
