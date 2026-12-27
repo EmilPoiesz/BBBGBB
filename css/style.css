@@ -561,7 +561,12 @@ legend { padding: 0 .4rem; }
   box-shadow: var(--shadow-sm);
   background: var(--accent, var(--yellow));
 }
-.lib-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A box picture: the frame takes the box's own shape (a tall box, a tall frame; capped at 1.6 times as tall as wide), so
+   the whole box shows, uncut. */
+.lib-thumb:has(> .lib-img) { aspect-ratio: auto; display: grid; place-items: center; }
+.lib-img { width: 100%; height: auto; max-height: 9rem; object-fit: contain; display: block; }
+.lib-sub .lib-img { max-height: 7rem; }
+.tn-thumb .lib-img { max-height: 5.8rem; }
 .lib-fallback {
   width: 100%;
   height: 100%;

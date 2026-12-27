@@ -73,7 +73,7 @@ To run the site on the shared database instead, add `?db=test` (the test copy) o
 
 ## Where the data lives
 
-The data lives in a shared database (Supabase): players, groups, tournaments (seasons included), the game library with who owns which copy, and every recorded game. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's organised and who may do what. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB.
+The data lives in a shared database (Supabase): players, groups, tournaments (seasons included), the game library with who owns which copy, and every recorded game. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it's organised and who may do what. When adding a game, **Find a picture** searches Wikipedia (box art) and Openverse (openly licensed photos) by the game's name; you can also take a photo, upload one, or paste a copied picture. Pictures are shrunk to about 20 KB, and plain white margins around the box are trimmed away (pictures saved earlier are trimmed as they're shown). On a game card the frame takes the box's own shape, wide or tall, so the whole box shows, uncut (a very tall box is capped).
 
 | Who | How the site behaves |
 |---|---|

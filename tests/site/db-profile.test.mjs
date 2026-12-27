@@ -387,3 +387,37 @@ test('requests: ask to share someone’s copy, they say yes; suggest a change, t
   assert.equal(await overflow(ada2), 0);
   assert.deepEqual([...page.errors, ...ada2.errors], []);
 });
+
+test('box pictures show whole and at their own shape: white margins trimmed, the frame follows the box', async () => {
+  const page = await as(ada, '?db=test#library');
+  await page.waitForSelector('.lib-card');
+  const [banded, tall] = await page.evaluate(() => {
+    const make = (w, h, box) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, w, h);
+      x.fillStyle = '#c33';
+      x.fillRect(...box);
+      return c.toDataURL('image/png');
+    };
+    return [make(200, 200, [0, 50, 200, 100]), make(100, 200, [0, 0, 100, 200])]; // a wide box on a white square; a tall box
+  });
+  await db.query(`update public.games set image = $1 where id = 'g-azul'`, [banded]);
+  await db.query(`update public.games set image = $1 where id = 'g-root'`, [tall]);
+  await page.reload();
+  await page.waitForFunction(() => {
+    const imgs = [...document.querySelectorAll('.lib-img')];
+    return imgs.length >= 2 && imgs.every((i) => i.complete && i.dataset.trimmed);
+  });
+  await page.waitForTimeout(100);
+  const frame = (name) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) }).locator('.lib-thumb').first().boundingBox();
+  const azul = await frame('Azul');
+  const root = await frame('Root');
+  assert.ok(azul.width / azul.height > 1.6, `the white bands are gone: a wide frame (${azul.width}×${azul.height})`);
+  assert.ok(root.height / root.width > 1.4, `the tall box shows tall, uncut (${root.width}×${root.height})`);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});

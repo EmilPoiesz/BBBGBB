@@ -2803,7 +2803,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
   const thumb = card
     ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
     : g.image
-      ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
+      ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
       : thumbFallback(g.name);
   return `<article class="card lib-card${sub ? ' lib-sub' : ''}" style="--accent:${gameColor(g.id)}">
     <div class="lib-band"></div>
@@ -2857,20 +2857,80 @@ document.addEventListener(
   true
 );
 
-/** Shrink a photo or downloaded picture to a small JPEG data URL so it fits in the data file. */
+/** Shrink a photo or downloaded picture to a small JPEG data URL so it fits in the data file, without the white margins
+ * shop pictures often put around the box (so the box shows as it is). */
 async function shrinkImage(file) {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, IMAGE_MAX_PX / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const { canvas } = trimmedCanvas(bitmap, Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
   bitmap.close?.();
   return canvas.toDataURL('image/jpeg', 0.82);
 }
+
+/**
+ * A picture drawn on white, without the plain white (or see-through) margins around it. A row or column is margin when
+ * nearly all of it is nearly white (pictures are JPEGs: a few specks don't count). Leaves pictures that are mostly white.
+ */
+function trimmedCanvas(source, width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(source, 0, 0, width, height);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const white = (x, y) => {
+    const i = (y * width + x) * 4;
+    return data[i] > 236 && data[i + 1] > 236 && data[i + 2] > 236;
+  };
+  const rowBlank = (y, from, to) => {
+    let n = 0;
+    for (let x = from; x <= to; x++) if (!white(x, y)) n++;
+    return n <= (to - from + 1) * 0.02;
+  };
+  const colBlank = (x, from, to) => {
+    let n = 0;
+    for (let y = from; y <= to; y++) if (!white(x, y)) n++;
+    return n <= (to - from + 1) * 0.02;
+  };
+  let top = 0, bottom = height - 1, left = 0, right = width - 1;
+  while (top < bottom && rowBlank(top, 0, width - 1)) top++;
+  while (bottom > top && rowBlank(bottom, 0, width - 1)) bottom--;
+  while (left < right && colBlank(left, top, bottom)) left++;
+  while (right > left && colBlank(right, top, bottom)) right--;
+  const w = right - left + 1;
+  const h = bottom - top + 1;
+  if ((w === width && h === height) || w < width * 0.25 || h < height * 0.25) return { canvas, trimmed: false };
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  out.getContext('2d').drawImage(canvas, left, top, w, h, 0, 0, w, h);
+  return { canvas: out, trimmed: true };
+}
+
+// Pictures saved before margins were trimmed: trimmed as they're shown (kept for the visit, not saved).
+const trimmedPictures = new Map(); // saved picture → the same without margins, or null when there were none
+const pictureSrc = (image) => trimmedPictures.get(image) || image;
+document.addEventListener(
+  'load',
+  (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.classList.contains('lib-img') || img.dataset.trimmed) return;
+    img.dataset.trimmed = '1';
+    const src = img.getAttribute('src');
+    if (!src?.startsWith('data:') || trimmedPictures.has(src)) return; // a link to another site can't be read
+    try {
+      const { canvas, trimmed } = trimmedCanvas(img, img.naturalWidth, img.naturalHeight);
+      const out = trimmed ? canvas.toDataURL('image/jpeg', 0.85) : null;
+      trimmedPictures.set(src, out);
+      if (out) img.src = out;
+    } catch {
+      trimmedPictures.set(src, null);
+    }
+  },
+  true
+);
 
 function setDialogImage(src, credit = '') {
   dialogImage = src;
@@ -4196,7 +4256,7 @@ function tonightCardHTML(x) {
   const thumb = card
     ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
     : g.image
-      ? `<img class="lib-img" src="${esc(g.image)}" alt="" data-name="${esc(g.name)}" loading="lazy">`
+      ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" loading="lazy">`
       : thumbFallback(g.name);
   const deck = `${plural(g.decks ?? 1, 'deck')} of cards${g.jokers ? ', with jokers' : ''}`;
   const everyone = x.newTo.length === tonight().coming.length;
