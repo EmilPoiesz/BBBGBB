@@ -567,13 +567,18 @@ legend { padding: 0 .4rem; }
 .lib-img { width: 100%; height: auto; max-height: 9rem; object-fit: contain; display: block; }
 .lib-sub .lib-img { max-height: 7rem; }
 .tn-thumb .lib-img { max-height: 5.8rem; }
-/* A wide box goes across the top of its card, with the name and the rest below it. */
-.lib-card.wide-pic > .lib-body > .lib-head { flex-direction: column; align-items: stretch; gap: .75rem; }
-.lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb { width: 100%; }
-.lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb .lib-img { max-height: 14rem; }
-.lib-card.wide-pic .lib-name { padding-right: 0; }
-.lib-card.wide-pic > .fav-btn { top: 2.25rem; right: 1.65rem; background: color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: var(--shadow-sm); }
-.lib-sub.wide-pic > .fav-btn { top: 1.75rem; right: 1.25rem; }
+/* A wide box: about as big as a tall one (as high as a tall box is wide, and capped in width), beside the name; the chips
+   and owners go below both, across the card. The heart sits in the corner as usual. */
+.lib-card.wide-pic > .lib-body > .lib-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .55rem .8rem; align-items: start; }
+.lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb { width: auto; }
+.lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb .lib-img { width: auto; height: auto; max-height: 5.6rem; max-width: 9.8rem; }
+@media (max-width: 760px) {
+  .lib-card.wide-pic > .lib-body > .lib-head > .lib-thumb .lib-img { max-height: 4.9rem; max-width: 8.5rem; } /* phones: smaller tall boxes too */
+}
+.lib-sub.wide-pic > .lib-body > .lib-head > .lib-thumb .lib-img { max-height: 4.1rem; max-width: 7rem; }
+.lib-card.wide-pic > .lib-body > .lib-head > .lib-info { display: contents; }
+.lib-card.wide-pic .lib-info > .lib-name { grid-column: 2; grid-row: 1; align-self: center; }
+.lib-card.wide-pic .lib-info > :not(.lib-name) { grid-column: 1 / -1; }
 .lib-fallback {
   width: 100%;
   height: 100%;
