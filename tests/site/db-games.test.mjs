@@ -335,7 +335,8 @@ test('ranking a leaderboard: Rank by looks another way (just for you); Ranked by
   const board = async () => (await page.locator('.board-section .standings tbody tr').evaluateAll((trs) =>
     trs.map((tr) => `${tr.querySelector('.pos').textContent} ${tr.querySelector('.player-cell > span:last-child').textContent} ${tr.querySelector('.pts-big').textContent}`)));
   const picked = () => page.locator('[data-role="rank-view"] option:checked').textContent();
-  assert.equal(await picked(), 'Average place (Weekend’s)');
+  assert.equal(await picked(), 'Average place 👑', 'Weekend’s own way has the crown');
+  assert.equal(await page.locator('[data-role="rank-view"] option', { hasText: '👑' }).count(), 1);
   assert.equal((await board())[0], '1 Fay 1.00');
 
   // Rank by: just a look. The table, its number and the line under it follow; nothing is saved.
@@ -345,16 +346,17 @@ test('ranking a leaderboard: Rank by looks another way (just for you); Ranked by
   assert.equal(await page.locator('.board-section th.c-num').first().textContent(), 'Beaten');
   assert.match(await page.locator('.rule-note').textContent(), /^A point for every player finished ahead of/);
   assert.equal((await db.query(`select ranking from public.tournaments where id = 't-weekend'`)).rows[0].ranking, null);
-  await page.click('[data-action="rank-view-reset"]');
+  assert.equal(await page.locator('.rank-by button, .rank-by a').count(), 0, 'no Back button: the crowned one is in the menu');
+  await page.selectOption('[data-role="rank-view"]', 'avg');
   await page.waitForTimeout(200);
-  assert.equal(await picked(), 'Average place (Weekend’s)');
+  assert.equal(await picked(), 'Average place 👑');
 
   // Ranked by: Weekend's own way, saved; it decides the winner, and your page goes by it.
   await page.selectOption('[data-role="rank-set"]', 'wins');
   await page.waitForTimeout(500);
   assert.match(await toast(page), /Weekend is now ranked by most wins\./);
   assert.equal((await db.query(`select ranking from public.tournaments where id = 't-weekend'`)).rows[0].ranking, 'wins');
-  assert.equal(await picked(), 'Most wins (Weekend’s)');
+  assert.equal(await picked(), 'Most wins 👑');
   assert.equal((await board())[0], '1 Ada 2');
   page.answer = false; // just the question: not finishing it
   await page.click('.finish-row button');

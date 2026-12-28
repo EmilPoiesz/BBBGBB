@@ -1266,7 +1266,7 @@ function rankSettingHTML(t) {
   return `<label class="field rank-set"><span>Ranked by</span>
       <select data-role="rank-set" data-id="${esc(t.id)}">${RANKINGS.map((k) => `<option value="${k}" ${k === own ? 'selected' : ''}>${esc(RANKING[k].label)}</option>`).join('')}</select>
     </label>
-    <p class="muted small">${isLeague(t) ? 'Decides who wins its running season (finished seasons keep theirs).' : 'Decides who wins it.'} Anyone can still look at the leaderboard another way with Rank by.</p>`;
+    <p class="muted small">${isLeague(t) ? 'Decides who wins its running season (finished seasons keep theirs).' : 'Decides who wins it.'} Anyone can still look at the leaderboard another way with Rank by; this way has the crown there.</p>`;
 }
 
 /** Rank by (just for you) and Ranked by (the tournament's own way) on a page with a leaderboard. */
@@ -1545,17 +1545,16 @@ function renderLeaderboard(root) {
   fitNameLists(root);
 }
 
-/** Rank by: look at a leaderboard another way, just for you (its own way is marked, and decides who wins it). */
+/** Rank by: look at a leaderboard another way, just for you. The tournament's own way, which decides who wins it, has
+ * the crown. */
 function rankPickerHTML(t, ranking) {
   const own = rankingOf(t);
-  const holder = isSeason(t) && t.open ? leagueOf(t) ?? t : t; // a running season: its league's way
   return `<div class="rank-by">
       <label><span>Rank by</span>
-        <select data-role="rank-view" data-id="${esc(t.id)}" aria-label="Rank the leaderboard by">${RANKINGS.map(
-          (k) => `<option value="${k}" ${k === ranking ? 'selected' : ''}>${esc(RANKING[k].label)}${k === own ? ` (${esc(holder.name)}’s)` : ''}</option>`
+        <select data-role="rank-view" data-id="${esc(t.id)}" aria-label="Rank the leaderboard by (the crowned way decides who wins)">${RANKINGS.map(
+          (k) => `<option value="${k}" ${k === ranking ? 'selected' : ''}>${esc(RANKING[k].label)}${k === own ? ' 👑' : ''}</option>`
         ).join('')}</select>
       </label>
-      ${ranking !== own ? `<button type="button" class="link-btn" data-action="rank-view-reset" data-id="${esc(t.id)}">Back to ${esc(holder.name)}’s</button>` : ''}
     </div>`;
 }
 
@@ -5828,10 +5827,6 @@ document.addEventListener('click', async (e) => {
       break;
     case 'rename-cancel':
       state.renaming = null;
-      render();
-      break;
-    case 'rank-view-reset':
-      delete state.rankView[id];
       render();
       break;
     case 'guest-add-open':
