@@ -316,7 +316,22 @@ export function rowsForSave(doc, loaded, { groupId, newId }) {
     const k = `${c.game_id}|${ownersKey(loaded, c.id)}`;
     pool.set(k, [...(pool.get(k) ?? []), c.id]);
   }
-  const rename = new Map(rows.copies.map((c) => [c.id, pool.get(`${c.game_id}|${ownersKey(rows, c.id)}`)?.shift() ?? newId('cp')]));
+  // The same owners: the same copy. Then a copy whose owners changed (someone came or went) keeps its id too: the one of
+  // that game with the most owners in common, so only the people who came or went change (not the whole box).
+  const rename = new Map(rows.copies.map((c) => [c.id, pool.get(`${c.game_id}|${ownersKey(rows, c.id)}`)?.shift() ?? null]));
+  const used = new Set(rename.values());
+  const ownersOf = (set, copyId) => new Set(set.copy_owners.filter((o) => o.copy_id === copyId).map((o) => o.person_id));
+  for (const c of rows.copies) {
+    if (rename.get(c.id)) continue;
+    const mine = ownersOf(rows, c.id);
+    const best = (loaded.copies ?? [])
+      .filter((x) => x.game_id === c.game_id && !used.has(x.id))
+      .map((x) => ({ id: x.id, common: [...ownersOf(loaded, x.id)].filter((p) => mine.has(p)).length }))
+      .filter((x) => x.common > 0)
+      .sort((a, b) => b.common - a.common)[0];
+    rename.set(c.id, best?.id ?? newId('cp'));
+    if (best) used.add(best.id);
+  }
   for (const c of rows.copies) c.id = rename.get(c.id);
   for (const o of rows.copy_owners) o.copy_id = rename.get(o.copy_id);
   return rows;

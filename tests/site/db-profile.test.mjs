@@ -146,14 +146,14 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await page.locator('#owner-options').isVisible(), false, 'no giving it to just anyone');
   await page.click('#game-dialog [data-action="close-dialog"]');
 
-  // Ben has joined: only the copy he shares with Ada can be edited, and games are suggested to him, not added.
+  // Ben has joined: his library is his. Games are suggested to him, changes too; nothing is edited or added for him.
   const ben = await as(ada, '?db=test#library/p-ben');
   await ben.waitForSelector('.lib-card');
   assert.deepEqual(await ben.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Pairs Game']);
   assert.equal(await ben.locator('[data-action="add-game"]').count(), 0);
   assert.equal(await ben.locator('[data-action="suggest-game"]').textContent(), '+ Suggest a game');
-  assert.equal(await ben.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').count(), 1);
-  assert.equal(await ben.locator('.lib-card', { hasText: 'Pairs Game' }).locator('[data-action="edit-game"]').count(), 0);
+  assert.equal(await ben.locator('.lib-card [data-action="edit-game"]').count(), 0, 'his library is his: not even the copy they share is edited here');
+  assert.equal(await ben.locator('.lib-card [data-action="suggest-change"]').count(), 2);
   assert.equal(await overflow(ben), 0);
   // Back to Ben's page from his library, and to your own page from yours.
   assert.equal(await ben.locator('.back-link').textContent(), '‹ Ben’s page');
@@ -834,4 +834,35 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   assert.equal(await page.locator('#exp-section').getAttribute('open'), '', 'opened, to fix it');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
+});
+
+test('a friend who has joined: their library is theirs (Suggest a change, no Edit or Remove); Remove in yours takes your copy off', async () => {
+  // Ada (an admin) and Ben both own Azul; Ben has Pairs Game alone.
+  const page = await as(ada, '?db=test#library/p-ben');
+  await page.waitForSelector('.lib-card');
+  for (const game of ['Azul', 'Pairs Game']) {
+    const card = page.locator('.lib-card', { hasText: game });
+    assert.equal(await card.locator('[data-action="edit-game"], [data-action="remove-game"]').count(), 0, `${game}: not Ada’s to change here`);
+    assert.equal(await card.locator('[data-action="suggest-change"]').count(), 1);
+  }
+  // In her own library: Remove takes her copy off; Ben keeps his, and Azul stays on BBBGBB.
+  await go(page, '#mylibrary');
+  await page.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="remove-game"]').click();
+  await page.waitForTimeout(500);
+  assert.match(page.dialogs.at(-1), /^Remove Azul from your library\? Ben gets a note and chooses whether to keep it\.$/);
+  assert.match(await toast(page), /Azul is off your library\. Ben gets a note\./);
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan']);
+  const azul = async () => (await db.query(`select o.person_id from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-azul' order by 1`)).rows.map((r) => r.person_id);
+  assert.deepEqual(await azul(), ['p-ben']);
+  assert.equal(Number((await db.query(`select count(*) n from public.games where id = 'g-azul'`)).rows[0].n), 1, 'the game stays');
+  // Ben's note: keep it, or remove it too.
+  const bens = await as(ben, '?db=test#home');
+  await bens.waitForSelector('.pf-request');
+  const note = bens.locator('.pf-request', { hasText: 'Azul' });
+  assert.match((await note.innerText()).replace(/\s+/g, ' '), /Ada removed Azul from their games library\. You share the box: keep it in yours\? Keep it Remove it/);
+  await note.locator('[data-action="request-yes"]').click();
+  await bens.waitForTimeout(500);
+  assert.match(await toast(bens), /Azul is off your library too\./);
+  assert.deepEqual(await azul(), []);
+  assert.deepEqual([...page.errors, ...bens.errors], []);
 });

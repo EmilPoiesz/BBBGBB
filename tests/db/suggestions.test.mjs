@@ -48,3 +48,27 @@ test('co-owning: someone who has joined says yes before they’re on your copy; 
   await db.as(ada, `insert into public.copy_owners (copy_id, person_id) values ('cp-ada-azul2', 'p-cleo')`);
   assert.equal(await db.value(ada, 'select public.invite_coowner($1, $2)', ['cp-ada-azul2', 'p-ben']), 'already');
 });
+
+test('leaving a box you share: whoever shares it (and has joined) gets a note; they keep it or remove it too', async () => {
+  // Ada and Ben share Azul (one copy).
+  const azul = async () => (await db.query(`select o.person_id from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-azul' order by 1`)).rows.map((r) => r.person_id);
+  assert.deepEqual(await azul(), ['p-ada', 'p-ben']);
+  assert.deepEqual(await db.value(ada, 'select public.leave_copy($1)', ['g-azul']), { left: true, told: 1 });
+  assert.deepEqual(await azul(), ['p-ben'], 'Ben keeps the box');
+  const note = await requestTo(ben, 'left');
+  assert.equal(note.name, 'Ada');
+  assert.equal(await db.value(ben, 'select public.answer_request($1, true)', [note.id]), 'removed');
+  assert.deepEqual(await azul(), [], 'he removed it too: the box is gone');
+  assert.equal(Number((await db.query(`select count(*) n from public.games where id = 'g-azul'`)).rows[0].n), 1, 'the game stays on BBBGBB');
+
+  // Keep it: the box stays his.
+  await db.as(ada, `insert into public.copies (id, game_id) values ('cp-wing2', 'g-root')`);
+  await db.as(ada, `insert into public.copy_owners (copy_id, person_id) values ('cp-wing2', 'p-ada')`);
+  await db.value(ada, 'select public.invite_coowner($1, $2)', ['cp-wing2', 'p-ben']);
+  await db.value(ben, 'select public.answer_request($1, true)', [(await requestTo(ben, 'coown')).id]);
+  await db.value(ada, 'select public.leave_copy($1)', ['g-root']);
+  assert.equal(await db.value(ben, 'select public.answer_request($1, false)', [(await requestTo(ben, 'left')).id]), 'kept');
+  assert.equal(await copiesOf('p-ben', 'g-root'), 1);
+  // Not yours to leave for someone who has joined.
+  await assert.rejects(db.value(ada, 'select public.leave_copy($1, $2)', ['g-root', 'p-ben']), /Only they can change their library/);
+});

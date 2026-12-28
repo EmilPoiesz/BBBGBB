@@ -3718,18 +3718,24 @@ function gameCardHTML(g, s, { sub = false } = {}) {
       ${roleStatsHTML(g, s.games)}
       ${turnStatsHTML(s.games)}
       ${setupStatsHTML(s.games)}
-      ${
-        canEditGame(g)
-          ? `<div class="lib-actions needs-edit">
-        <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
-        <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
-      </div>`
-          : myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson())
-            ? `<div class="lib-actions needs-edit"><button class="btn small ghost" data-action="suggest-change" data-id="${esc(g.id)}">Suggest a change</button></div>`
-            : ''
-      }
+      ${gameActionsHTML(g)}
     </div>
   </article>`;
+}
+
+/** A card's buttons. In the library of someone who has joined (not you): theirs, so only Suggest a change. In yours, or
+ * a player's you look after: Edit, and Remove (from that library). */
+function gameActionsHTML(g) {
+  const suggest = `<div class="lib-actions needs-edit"><button class="btn small ghost" data-action="suggest-change" data-id="${esc(g.id)}">Suggest a change</button></div>`;
+  const theirs = state.mode === 'db' && state.libOwner && !canManagePerson(state.libOwner);
+  if (theirs) return myPerson() && isClaimed(state.libOwner) ? suggest : '';
+  if (canEditGame(g)) {
+    return `<div class="lib-actions needs-edit">
+        <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
+        <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
+      </div>`;
+  }
+  return myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson()) ? suggest : '';
 }
 
 const SMALL_WORDS = new Set(['a', 'an', 'and', 'of', 'the', 'to', 'in', 'on', 'for']);
@@ -4472,15 +4478,33 @@ async function inviteCoowners(gameId, owner, people) {
   return ` Asked ${joinNames(people.map(playerName))} to confirm.`;
 }
 
-/** Take a game off a library (yours, or a player's you look after); anyone sharing the copy keeps it. */
-async function removeFromLibrary(gameId) {
+/** Take a game off a library (yours, or a player's you look after); anyone sharing the copy keeps it, and the game stays
+ * on BBBGBB for others to add. */
+async function removeFromLibrary(gameId, owner = dialogOwner) {
   const g = gameById(gameId);
-  const owner = dialogOwner;
   if (!g || !owner) return;
   const copy = copiesOf(g).find((c) => c.includes(owner)) ?? [];
   const rest = copy.filter((id) => id !== owner);
   const whose = owner === myPerson() ? 'your' : `${playerName(owner)}’s`;
-  if (!confirm(`Remove ${g.name} from ${whose} library?${rest.length ? ` ${joinNames(rest.map(playerName))} keep${rest.length === 1 ? 's' : ''} the copy.` : ''}`)) return;
+  // Whoever shares it and has joined gets a note (when it's yours you're leaving), and chooses whether to keep it.
+  const told = owner === myPerson() && state.mode === 'db' ? rest.filter((id) => isClaimed(id)) : [];
+  const kept = rest.filter((id) => !told.includes(id));
+  const after = [
+    told.length ? `${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note and ${told.length === 1 ? 'chooses' : 'choose'} whether to keep it.` : '',
+    kept.length ? `${joinNames(kept.map(playerName))} keep${kept.length === 1 ? 's' : ''} the copy.` : '',
+  ].filter(Boolean);
+  if (!confirm(`Remove ${g.name} from ${whose} library?${after.length ? ` ${after.join(' ')}` : ''}`)) return;
+  if (state.mode === 'db') {
+    try {
+      await db.leaveCopy(gameId, owner === myPerson() ? null : owner);
+      await refreshFromDatabase();
+    } catch (err) {
+      return toast(err.message, 'error');
+    }
+    if ($('#game-dialog').open) $('#game-dialog').close();
+    toast(`${g.name} is off ${whose} library.${told.length ? ` ${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note.` : ''}`);
+    return render();
+  }
   const copies = copiesOf(g).map((c) => c.filter((id) => id !== owner)).filter((c) => c.length);
   const saved = await persist(`Remove ${g.name} from ${playerName(owner)}’s library`, (data) => {
     const x = data.library.find((y) => y.id === gameId);
@@ -4491,7 +4515,7 @@ async function removeFromLibrary(gameId) {
     if (!x.sharedCopies.length) delete x.sharedCopies;
   });
   if (!saved) return;
-  $('#game-dialog').close();
+  if ($('#game-dialog').open) $('#game-dialog').close();
   toast(`${g.name} is off ${whose} library.`);
   render();
 }
@@ -5811,12 +5835,14 @@ function gameRequestsHTML() {
     change: (r) => `<strong>${esc(r.name)}</strong> suggests a change to <strong>${esc(r.game_name)}</strong>:${note(r)}`,
     add: (r) => `<strong>${esc(r.name)}</strong> suggests <strong>${esc(r.game_name)}</strong> for your library.${note(r)}`,
     coown: (r) => `<strong>${esc(r.name)}</strong> says you co-own a copy of <strong>${esc(r.game_name)}</strong> with them.`,
+    left: (r) => `<strong>${esc(r.name)}</strong> removed <strong>${esc(r.game_name)}</strong> from their games library. You share the box: keep it in yours?`,
   };
   const answers = {
     share: (r) => buttons(yes(r, 'Share it'), no(r)),
     change: (r) => buttons(`<button type="button" class="btn small primary" data-action="edit-game" data-id="${esc(r.game)}">Edit ${esc(r.game_name)}</button>`, yes(r, 'Done').replace('btn small primary', 'btn small ghost')),
     add: (r) => buttons(yes(r, 'Add it'), `<button type="button" class="btn small" data-action="request-change-add" data-id="${r.id}" data-game="${esc(r.game)}">Change &amp; add</button>`, no(r)),
     coown: (r) => buttons(yes(r, 'Yes, we do'), no(r, 'No')),
+    left: (r) => buttons(no(r, 'Keep it').replace('btn small ghost', 'btn small primary'), yes(r, 'Remove it').replace('btn small primary', 'btn small ghost danger')),
   };
   const waiting = {
     share: (r) => `Asked ${esc(r.name)} to share ${esc(r.game_name)}`,
@@ -5858,6 +5884,7 @@ async function requestAction(kind, el) {
         result === 'shared' ? `You and ${r?.name} share ${r?.game_name} now.`
           : result === 'added' ? `${r?.game_name} is in your library now.`
           : result === 'coowned' ? `You and ${r?.name} co-own ${r?.game_name} now.`
+          : result === 'removed' ? `${r?.game_name} is off your library too.`
           : 'Marked as done.'
       );
       if (kind === 'change-add') {
@@ -5867,8 +5894,8 @@ async function requestAction(kind, el) {
         return openGameDialog(el.dataset.game, 'board', myPerson());
       }
     } else if (kind === 'no') {
-      await db.answerRequest(Number(id), false);
-      toast(`Said no thanks to ${r?.name}.`);
+      const result = await db.answerRequest(Number(id), false);
+      toast(result === 'kept' ? `You keep ${r?.game_name}.` : `Said no thanks to ${r?.name}.`);
     } else {
       await db.cancelRequest(Number(id));
       toast('Took it back.');
@@ -6404,6 +6431,10 @@ document.addEventListener('click', async (e) => {
       openGameDialog(id);
       break;
     case 'remove-game':
+      if (state.mode === 'db' && state.libOwner && !isCardGame(gameById(id))) {
+        removeFromLibrary(id, state.libOwner); // from this library: others' copies, and the game itself, stay
+        break;
+      }
       removeGame(id);
       break;
     case 'toggle-scenario':
