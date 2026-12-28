@@ -14,9 +14,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   await page.click('.new-tourney label:has-text("League")');
   for (const id of ['p-ada', 'p-ben', 'p-cleo']) await page.check(`[data-role="new-player"][value="${id}"]`);
   await page.click('#new-tournament-form button.primary');
-  await page.waitForTimeout(300);
-  await page.locator('.tourney-row', { hasText: 'Thursdays' }).click();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(500); // started: its page
   const league = decodeURIComponent((await page.evaluate(() => location.hash)).replace('#tournament/', ''));
   assert.match(league, /^l-/);
   assert.equal((await page.locator('h1').textContent()).trim(), 'Thursdays');

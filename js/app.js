@@ -528,6 +528,14 @@ function tournamentsInOrder() {
   const newest = [...state.data.tournaments].reverse();
   return [...newest.filter((t) => t.open), ...newest.filter((t) => !t.open)];
 }
+/** A tournament (or league, or season) you're part of: you play in it or started it. Everyone sees only theirs, an
+ * admin too (they can still open any by its link, to look after it). Without the database: every one. */
+function isMine(t) {
+  if (state.mode !== 'db' || !myPerson()) return true;
+  const holder = isSeason(t) ? leagueOf(t) : t;
+  if (!holder) return false;
+  return rosterIds(holder).includes(myPerson()) || Boolean(dbRows()?.tournaments.find((x) => x.id === holder.id)?.started_by_me);
+}
 /** What people play in, as their pages list it: tournaments and leagues (a league stands for its seasons). */
 const competitionsInOrder = () => tournamentsInOrder().filter((t) => !isSeason(t));
 /** What a game can count for, running ones first: tournaments and seasons. */
@@ -595,10 +603,12 @@ function selectedTournament() {
   const picked = tournamentById(state.board);
   if (isLeague(picked) && currentSeason(picked)) return currentSeason(picked);
   if (picked && !isLeague(picked)) return picked;
-  const order = countableInOrder();
+  const order = countableInOrder().filter(isMine);
   return order.find((t) => t.open && !isSeason(t)) ?? order.find((t) => t.open) ?? order[0] ?? null;
 }
 
+/** A running tournament: a green Live tag (the word comes from the style sheet); a finished one has the gold crown. */
+const RUNNING = '<span class="live-tag" aria-hidden="true"></span>';
 const crown = (cls = 'crown') =>
   `<svg class="${cls}" viewBox="0 0 48 32" aria-hidden="true"><path d="M4 28 L2 8 L14 17 L24 3 L34 17 L46 8 L44 28 Z" fill="var(--gold)" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/><circle cx="24" cy="20" r="3" fill="var(--red)" stroke="var(--ink)" stroke-width="2"/></svg>`;
 const DIE = `<svg class="die" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="13" fill="var(--paper)" stroke="var(--ink)" stroke-width="4"/><g fill="var(--ink)"><circle cx="20" cy="20" r="5"/><circle cx="44" cy="20" r="5"/><circle cx="32" cy="32" r="5"/><circle cx="20" cy="44" r="5"/><circle cx="44" cy="44" r="5"/></g></svg>`;
@@ -832,7 +842,7 @@ function renderProfile(root) {
   const dupes = state.mode === 'db' ? duplicateHints().length : 0;
   const shown = games.slice(0, PROFILE_GAMES);
   const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
-      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="tourney-mark">${t.open ? RUNNING : crown('tb-crown')}</span>
       <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${isLeague(t) ? 'League' : 'Tournament'} · ${esc(standingIn(t, me.id))}</span></span>
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
@@ -878,7 +888,7 @@ function renderProfile(root) {
     </button>
 
     <section class="pf-section">
-      ${heading('My tournaments', '#tournaments', 'All tournaments')}
+      ${heading('My tournaments', '', '')}
       ${running.length ? `<div class="pf-list">${running.map(tournamentRow).join('')}</div>` : '<p class="muted">Nothing running right now.</p>'}
       ${
         completed.length
@@ -981,7 +991,7 @@ function renderFriend(root) {
     return row ? ordinal(row.position) : '–';
   };
   const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
-      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="tourney-mark">${t.open ? RUNNING : crown('tb-crown')}</span>
       <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${esc(them.name)} ${placeIn(t, them.id)} · you ${placeIn(t, me)}</span></span>
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
@@ -1177,7 +1187,7 @@ function renderTournament(root) {
   if (isLeague(t) || (isSeason(t) && t.open && leagueOf(t))) return renderLeague(root, isLeague(t) ? t : leagueOf(t));
   if (isSeason(t) && leagueOf(t)) return renderSeason(root, t);
   state.board = t.id; // Record a game counts for it (while it's running)
-  const mark = t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown');
+  const mark = t.open ? RUNNING : crown('tb-crown');
   const manage = [
     !t.open && canFinishTournament(t) ? `<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(t.id)}">Reopen</button>` : '',
     canDeleteTournament(t) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(t.id)}">Delete tournament</button>` : '',
@@ -1338,7 +1348,7 @@ function renderLeague(root, league) {
     <div class="view-head tp-head">
       <div>
         ${backToYourPage()}
-        ${titleHTML(league, '<span class="live-dot" aria-hidden="true"></span>')}
+        ${titleHTML(league, RUNNING)}
       </div>
       ${season && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(season.id)}">+ Record a game</button>` : ''}
     </div>
@@ -1716,7 +1726,7 @@ const intersect = (a, b) => a.filter((id) => b.includes(id));
 function defaultCountsFor() {
   const board = tournamentById(state.board);
   const picked = isLeague(board) ? currentSeason(board) : board; // a league: its running season
-  const running = countableInOrder().filter((t) => t.open);
+  const running = countableInOrder().filter((t) => t.open && canCountFor(t.id));
   // the one on the home page if it's still running, else the newest running tournament, else a running season
   const lead = (picked?.open && picked) || running.find((t) => !isSeason(t)) || running[0];
   if (!lead) return [];
@@ -1733,7 +1743,8 @@ function gameOptionsHTML(library) {
 /** Running tournaments, plus (when editing) the ones the game already counted for, even if they've finished since. */
 function canCountFor(id) {
   const t = tournamentById(id);
-  return Boolean(t && !isLeague(t) && (t.open || state.editingRecord?.tournaments.includes(id)));
+  const editing = state.editingRecord?.tournaments.includes(id);
+  return Boolean(t && !isLeague(t) && (t.open || editing) && (isMine(t) || editing || id === state.board));
 }
 /** What the game in the form counts for: the ticked running tournaments, as long as they share two players or more. */
 function countsFor() {
@@ -4242,7 +4253,7 @@ function openPlayerDialog(id = null) {
   form.elements.name.value = p?.name ?? '';
   const tick = (name, value, checked, label) =>
     `<label class="owner-opt"><input type="checkbox" name="${name}" value="${esc(value)}" ${checked ? 'checked' : ''}><span>${esc(label)}</span></label>`;
-  const running = competitionsInOrder().filter((t) => t.open && canManageRoster(t));
+  const running = competitionsInOrder().filter((t) => t.open && canManageRoster(t) && isMine(t));
   $('#player-tournaments').innerHTML = running.length
     ? running.map((t) => tick('tournaments', t.id, p && t.players.includes(p.id), t.name)).join('')
     : '<p class="muted small">Nothing running right now.</p>';
@@ -4269,7 +4280,7 @@ async function savePlayerFromDialog() {
   const picked = (field) => [...form.querySelectorAll(`input[name="${field}"]:checked`)].map((el) => el.value);
   const wantIn = new Set(picked('tournaments'));
   const wantOwns = new Set(picked('owns'));
-  const running = competitionsInOrder().filter((t) => t.open && canManageRoster(t)); // tournaments and leagues: they have the players
+  const running = competitionsInOrder().filter((t) => t.open && canManageRoster(t) && isMine(t)); // tournaments and leagues: they have the players
   const joins = running.filter((t) => wantIn.has(t.id) && !(p && t.players.includes(p.id)));
   const leaves = p ? running.filter((t) => !wantIn.has(t.id) && t.players.includes(p.id)) : [];
   const gains = state.data.library.filter((g) => wantOwns.has(g.id) && !(p && ownersOf(g).includes(p.id)));
@@ -4395,7 +4406,7 @@ function newTournamentHTML() {
 function tournamentCardHTML(t) {
   if (state.mode === 'db') {
     return `<button type="button" class="card pf-row tourney-row" data-action="show-board" data-board="${esc(t.id)}">
-      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="tourney-mark">${t.open ? RUNNING : crown('tb-crown')}</span>
       <span class="pf-row-text"><strong>${esc(t.name)}</strong><span class="muted">${esc(tournamentSummary(t))}</span></span>
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
@@ -4403,7 +4414,7 @@ function tournamentCardHTML(t) {
   const players = rosterHTML(t);
   return `<article class="card pad tourney-card ${t.open ? 'is-open' : 'is-done'}">
     <header class="tc-head">
-      <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
+      <span class="tourney-mark">${t.open ? RUNNING : crown('tb-crown')}</span>
       <div class="crew-who">
         <strong class="readonly-only">${esc(t.name)}</strong>
         <input class="needs-edit" value="${esc(t.name)}" data-role="rename-tournament" data-id="${esc(t.id)}" maxlength="40" aria-label="Name of ${esc(t.name)}" autocomplete="off">
@@ -4426,15 +4437,18 @@ function tournamentCardHTML(t) {
 }
 
 function renderTournaments(root) {
-  const list = competitionsInOrder();
+  // In the shared database this is where + New starts one; the ones you're part of are on your page.
+  const db = state.mode === 'db';
+  const list = db ? [] : competitionsInOrder();
   root.innerHTML = `
     <div class="view-head">
       <div>
-        <h1>Tournaments</h1>
+        ${db ? '<a class="back-link" href="#home">‹ Your page</a>' : ''}
+        <h1>${db ? 'New tournament' : 'Tournaments'}</h1>
       </div>
     </div>
     ${canEdit() ? newTournamentHTML() : ''}
-    ${list.length ? `<div class="tourney-grid">${list.map(tournamentCardHTML).join('')}</div>` : emptyState('No tournaments yet', 'The scorekeeper starts them here.', '', '')}`;
+    ${db ? '' : list.length ? `<div class="tourney-grid">${list.map(tournamentCardHTML).join('')}</div>` : emptyState('No tournaments yet', 'The scorekeeper starts them here.', '', '')}`;
 
   root.addEventListener('input', (e) => {
     if (e.target.name === 'tourney-name') newTourney.name = e.target.value;
@@ -4507,9 +4521,10 @@ async function startTournament() {
   state.board = season ?? id;
   if (draft) draft.tournaments = null; // the record form picks the new one
   toast(`${name} has begun! Good luck, everyone.`);
-  if (state.startFromHome) {
+  // Started from + New, or in the shared database (where this page only starts them): show it.
+  if (state.startFromHome || state.mode === 'db') {
     state.startFromHome = false;
-    location.hash = state.mode === 'db' || season ? `#tournament/${encodeURIComponent(id)}` : '#leaderboard'; // started from + New: show it
+    location.hash = state.mode === 'db' || season ? `#tournament/${encodeURIComponent(id)}` : '#leaderboard';
   } else {
     render();
   }
@@ -4918,7 +4933,7 @@ function renderTonight(root) {
   const off = games.filter((x) => x.owned && !x.ok).sort((a, b) => byName(a.g, b.g));
   // Visitors to the shared database can't see who owns what, so only card games would show up.
   const hidden = state.mode === 'db' && !myPerson();
-  const running = competitionsInOrder().filter((t) => t.open && t.players.length);
+  const running = competitionsInOrder().filter((t) => t.open && t.players.length && isMine(t));
   const n = coming.length;
   root.innerHTML = `
     <div class="view-head"><div><h1>Game night</h1></div></div>
@@ -4970,7 +4985,7 @@ function playTonight(gameId) {
   stopEditing();
   const { coming } = tonight();
   // The running tournament everyone tonight is in (a tournament before a season), if there is one.
-  const fits = countableInOrder().filter((t) => t.open && isSubset(coming, rosterIds(t)));
+  const fits = countableInOrder().filter((t) => t.open && isMine(t) && isSubset(coming, rosterIds(t)));
   const best = fits.find((t) => !isSeason(t)) ?? fits[0];
   draft = newDraft(draft);
   draft.gameId = gameId;

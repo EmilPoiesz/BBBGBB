@@ -866,16 +866,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .board-empty a { color: var(--blue); font-weight: 700; }
 
 .tb-crown { width: 34px; height: auto; flex: none; }
-.live-dot {
-  flex: none;
-  width: .85rem;
-  height: .85rem;
-  border-radius: 50%;
-  background: var(--red);
-  border: 2px solid var(--ink);
-  animation: live-pulse 1.6s ease-in-out infinite;
-}
-@keyframes live-pulse { 50% { box-shadow: 0 0 0 5px rgba(224, 79, 57, .25); } }
+/* A running tournament's mark (a finished one has the gold crown) */
+.live-tag { display: inline-block; flex: none; padding: .1rem .45rem; border: 2px solid var(--ink); border-radius: 999px; background: #c4ece4; font-family: var(--font-body); font-size: .68rem; font-weight: 800; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+.live-tag::before { content: 'Live'; }
 .chip.tourney { background: var(--leader-tint); font-size: .76rem; }
 .chip.tourney::before { content: '★ '; }
 .chip.owned { background: #d4f0ea; font-size: .76rem; }
@@ -1036,7 +1029,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tc-head .muted { font-size: .88rem; }
 .tc-fact { display: grid; gap: .4rem; }
 .tourney-card .owner-opt { padding: .2rem .65rem .2rem .3rem; font-size: .88rem; }
-.tourney-mark { width: 2.4rem; display: flex; justify-content: center; flex: none; }
+.tourney-mark { width: 3.1rem; display: flex; justify-content: center; flex: none; } /* fits the Live tag and the crown */
 .player-chip { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; font-size: .9rem; margin-right: .5rem; }
 
 @media (max-width: 760px) {
@@ -1044,9 +1037,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 }
 @media (max-width: 560px) {
   .tourney-grid { grid-template-columns: 1fr; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-dot { animation: none; }
 }
 
 /* ---------- Footer ---------- */

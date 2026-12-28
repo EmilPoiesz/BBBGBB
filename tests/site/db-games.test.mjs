@@ -24,10 +24,11 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   await db.as(ada.id, `insert into public.play_tournaments (play_id, tournament_id) values ('r-w6', 't-weekend')`);
   await db.as(ada.id, `insert into public.results (play_id, person_id, rank) values ('r-w6', 'p-ada', 1), ('r-w6', 'p-ben', 2)`);
   await page.reload();
-  await go(page, '#tournaments');
-  await page.locator('.tourney-row', { hasText: 'Weekend' }).click();
+  await go(page, '#home');
+  assert.equal(await page.locator('text=All tournaments').count(), 0, 'no list of every tournament: yours are on your page');
+  await page.locator('.pf-row', { hasText: 'Weekend' }).click();
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => location.hash), '#tournament/t-weekend', 'All tournaments opens it too');
+  assert.equal(await page.evaluate(() => location.hash), '#tournament/t-weekend', 'your page opens it');
   assert.equal(await page.locator('.tp-games .tp-game').count(), 5, 'the latest 5 of its 6 games');
   await page.click('[data-action="tournament-all"]');
   assert.equal(await page.locator('.tp-games .tp-game').count(), 6);
@@ -298,4 +299,32 @@ test('a tournament game: + Add player for someone dropping in (yours, or someone
   await page.waitForTimeout(500);
   assert.deepEqual(await board(), ['1 Cleo 1.00', '2 Ada 2.50', '3 Ben 4.00']);
   assert.deepEqual(page.errors, []);
+});
+
+test('you see only the tournaments you’re part of, an admin too; Start makes one and opens it', async () => {
+  // Ben starts one for himself and Cleo: Ada (the admin) isn't part of it.
+  await db.as(ben.id, `insert into public.tournaments (id, group_id, name) values ('t-two', 'grp-bbbgbb', 'Ben & Cleo')`);
+  await db.as(ben.id, `insert into public.roster (tournament_id, person_id) values ('t-two', 'p-ben'), ('t-two', 'p-cleo')`);
+  const page = await as(ada, '?db=test#home');
+  await page.waitForSelector('.pf-head');
+  assert.equal(await page.locator('.pf-row', { hasText: 'Ben & Cleo' }).count(), 0, 'not on her page');
+  await go(page, '#record');
+  assert.equal(await page.locator('#tournament-picker label', { hasText: 'Ben & Cleo' }).count(), 0, 'not in Counts for');
+  await go(page, '#tonight');
+  assert.equal(await page.locator('[data-action="tonight-roster"]', { hasText: 'Ben & Cleo' }).count(), 0, 'nor at Game night');
+  const bens = await as(ben, '?db=test#home');
+  await bens.waitForSelector('.pf-head');
+  assert.equal(await bens.locator('.pf-row', { hasText: 'Ben & Cleo' }).count(), 1, 'Ben’s, on his page');
+
+  // The tournaments page only starts one now, and opens it.
+  await go(page, '#tournaments');
+  assert.equal(await page.locator('h1').textContent(), 'New tournament');
+  assert.equal(await page.locator('.tourney-row, .tourney-card').count(), 0, 'no list');
+  await page.fill('input[name="tourney-name"]', 'Quiz night');
+  for (const id of ['p-ada', 'p-dev']) await page.check(`[data-role="new-player"][value="${id}"]`);
+  await page.click('#new-tournament-form button.primary');
+  await page.waitForTimeout(500);
+  assert.match(await page.evaluate(() => location.hash), /^#tournament\/t-/);
+  assert.equal((await page.locator('h1').textContent()).trim(), 'Quiz night');
+  assert.deepEqual([...page.errors, ...bens.errors], []);
 });
