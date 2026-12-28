@@ -770,7 +770,7 @@ function standingIn(t, personId) {
 }
 
 /** One of your games: your result, the game, when, what it counted for, and who else played. */
-function profileGameHTML(game, personId) {
+function profileGameHTML(game, personId, { brief = false } = {}) {
   const r = game.results.find((x) => x.playerId === personId);
   // Co-op and solo games: ✓ or ✗ where the place would be, and what happened in the line below.
   const result = game.coop
@@ -778,7 +778,7 @@ function profileGameHTML(game, personId) {
     : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
   const others = gamePlayers(game).filter((id) => id !== personId).map(playerName);
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
-  const facts = [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
+  const facts = [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), brief ? '' : others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
   return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">${profileGameInner(game, result, facts)}</li>`;
 }
 const profileGameInner = (game, result, facts) =>
@@ -1009,14 +1009,64 @@ function renderFriend(root) {
 /** Every game you've played, newest first, with Edit and Delete where you're allowed. */
 /** A game of yours in a list. One you may change (you recorded it, or you're an admin) opens on a tap, to show
  * Edit and Delete. */
+/** One of your games in My games history: your place, the game, when and what for. Tap it for everything about it. */
 function myGameHTML(g, personId) {
-  const row = profileGameHTML(g, personId);
-  if (!canEditPlay(g)) return row;
-  const inner = row.replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
-  return `<li class="pf-game pf-editable" style="--accent:${gameColor(g.gameId)}"><details>
+  const inner = profileGameHTML(g, personId, { brief: true }).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
+  return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>
     <summary>${inner}<span class="pf-more" aria-hidden="true">›</span></summary>
-    <div class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(g.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(g.id)}">Delete</button></div>
+    ${gameDetailsHTML(g, personId)}
   </details></li>`;
+}
+
+/** Everything about a game, opened from My games history: everyone's place (and score on the 1–4 scale), what it
+ * counted for with your place there after it, the setup, who recorded it and when, the notes, and Edit and Delete for
+ * those who may. */
+function gameDetailsHTML(game, personId) {
+  const counted = (game.tournaments ?? [])
+    .map(tournamentById)
+    .filter(Boolean)
+    .map((t) => {
+      const upTo = sortGames(tournamentGames(t.id));
+      const n = upTo.indexOf(game) + 1;
+      const mine = n ? standingsFor(t, upTo.slice(0, n)).find((r) => r.playerId === personId) : null;
+      const after = mine ? `, you ${ordinal(mine.position)} after it` : !rankedIn(t).has(personId) ? ' (you dropped in)' : '';
+      return `<a href="#tournament/${encodeURIComponent(pageOf(t.id))}">${esc(tournamentTitle(t))}</a>${n ? ` · game ${n}${after}` : ''}`;
+    });
+  const scenario =
+    scenarioList(game).length && !(isScenarioSession(game) && game.coop.won)
+      ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), scenarioList(game)))}</span>`
+      : '';
+  const choices = scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
+  const recorded = recordedHTML(game);
+  const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<div class="pf-game-more">
+      ${resultListHTML(game, { scores: true })}
+      <dl class="pf-facts">
+        ${fact('Played', esc(fmtDate(game.date, 'long')))}
+        ${fact('Counted for', counted.length ? counted.join('<br>') : 'No tournament: your games and the library only')}
+        ${choices ? fact(scenario || setupChips(game.setup) ? 'Setup' : 'Expansions', `<span class="game-choices">${choices}</span>`) : ''}
+        ${recorded ? fact('Recorded', recorded) : ''}
+      </dl>
+      ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
+      ${
+        canEditPlay(game)
+          ? `<div class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(game.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button></div>`
+          : ''
+      }
+    </div>`;
+}
+
+/** Who recorded a game and when (and when it last changed), from the database. Games from the old data file have no
+ * time of their own. */
+function recordedHTML(game) {
+  const row = dbRows()?.plays.find((p) => p.id === game.id);
+  if (!row) return '';
+  const who = row.recorded_by_person ? (row.recorded_by_person === myPerson() ? 'you' : esc(playerName(row.recorded_by_person))) : '';
+  const by = who ? `by ${who}` : '';
+  const at = (ts) => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (!row.created_at || Date.parse(row.created_at) < Date.parse('2001-01-01')) return [by, 'from the old data file'].filter(Boolean).join(', ');
+  const changed = row.version > 1 && row.updated_at ? `; last changed ${at(row.updated_at)}` : '';
+  return `${[by, at(row.created_at)].filter(Boolean).join(', ')}${changed}`;
 }
 
 function renderMyGames(root) {
@@ -2644,12 +2694,36 @@ function renderHistory(root) {
   bindBoardPicker(root);
 }
 
+/**
+ * Everyone in a game, best first: their place (turn order, team and role beside it), or for a co-op game how it went
+ * and who played. tag(id): words after a name. scores: each place on the 1–4 scale the leaderboards use.
+ */
+function resultListHTML(game, { tag = () => '', scores = false } = {}) {
+  if (game.coop) {
+    return `${coopOutcomeHTML(game)}
+    <ul class="result-list coop-list">${game.results
+      .map((r) => `<li>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`)
+      .join('')}</ul>`;
+  }
+  const results = [...game.results].sort((a, b) => a.rank - b.rank);
+  return `<ol class="result-list">${results
+    .map((r) => {
+      // Turn order: a small numbered circle on the place badge's top-right corner.
+      const turn = r.turn ? `<span class="turn-dot" title="Went ${ordinal(r.turn)}" aria-label="went ${ordinal(r.turn)}">${r.turn}</span>` : '';
+      const label = [r.team ? `Team ${r.team}` : '', r.role ?? ''].filter(Boolean).join(' · ');
+      const shown = game.winnerOnly && r.rank > 1 ? 0 : r.rank; // winner-only: the others didn't win
+      return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${
+        label ? `<span class="rl-role">${esc(label)}</span>` : ''
+      }${scores ? `<span class="rl-score" title="Counts as ${resultScore(game, r).toFixed(2)} on the 1–4 scale">${resultScore(game, r).toFixed(2)}</span>` : ''}</li>`;
+    })
+    .join('')}</ol>`;
+}
+
 /** `upTo` is the tournament's games up to and including this one, for its number and the leader table after it. */
 function historyCardHTML(game, t, upTo) {
   const ranked = rankedIn(t);
   const snapshot = computeStandings(competitive(upTo), state.data.players, ranked);
   const droppedIn = (id) => (ranked.has(id) ? '' : ' <em class="twin-tag">dropped in</em>');
-  const results = [...game.results].sort((a, b) => a.rank - b.rank);
   // What else it counted for, choices for the whole game (map, deck…) and expansions used, shown at the top.
   const also = (game.tournaments ?? [])
     .filter((id) => id !== t.id)
@@ -2679,31 +2753,7 @@ function historyCardHTML(game, t, upTo) {
           : ''
       }
     </header>
-    ${
-      game.coop
-        ? `${coopOutcomeHTML(game)}
-    <ul class="result-list coop-list">${game.results
-      .map(
-        (r) =>
-          `<li>${avatar(r.playerId, 'sm')}<span>${esc(
-            playerName(r.playerId)
-          )}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`
-      )
-      .join('')}</ul>`
-        : `<ol class="result-list">${results
-      .map(
-        (r) => {
-          // Turn order: a small numbered circle on the place badge's top-right corner.
-          const turn = r.turn ? `<span class="turn-dot" title="Went ${ordinal(r.turn)}" aria-label="went ${ordinal(r.turn)}">${r.turn}</span>` : '';
-          const label = [r.team ? `Team ${r.team}` : '', r.role ?? ''].filter(Boolean).join(' · ');
-          const shown = game.winnerOnly && r.rank > 1 ? 0 : r.rank; // winner-only: the others didn't win
-          return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${droppedIn(r.playerId)}</span>${
-            label ? `<span class="rl-role">${esc(label)}</span>` : ''
-          }</li>`;
-        }
-      )
-      .join('')}</ol>`
-    }
+    ${resultListHTML(game, { tag: droppedIn })}
     ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
     ${
       game.coop || !snapshot.length

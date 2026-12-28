@@ -1273,13 +1273,24 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .merge-summary { margin: 0; font-weight: 600; }
 .pf-all { text-decoration: none; }
 .pf-game-text { flex: 1 1 0; min-width: 0; }
-/* A game you may change: tap it for Edit and Delete */
-.pf-editable { display: block; padding: 0; }
-.pf-editable summary { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; cursor: pointer; list-style: none; border-radius: 10px; }
-.pf-editable summary::-webkit-details-marker { display: none; }
-.pf-editable summary:hover { background: var(--paper-2); }
+/* A game in My games history: tap it for everything about it (and Edit and Delete, where you may) */
+.pf-expandable { display: block; padding: 0; }
+.pf-expandable summary { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; cursor: pointer; list-style: none; border-radius: 10px; }
+.pf-expandable summary::-webkit-details-marker { display: none; }
+.pf-expandable summary:hover { background: var(--paper-2); }
 .pf-more { flex: none; font-size: 1.5rem; line-height: 1; color: var(--muted); transition: transform .15s; }
-.pf-editable details[open] .pf-more { transform: rotate(90deg); }
-.pf-game-actions { display: flex; justify-content: flex-end; gap: .35rem; padding: 0 .8rem .6rem; }
+.pf-expandable details[open] .pf-more { transform: rotate(90deg); }
+.pf-game-more { padding: 0 .8rem .7rem; border-top: 2px dashed var(--line-soft); }
+.pf-game-more .result-list { margin-top: .7rem; grid-template-columns: auto auto max-content 1fr auto; }
+.pf-game-more .coop-outcome { margin-top: .7rem; }
+.rl-score { grid-column: 5; justify-self: end; font-size: .8rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pf-facts { display: grid; gap: .45rem; margin: .8rem 0 0; font-size: .88rem; }
+.pf-facts > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .5rem; }
+.pf-facts dt { font-weight: 700; color: var(--muted); }
+.pf-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pf-facts a { color: var(--blue); font-weight: 700; }
+.pf-facts .game-choices { margin-top: 0; }
+.pf-game-more .notes { margin-top: .7rem; }
+.pf-game-actions { display: flex; justify-content: flex-end; gap: .35rem; padding-top: .7rem; }
 .pf-together { font-weight: 700; font-size: .9rem; }
 .pf-actions { margin: -.25rem 0 .25rem; }

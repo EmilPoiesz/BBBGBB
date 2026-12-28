@@ -483,7 +483,9 @@ test('remove a player you added: their games stay, with their name; Remove frien
   assert.match(page.dialogs.at(-1), /^Remove Xavier\?\n\nXavier played in 1 recorded game\. Those games stay as they are, with Xavier’s name in them, so nobody’s history or standings change\./);
   assert.equal(await page.evaluate(() => location.hash), '#home');
   assert.deepEqual(await friends(), ['Ada']);
-  assert.match(await page.locator('.pf-game', { hasText: 'Azul' }).first().innerText(), /with Xavier/, 'still in the game, by name');
+  const azul = page.locator('.pf-game', { hasText: 'Azul' }).first();
+  await azul.locator('summary').click();
+  assert.match(await azul.locator('.result-list').innerText(), /Xavier/, 'still in the game, by name');
   assert.equal((await db.query(`select removed from public.people where id = 'p-xav'`)).rows[0].removed, true);
   await go(page, '#record');
   while (await page.locator('[data-role="tournament"]:checked').count()) {
@@ -521,4 +523,45 @@ test('as admin, Friends is your own friends (and you can ask anyone who joined)'
   await page.waitForTimeout(600);
   assert.match(await page.locator('#find-results').innerText(), /Ben\s+In your friends/);
   assert.deepEqual(page.errors, []);
+});
+
+test('a game in My games history opens to everything about it: everyone’s place, what it counted for, who recorded it', async () => {
+  // An imported game of Azul (Ada 1st, Ben 2nd, Cleo 3rd, with turn order) for Weekend and the league, given a note.
+  await db.as(ada.id, `update public.plays set notes = 'A close one' where id = 'r-1'`);
+  const page = await as(ada, '?db=test#mygames');
+  await page.waitForSelector('.pf-expandable');
+  const row = page.locator('.pf-game', { hasText: '20 Dec' }).filter({ hasText: 'Azul' });
+  // Closed: her place, the game, when and what for; not who else played.
+  assert.equal((await row.locator('summary .muted').innerText()).trim(), '20 Dec · Weekend & Season · Season 1');
+  assert.equal(await row.locator('.pf-game-more').isVisible(), false);
+  await row.locator('summary').click();
+  const results = (await row.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(results, ['1 2 A Ada 1.00', '2 1 B Ben 2.50', '3 3 C Cleo 4.00'], 'everyone (place, turn), with the 1–4 score each counts as');
+  const facts = Object.fromEntries(
+    await row.locator('.pf-facts > div').evaluateAll((divs) => divs.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').innerText.replace(/\s+/g, ' ').trim()]))
+  );
+  assert.deepEqual(facts, {
+    Played: 'Sun, 20 Dec 2026',
+    'Counted for': 'Weekend · game 1, you 1st after it Season · Season 1 · game 1, you 1st after it',
+    Recorded: 'from the old data file', // (on the live site: by the admin, as its migration made them)
+  });
+  assert.equal(await row.locator('.pf-facts a').first().getAttribute('href'), '#tournament/t-weekend');
+  assert.equal(await row.locator('.notes').innerText(), '“A close one”');
+  assert.deepEqual(await row.locator('.pf-game-actions button').allTextContents(), ['Edit', 'Delete']);
+
+  // A game recorded on the site: who and when.
+  await recordGame(page, { tournament: 'Weekend', game: 'Root', places: { Ada: 1, Dev: 2 }, others: ['Ben', 'Cleo', 'Eli', 'Fay'] });
+  await go(page, '#mygames');
+  const root = page.locator('.pf-game', { hasText: 'Root' }).first();
+  await root.locator('summary').click();
+  assert.match(await root.locator('.pf-facts').innerText(), /Recorded\s+by you, \d{1,2} \w{3} \d{4}, \d{2}:\d{2}/);
+  // Ben opens a game he played but didn't record: everything, but no Edit or Delete.
+  const bens = await as(ben, '?db=test#mygames');
+  await bens.waitForSelector('.pf-expandable');
+  const his = bens.locator('.pf-game', { hasText: 'Azul' }).first();
+  await his.locator('summary').click();
+  assert.ok((await his.locator('.result-list li').count()) >= 2);
+  assert.equal(await his.locator('.pf-game-actions').count(), 0);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual([...page.errors, ...bens.errors], []);
 });
