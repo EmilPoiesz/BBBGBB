@@ -139,18 +139,19 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne', 'Root']);
   assert.match(await page.locator('.lib-kind').innerText(), /Board games\s+2\s+Card games\s+0/, 'her board games; she has played no card games');
   assert.equal(await page.locator('.lib-card button.fav-btn').count(), 0, 'no hearts of yours to tap on someone else’s library');
-  // Cleo has no login, so Ada looks after her library: a new game is Cleo's.
+  // Cleo has no login, so Ada looks after her library: a new game is Cleo's copy (no asking).
   await page.click('[data-action="add-game"]');
   await page.waitForSelector('#game-dialog[open]');
-  const ticked = await page.locator('#owner-options input:checked').evaluateAll((els) => els.map((e) => e.closest('label').innerText.trim()));
-  assert.deepEqual(ticked.map((t) => t.replace(/\s+/g, ' ').replace(/^\S+ /, '')), ['Cleo']);
+  assert.equal((await page.locator('#own-copy .own-copy-who').innerText()).replace(/^\S+\s+/, ''), 'Cleo’s copy');
+  assert.equal(await page.locator('#owner-options').isVisible(), false, 'no giving it to just anyone');
   await page.click('#game-dialog [data-action="close-dialog"]');
 
-  // Ben has joined: only the copy he shares with Ada can be edited, and nothing can be added for him.
+  // Ben has joined: only the copy he shares with Ada can be edited, and games are suggested to him, not added.
   const ben = await as(ada, '?db=test#library/p-ben');
   await ben.waitForSelector('.lib-card');
   assert.deepEqual(await ben.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Pairs Game']);
   assert.equal(await ben.locator('[data-action="add-game"]').count(), 0);
+  assert.equal(await ben.locator('[data-action="suggest-game"]').textContent(), '+ Suggest a game');
   assert.equal(await ben.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').count(), 1);
   assert.equal(await ben.locator('.lib-card', { hasText: 'Pairs Game' }).locator('[data-action="edit-game"]').count(), 0);
   assert.equal(await overflow(ben), 0);
@@ -345,32 +346,102 @@ test('a player’s lists: themselves, players they added, and joined players the
   assert.deepEqual([...page.errors, ...admin.errors], []);
 });
 
-test('a shared box: add a joined player you play with as co-owner; once saved, only they take themselves off', async () => {
+test('a shared box: your copy, co-owned with a friend who has joined once they say yes; then only they take themselves off', async () => {
   const page = await as(ben, '?db=test#mylibrary');
   await page.waitForSelector('.view-head');
   await page.click('[data-action="add-game"]');
   await page.waitForSelector('#game-dialog[open]');
   await page.fill('#game-form [name="name"]', 'Catan');
-  const adaOpt = page.locator('#owner-options label.owner-opt', { hasText: 'Ada' }).locator('input');
-  assert.equal(await adaOpt.isDisabled(), false, 'Ada has joined and plays with Ben: he can add her');
-  await adaOpt.check();
-  const copyRow = page.locator('#copy-options .copy-row', { has: page.locator('.copy-name', { hasText: /^Ada$/ }) });
-  assert.match(await copyRow.locator('select option:checked').textContent(), /Shares with Ben/, 'his box, shared');
-  assert.equal(await copyRow.locator('select').isDisabled(), true);
-
-  await page.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input').uncheck();
-  await page.click('#game-form button[type="submit"]');
-  assert.match(await page.locator('#game-error').textContent(), /Ada can share your copy, not get one of their own: tick yourself too\./);
-  await page.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input').check();
+  assert.equal((await page.locator('#own-copy .own-copy-who').innerText()).replace(/^\S+\s+/, ''), 'Your copy');
+  const adaOpt = page.locator('#own-copy label.owner-opt', { hasText: 'Ada' });
+  assert.match(await adaOpt.innerText(), /asks them/i);
+  await adaOpt.locator('input').check();
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
-  const copies = (await db.query(`select c.id, array_agg(o.person_id order by o.person_id) owners from public.copies c
-      join public.copy_owners o on o.copy_id = c.id join public.games g on g.id = c.game_id where g.name = 'Catan' group by c.id`)).rows;
-  assert.deepEqual(copies.map((c) => c.owners), [['p-ada', 'p-ben']], 'one copy, co-owned');
-
+  assert.match(await toast(page), /Catan added to the library\. Asked Ada to confirm\./);
+  const owners = async () => (await db.query(`select array_agg(o.person_id order by o.person_id) owners from public.copies c
+      join public.copy_owners o on o.copy_id = c.id join public.games g on g.id = c.game_id where g.name = 'Catan' group by c.id`)).rows.map((c) => c.owners);
+  assert.deepEqual(await owners(), [['p-ben']], 'his copy; Ada not yet');
   await page.locator('.lib-card', { hasText: 'Catan' }).locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-dialog[open]');
-  assert.equal(await page.locator('#owner-options label.owner-opt', { hasText: 'Ada' }).locator('input').isDisabled(), true, 'saved: hers to take off');
+  assert.match(await page.locator('#own-copy label.owner-opt', { hasText: 'Ada' }).innerText(), /asked/i);
+  await page.click('#game-dialog [data-action="close-dialog"]');
+
+  // Ada says yes, on her page: now it's one box, shared.
+  const adas = await as(ada, '?db=test#home');
+  await adas.waitForSelector('.pf-request');
+  assert.match((await adas.locator('.pf-request', { hasText: 'Catan' }).innerText()).replace(/\s+/g, ' '), /Ben says you co-own a copy of Catan with them\. Yes, we do No/);
+  await adas.locator('.pf-request', { hasText: 'Catan' }).locator('[data-action="request-yes"]').click();
+  await adas.waitForTimeout(500);
+  assert.match(await toast(adas), /You and Ben co-own Catan now\./);
+  assert.deepEqual(await owners(), [['p-ada', 'p-ben']]);
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  await page.locator('.lib-card', { hasText: 'Catan' }).locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  assert.equal(await page.locator('#own-copy label.owner-opt', { hasText: 'Ada' }).locator('input').isDisabled(), true, 'on it: hers to take off');
+  assert.deepEqual([...page.errors, ...adas.errors], []);
+});
+
+test('suggest a game for a friend who has joined: one on BBBGBB, or a new one; they add it, change it first, or say no', async () => {
+  const page = await as(ada, '?db=test#library/p-ben');
+  await page.waitForSelector('.lib-card');
+  await page.click('[data-action="suggest-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  assert.equal(await page.locator('#game-dialog-title').textContent(), 'Suggest a game for Ben');
+  assert.equal(await page.locator('#owner-fieldset').isVisible(), false);
+  assert.match(await page.locator('#suggest-note').textContent(), /Ben gets it on their page/);
+  assert.equal(await page.locator('#game-save').textContent(), 'Send suggestion');
+  // One already on BBBGBB: Suggest it, from what turns up as you type.
+  await page.fill('#game-form [name="name"]', 'roo');
+  await page.waitForSelector('#game-found [data-action="suggest-found"]');
+  await page.click('#game-found [data-action="suggest-found"]');
+  await page.waitForTimeout(500);
+  assert.match(await toast(page), /Suggested Root for Ben’s library\./);
+  // A new one: added to BBBGBB, then suggested.
+  await page.click('[data-action="suggest-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  await page.fill('#game-form [name="name"]', 'Everdell');
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForTimeout(600);
+  assert.match(await toast(page), /Suggested Everdell for Ben’s library\./);
+
+  const bens = await as(ben, '?db=test#home');
+  await bens.waitForSelector('.pf-request');
+  const request = (game) => bens.locator('.pf-request', { hasText: game });
+  assert.match((await request('Root').innerText()).replace(/\s+/g, ' '), /Ada suggests Root for your library\. Add it Change & add No thanks/);
+  await request('Root').locator('[data-action="request-yes"]').click();
+  await bens.waitForTimeout(500);
+  assert.match(await toast(bens), /Root is in your library now\./);
+  assert.equal(Number((await db.query(`select count(*) n from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-root' and o.person_id = 'p-ben'`)).rows[0].n), 1);
+  await request('Everdell').locator('[data-action="request-no"]').click();
+  await bens.waitForTimeout(500);
+  // Change & add: in his library, then open to fit his.
+  await db.value(ada.id, 'select public.suggest_game($1, $2)', ['g-wing', 'p-ben']);
+  await bens.reload();
+  await bens.waitForSelector('.pf-request');
+  await request('Wingspan').locator('[data-action="request-change-add"]').click();
+  await bens.waitForSelector('#game-dialog[open]');
+  assert.equal(await bens.locator('#game-dialog-title').textContent(), 'Edit Wingspan');
+  assert.equal((await bens.locator('#own-copy .own-copy-who').innerText()).replace(/^\S+\s+/, ''), 'Your copy');
+  await bens.click('#game-dialog [data-action="close-dialog"]');
+  assert.equal(Number((await db.query(`select count(*) n from public.games where name = 'Everdell'`)).rows[0].n), 0, 'made just for it, owned by nobody: gone');
+  assert.match(await page.reload().then(() => page.waitForSelector('.lib-card')).then(() => page.locator('.lib-grid').innerText()), /Root/, 'in Ben’s library');
+  assert.deepEqual([...page.errors, ...bens.errors], []);
+});
+
+test('Remove from my library: the copy goes from yours; whoever shares it keeps it', async () => {
+  const page = await as(ada, '?db=test#mylibrary');
+  await page.waitForSelector('.lib-card');
+  await page.locator('.lib-card', { hasText: 'Wingspan' }).locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  assert.match(await page.locator('#own-copy').innerText(), /Also: Dev’s copy/, 'others’ copies: theirs');
+  await page.click('[data-action="remove-from-library"]');
+  await page.waitForTimeout(500);
+  assert.match(page.dialogs.at(-1), /^Remove Wingspan from your library\?/);
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul']);
+  const owners = (await db.query(`select o.person_id from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-wing'`)).rows.map((r) => r.person_id);
+  assert.deepEqual(owners, ['p-dev'], 'Dev keeps his');
   assert.deepEqual(page.errors, []);
 });
 

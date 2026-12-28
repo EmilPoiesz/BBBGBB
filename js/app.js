@@ -3268,7 +3268,13 @@ function renderLibrary(root, { owner = null } = {}) {
         ${back}
         <h1>${own ? (mine ? 'My games library' : `${esc(playerName(own))}’s games library`) : 'Game library'}</h1>
       </div>
-      ${!own || canManagePerson(own) ? `<button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>` : ''}
+      ${
+        !own || canManagePerson(own)
+          ? `<button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>`
+          : state.mode === 'db' && isClaimed(own) && myPerson() && !cards
+            ? `<button class="btn primary needs-edit" data-action="suggest-game">+ Suggest a game</button>` // theirs to say yes to
+            : ''
+      }
     </div>
     <div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
       <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
@@ -4207,9 +4213,12 @@ function gameFoundHTML(list) {
       const players = g.min_players && g.max_players ? (g.min_players === g.max_players ? `${g.min_players} players` : `${g.min_players}–${g.max_players} players`) : '';
       const facts = [players, g.play_time ? `~${g.play_time} min` : '', g.family ? `${g.family} family` : '', g.coop ? 'Co-op' : ''].filter(Boolean).join(' · ');
       const pic = g.image ? `<img class="gf-img" src="${esc(g.image)}" alt="" loading="lazy">` : `<span class="gf-img">${esc(initials(g.name))}</span>`;
-      return `<li class="find-row gf-row">${pic}<span class="find-name">${esc(g.name)}${facts ? `<span class="muted small">${esc(facts)}</span>` : ''}</span><span class="find-act">${
-        have ? '<span class="muted small">In the library</span>' : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">Add to ${whose} library</button>`
-      }</span></li>`;
+      const act = have
+        ? '<span class="muted small">In the library</span>'
+        : dialogMode === 'suggest'
+          ? `<button type="button" class="btn small primary" data-action="suggest-found" data-id="${esc(g.id)}">Suggest it</button>`
+          : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">Add to ${whose} library</button>`;
+      return `<li class="find-row gf-row">${pic}<span class="find-name">${esc(g.name)}${facts ? `<span class="muted small">${esc(facts)}</span>` : ''}</span><span class="find-act">${act}</span></li>`;
     })
     .join('')}</ul><p class="muted small">Not one of these? Fill in the rest below.</p>`;
 }
@@ -4256,12 +4265,23 @@ function setDialogKind(kind) {
   if (!state.editingGameId) $('#game-dialog-title').textContent = kind === 'cards' ? 'Add a card game' : 'Add a game';
 }
 
-function openGameDialog(id = null, kind = 'board', owner = null) {
+function openGameDialog(id = null, kind = 'board', owner = null, { suggest = false } = {}) {
   const form = $('#game-form');
   const game = id ? gameById(id) : null;
+  // In the shared database the dialog is about one library: a copy there (yours, or a player's you look after, who
+  // hasn't joined), with who co-owns it; or a game to suggest for someone who has joined; or, editing a game in nobody's
+  // library you look after, just its details. Without the database (local test mode): every owner, as before.
+  dialogMode = 'all';
+  dialogOwner = null;
+  if (suggest) dialogMode = 'suggest';
+  else if (state.mode === 'db') {
+    const candidates = [owner, state.libOwner, myPerson()].filter((p) => p && canManagePerson(p));
+    dialogOwner = game ? candidates.find((p) => ownersOf(game).includes(p)) ?? ownersOf(game).find(canManagePerson) ?? null : candidates[0] ?? null;
+    dialogMode = dialogOwner ? 'library' : 'details';
+  }
   // A new game belongs to whose library it's added in, else to you (in the shared database); either can be unticked.
-  const firstOwner = owner ?? myPerson();
-  gameFor = firstOwner;
+  const firstOwner = dialogMode === 'library' ? dialogOwner : owner ?? myPerson();
+  gameFor = suggest ? owner : firstOwner;
   $('#game-found').hidden = true;
   $('#game-found').innerHTML = '';
   const owners = new Set(game ? ownersOf(game) : firstOwner ? [firstOwner] : []);
@@ -4314,6 +4334,22 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   dialogCopy = new Map();
   (game ? copiesOf(game) : []).forEach((copy, i) => copy.forEach((pid) => dialogCopy.set(pid, `c${i}`)));
   renderCopyOptions();
+  // One library's copy, or a suggestion, or just the details: see above.
+  $('#owner-options').hidden = dialogMode !== 'all';
+  $('#own-copy').hidden = dialogMode !== 'library';
+  if (dialogMode === 'library') renderOwnCopy(game);
+  else $('#own-copy').innerHTML = '';
+  if (dialogMode !== 'all') {
+    $('#copy-options').hidden = true;
+    $('#copy-options').innerHTML = '';
+  }
+  $('#owner-fieldset').hidden = dialogMode === 'suggest' || dialogMode === 'details';
+  $('#game-form .game-kind').hidden = dialogMode === 'suggest'; // card games are nobody's to suggest
+  $('#suggest-note').hidden = dialogMode !== 'suggest';
+  $('#suggest-note').textContent =
+    dialogMode === 'suggest' ? `${playerName(owner)} gets it on their page: they add it to their library (or change it first), or say no thanks.` : '';
+  if (dialogMode === 'suggest') $('#game-dialog-title').textContent = `Suggest a game for ${playerName(owner)}`;
+  $('#game-save').textContent = dialogMode === 'suggest' ? 'Send suggestion' : 'Save game';
   renderColorOptions();
   updateSectionCounts();
   $('#game-dialog').showModal();
@@ -4374,6 +4410,106 @@ function renderCopyOptions() {
   box.innerHTML = `<p class="copy-head"><span class="exp-label">Copies</span><strong>${copies.length} ${copies.length === 1 ? 'copy' : 'copies'}</strong><span class="muted small">A couple can share one</span></p>${rows.join('')}`;
 }
 
+/* ---------- The game dialog for one library: whose copy, and who co-owns it ---------- */
+let dialogMode = 'all'; // 'library' | 'suggest' | 'details' | 'all' (see openGameDialog)
+let dialogOwner = null; // 'library': whose copy the dialog is about
+
+/** Your copy (or theirs), who co-owns it with you (your players straight away; someone who has joined says yes first),
+ * other people's own copies (theirs to change), and Remove from my library. */
+function renderOwnCopy(game) {
+  const owner = dialogOwner;
+  const mine = owner === myPerson();
+  const copies = game ? copiesOf(game) : [];
+  const myCopy = copies.find((c) => c.includes(owner)) ?? [owner];
+  const others = copies.filter((c) => !c.includes(owner));
+  const asked = new Set((dbRows()?.requests ?? []).filter((r) => r.kind === 'coown' && r.direction === 'out' && r.game === game?.id).map((r) => r.person));
+  const candidates = listedPlayers(myCopy).filter((p) => p.id !== owner && (myCopy.includes(p.id) || canManagePerson(p.id) || canCoOwn(p.id)));
+  const tick = (p) => {
+    const on = myCopy.includes(p.id);
+    const joined = !canManagePerson(p.id);
+    const locked = joined && (on || asked.has(p.id)); // on it: only they take themselves off; asked: up to them now
+    const tag = !joined ? '' : on ? '' : asked.has(p.id) ? ' <em class="twin-tag">asked</em>' : ' <em class="twin-tag">asks them</em>';
+    return `<label class="owner-opt ${locked ? 'is-off' : ''}"${locked && on ? ` title="Only ${esc(p.name)} can take themselves off"` : ''}><input type="checkbox" name="coowners" value="${esc(p.id)}" ${
+      on || asked.has(p.id) ? 'checked' : ''
+    } ${locked ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}${tag}</span></label>`;
+  };
+  $('#own-copy').innerHTML = `<p class="own-copy-who">${avatar(owner, 'sm')}<strong>${mine ? 'Your copy' : `${esc(playerName(owner))}’s copy`}</strong></p>
+    ${
+      candidates.length
+        ? `<p class="exp-label">Co-owned with <span class="muted">(one box, shared)</span></p><div class="owner-options">${candidates.map(tick).join('')}</div>
+      <p class="muted small">Someone who has joined gets asked first; it’s in their library once they say yes.</p>`
+        : ''
+    }
+    ${others.length ? `<p class="muted small">Also: ${esc(others.map((c) => `${joinNames(c.map(playerName))}’s copy`).join(' · '))}</p>` : ''}
+    ${
+      game && ownersOf(game).includes(owner)
+        ? `<button type="button" class="btn small ghost danger" data-action="remove-from-library" data-id="${esc(game.id)}">Remove from ${mine ? 'my' : `${esc(playerName(owner))}’s`} library</button>`
+        : ''
+    }`;
+}
+
+/** What the dialog's copy comes to: the game's copies (others' untouched), and who to ask to confirm they co-own it. */
+function ownCopyPlan(game) {
+  const owner = dialogOwner;
+  const copies = game ? copiesOf(game) : [];
+  const before = copies.find((c) => c.includes(owner)) ?? [];
+  const others = copies.filter((c) => c !== before);
+  const ticked = [...document.querySelectorAll('#own-copy input[name="coowners"]:checked:not(:disabled)')].map((el) => el.value);
+  const joinedOn = before.filter((id) => id !== owner && !canManagePerson(id)); // only they take themselves off
+  const mine = [owner, ...ticked.filter((id) => canManagePerson(id)), ...joinedOn];
+  const all = [...others, mine];
+  return { owners: [...new Set(all.flat())], sharedCopies: all.filter((c) => c.length > 1), invite: ticked.filter((id) => !canManagePerson(id)) };
+}
+
+/** Ask the friends ticked as co-owners to confirm, now the copy is saved. */
+async function inviteCoowners(gameId, owner, people) {
+  if (!people.length) return '';
+  const rows = dbRows();
+  const copy = rows.copies.filter((c) => c.game_id === gameId).find((c) => rows.copy_owners.some((o) => o.copy_id === c.id && o.person_id === owner));
+  if (!copy) return '';
+  for (const person of people) await db.inviteCoowner(copy.id, person);
+  await refreshFromDatabase();
+  return ` Asked ${joinNames(people.map(playerName))} to confirm.`;
+}
+
+/** Take a game off a library (yours, or a player's you look after); anyone sharing the copy keeps it. */
+async function removeFromLibrary(gameId) {
+  const g = gameById(gameId);
+  const owner = dialogOwner;
+  if (!g || !owner) return;
+  const copy = copiesOf(g).find((c) => c.includes(owner)) ?? [];
+  const rest = copy.filter((id) => id !== owner);
+  const whose = owner === myPerson() ? 'your' : `${playerName(owner)}’s`;
+  if (!confirm(`Remove ${g.name} from ${whose} library?${rest.length ? ` ${joinNames(rest.map(playerName))} keep${rest.length === 1 ? 's' : ''} the copy.` : ''}`)) return;
+  const copies = copiesOf(g).map((c) => c.filter((id) => id !== owner)).filter((c) => c.length);
+  const saved = await persist(`Remove ${g.name} from ${playerName(owner)}’s library`, (data) => {
+    const x = data.library.find((y) => y.id === gameId);
+    if (!x) return;
+    x.owners = [...new Set(copies.flat())];
+    x.sharedCopies = copies.filter((c) => c.length > 1);
+    if (!x.owners.length) delete x.owners;
+    if (!x.sharedCopies.length) delete x.sharedCopies;
+  });
+  if (!saved) return;
+  $('#game-dialog').close();
+  toast(`${g.name} is off ${whose} library.`);
+  render();
+}
+
+/** Send the suggestion: an existing game, or the one just added for it. */
+async function sendSuggestion(gameId, name) {
+  const friend = gameFor;
+  try {
+    await db.suggestGame(gameId, friend);
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  $('#game-dialog').close();
+  await refreshFromDatabase();
+  render();
+  toast(`Suggested ${name} for ${playerName(friend)}’s library.`);
+}
+
 async function saveGameFromDialog() {
   const f = $('#game-form').elements;
   const num = (el) => (el.value === '' ? undefined : Math.max(1, Math.round(Number(el.value))));
@@ -4382,11 +4518,17 @@ async function saveGameFromDialog() {
   const maxPlayers = num(f.maxPlayers);
   const duplicate = state.data.library.some((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== state.editingGameId);
 
+  // Suggesting a game that's already on BBBGBB (same name): that one.
+  if (dialogMode === 'suggest' && name) {
+    const existing = state.data.library.find((g) => sameName(g.name, name) && !isCardGame(g));
+    if (existing) return sendSuggestion(existing.id, existing.name);
+  }
+
   const expansions = readList(editorFor('expansion'));
   const roles = readList(editorFor('role'));
   const setup = readSetup();
 
-  const loneCoOwner = dialogCopies().find((copy) => !copy.some((id) => canManagePerson(id)) && copy.some((id) => canCoOwn(id) && !ownersAtOpen.has(id)));
+  const loneCoOwner = dialogMode !== 'all' ? null : dialogCopies().find((copy) => !copy.some((id) => canManagePerson(id)) && copy.some((id) => canCoOwn(id) && !ownersAtOpen.has(id)));
   const problem = !name
     ? 'Give the game a name.'
     : loneCoOwner
@@ -4411,6 +4553,8 @@ async function saveGameFromDialog() {
 
   const typedLink = f.imageUrl.value.trim();
   const cards = f.kind.value === 'cards';
+  const editing = state.editingGameId ? gameById(state.editingGameId) : null;
+  const plan = !cards && dialogMode === 'library' ? ownCopyPlan(editing) : null;
   const typedFamily = f.family.value.trim();
   const family = families().find((x) => x.toLowerCase() === typedFamily.toLowerCase()) ?? typedFamily; // "bohnanza" joins Bohnanza
   const fields = {
@@ -4428,8 +4572,8 @@ async function saveGameFromDialog() {
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
-    owners: cards ? [] : dialogOwners(),
-    sharedCopies: cards ? [] : dialogCopies().filter((c) => c.length > 1),
+    owners: cards || dialogMode === 'suggest' ? [] : plan ? plan.owners : dialogMode === 'details' ? ownersOf(editing) : dialogOwners(),
+    sharedCopies: cards || dialogMode === 'suggest' ? [] : plan ? plan.sharedCopies : dialogMode === 'details' ? editing?.sharedCopies ?? [] : dialogCopies().filter((c) => c.length > 1),
     expansions: cards ? [] : expansions.names,
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
@@ -4468,10 +4612,17 @@ async function saveGameFromDialog() {
     }
   });
   if (!saved) return; // the dialog stays open, so nothing typed is lost
+  if (dialogMode === 'suggest') return sendSuggestion(id, name); // added to BBBGBB just now: suggest it
+  let asked = '';
+  try {
+    if (plan) asked = await inviteCoowners(id, dialogOwner, plan.invite);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 
   const backToRecord = state.returnToRecord && draft;
   $('#game-dialog').close();
-  toast(isNew ? `${name} added to the library.` : `${name} updated.`);
+  toast(`${isNew ? `${name} added to the library.` : `${name} updated.`}${asked}`);
   state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
   if (state.libOwner) {
     state.myKind = state.libKind;
@@ -5652,19 +5803,34 @@ function gameRequestsHTML() {
   const outgoing = requestsOf('out');
   if (!incoming.length && !outgoing.length) return '';
   const note = (r) => (r.note ? `<span class="rq-note">“${esc(r.note)}”</span>` : '');
+  const buttons = (...list) => `<span class="btn-row tight">${list.join('')}</span>`;
+  const yes = (r, label) => `<button type="button" class="btn small primary" data-action="request-yes" data-id="${r.id}">${label}</button>`;
+  const no = (r, label = 'No thanks') => `<button type="button" class="btn small ghost" data-action="request-no" data-id="${r.id}">${label}</button>`;
+  const asking = {
+    share: (r) => `<strong>${esc(r.name)}</strong> asks to share your copy of <strong>${esc(r.game_name)}</strong>.${note(r)}`,
+    change: (r) => `<strong>${esc(r.name)}</strong> suggests a change to <strong>${esc(r.game_name)}</strong>:${note(r)}`,
+    add: (r) => `<strong>${esc(r.name)}</strong> suggests <strong>${esc(r.game_name)}</strong> for your library.${note(r)}`,
+    coown: (r) => `<strong>${esc(r.name)}</strong> says you co-own a copy of <strong>${esc(r.game_name)}</strong> with them.`,
+  };
+  const answers = {
+    share: (r) => buttons(yes(r, 'Share it'), no(r)),
+    change: (r) => buttons(`<button type="button" class="btn small primary" data-action="edit-game" data-id="${esc(r.game)}">Edit ${esc(r.game_name)}</button>`, yes(r, 'Done').replace('btn small primary', 'btn small ghost')),
+    add: (r) => buttons(yes(r, 'Add it'), `<button type="button" class="btn small" data-action="request-change-add" data-id="${r.id}" data-game="${esc(r.game)}">Change &amp; add</button>`, no(r)),
+    coown: (r) => buttons(yes(r, 'Yes, we do'), no(r, 'No')),
+  };
+  const waiting = {
+    share: (r) => `Asked ${esc(r.name)} to share ${esc(r.game_name)}`,
+    change: (r) => `Suggested a change to ${esc(r.game_name)} to ${esc(r.name)}`,
+    add: (r) => `Suggested ${esc(r.game_name)} for ${esc(r.name)}’s library`,
+    coown: (r) => `Asked ${esc(r.name)} to confirm they co-own ${esc(r.game_name)}`,
+  };
   return `<section class="pf-requests">${incoming
-    .map((r) =>
-      r.kind === 'share'
-        ? `<div class="pf-request">${foundAvatar(r)}<span><strong>${esc(r.name)}</strong> asks to share your copy of <strong>${esc(r.game_name)}</strong>.${note(r)}</span>
-        <span class="btn-row tight"><button type="button" class="btn small primary" data-action="request-yes" data-id="${r.id}">Share it</button>
-        <button type="button" class="btn small ghost" data-action="request-no" data-id="${r.id}">No thanks</button></span></div>`
-        : `<div class="pf-request">${foundAvatar(r)}<span><strong>${esc(r.name)}</strong> suggests a change to <strong>${esc(r.game_name)}</strong>:${note(r)}</span>
-        <span class="btn-row tight"><button type="button" class="btn small primary" data-action="edit-game" data-id="${esc(r.game)}">Edit ${esc(r.game_name)}</button>
-        <button type="button" class="btn small ghost" data-action="request-yes" data-id="${r.id}">Done</button></span></div>`
-    )
+    .filter((r) => asking[r.kind])
+    .map((r) => `<div class="pf-request">${foundAvatar(r)}<span>${asking[r.kind](r)}</span>${answers[r.kind](r)}</div>`)
     .join('')}${outgoing
+    .filter((r) => waiting[r.kind])
     .map(
-      (r) => `<p class="pf-asked muted small">${r.kind === 'share' ? `Asked ${esc(r.name)} to share ${esc(r.game_name)}` : `Suggested a change to ${esc(r.game_name)} to ${esc(r.name)}`} (waiting).
+      (r) => `<p class="pf-asked muted small">${waiting[r.kind](r)} (waiting).
         <button type="button" class="link-btn" data-action="request-cancel" data-id="${r.id}">Cancel</button></p>`
     )
     .join('')}</section>`;
@@ -5686,9 +5852,20 @@ async function requestAction(kind, el) {
       if (!note.trim()) return toast('Say what should change.', 'error');
       await db.suggestChange(id, note.trim());
       toast(`Sent to the owners of ${gameName(id)}.`);
-    } else if (kind === 'yes') {
+    } else if (kind === 'yes' || kind === 'change-add') {
       const result = await db.answerRequest(Number(id), true);
-      toast(result === 'shared' ? `You and ${r?.name} share ${r?.game_name} now.` : 'Marked as done.');
+      toast(
+        result === 'shared' ? `You and ${r?.name} share ${r?.game_name} now.`
+          : result === 'added' ? `${r?.game_name} is in your library now.`
+          : result === 'coowned' ? `You and ${r?.name} co-own ${r?.game_name} now.`
+          : 'Marked as done.'
+      );
+      if (kind === 'change-add') {
+        // Added: now change it to fit yours.
+        await refreshFromDatabase();
+        render();
+        return openGameDialog(el.dataset.game, 'board', myPerson());
+      }
     } else if (kind === 'no') {
       await db.answerRequest(Number(id), false);
       toast(`Said no thanks to ${r?.name}.`);
@@ -6159,7 +6336,18 @@ document.addEventListener('click', async (e) => {
     case 'request-yes':
     case 'request-no':
     case 'request-cancel':
+    case 'request-change-add':
       requestAction(el.dataset.action.replace('request-', ''), el);
+      break;
+    case 'suggest-game':
+      state.returnToRecord = false;
+      openGameDialog(null, 'board', state.libOwner, { suggest: true });
+      break;
+    case 'suggest-found':
+      sendSuggestion(id, gameById(id)?.name ?? 'It');
+      break;
+    case 'remove-from-library':
+      removeFromLibrary(id);
       break;
     case 'find-add-new': {
       const name = $('#find-q').value.trim();

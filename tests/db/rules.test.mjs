@@ -109,19 +109,24 @@ test('the tournaments from before count as started by the group’s admin', asyn
   assert.deepEqual(started.filter((id) => ['s-season', 't-old', 't-weekend'].includes(id)), ['s-season', 't-old', 't-weekend']);
 });
 
-test('sharing a copy: add a joined player you play with to a copy of yours; only they take themselves off', async () => {
+test('sharing a copy: someone who has joined confirms they co-own it; once on it, only they take themselves off', async () => {
   await db.as(ben, `insert into public.copies (id, game_id) values ('cp-share', 'g-pairs')`);
-  await db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-share', $1), ('cp-share', $2)`, [ids.Ada, ids.Ben]);
+  await db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-share', $1)`, [ids.Ben]);
+  await assert.rejects(db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-share', $1)`, [ids.Ada]), /row-level security/, 'not straight onto it: she’s joined');
+  assert.equal(await db.value(ben, 'select public.invite_coowner($1, $2)', ['cp-share', ids.Ada]), 'asked');
+  const req = (await db.loadAll(ada)).requests.find((r) => r.kind === 'coown');
+  assert.equal(await db.value(ada, 'select public.answer_request($1, true)', [req.id]), 'coowned');
   const owners = async () => (await db.query(`select person_id from public.copy_owners where copy_id = 'cp-share' order by person_id`)).rows.map((r) => r.person_id);
-  assert.deepEqual(await owners(), [ids.Ada, ids.Ben].sort(), 'one box, shared with Ada (who has joined)');
+  assert.deepEqual(await owners(), [ids.Ada, ids.Ben].sort(), 'one box, shared with Ada, once she said yes');
   assert.equal((await db.as(ben, `delete from public.copy_owners where copy_id = 'cp-share' and person_id = $1`, [ids.Ada])).affectedRows, 0, 'Ben can’t take her off');
   assert.equal((await db.as(ada, `delete from public.copy_owners where copy_id = 'cp-share' and person_id = $1`, [ids.Ada])).affectedRows, 1, 'she can');
   const zed = await db.login();
   const { person: z } = await db.value(zed, 'select public.start_player($1)', ['Zed']);
-  await assert.rejects(db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-share', $1)`, [z]), /row-level security/, 'not someone he doesn’t play with');
+  await assert.rejects(db.value(ben, 'select public.invite_coowner($1, $2)', ['cp-share', z]), /someone you play with/, 'not someone he doesn’t play with');
   await db.as(ada, `insert into public.copies (id, game_id) values ('cp-adas', 'g-root')`);
   await db.as(ada, `insert into public.copy_owners (copy_id, person_id) values ('cp-adas', $1)`, [ids.Ada]);
   await assert.rejects(db.as(ben, `insert into public.copy_owners (copy_id, person_id) values ('cp-adas', $1)`, [ids.Ben]), /row-level security/, 'nobody puts themselves on someone else’s box');
+  await assert.rejects(db.value(ben, 'select public.invite_coowner($1, $2)', ['cp-adas', ids.Ada]), /That copy isn’t yours/);
 });
 
 test('games recorded before the move count as recorded by the group’s admin: theirs to edit, versions unchanged', async () => {

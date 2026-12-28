@@ -1241,6 +1241,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt { font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
+/* The game dialog for one library: whose copy, who co-owns it; a suggestion's note */
+.own-copy { display: grid; gap: .55rem; justify-items: start; }
+.own-copy p { margin: 0; }
+.own-copy-who { display: inline-flex; align-items: center; gap: .5rem; }
+.own-copy .owner-options { justify-self: stretch; }
+.suggest-note { margin: 0; padding: .7rem .9rem; border: 2px dashed var(--ink); border-radius: 12px; background: #fff; font-size: .9rem; }
 /* A game's colour: from its box, one of the set colours, or any */
 .color-options { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .color-opt { position: relative; display: inline-flex; align-items: center; gap: .45rem; cursor: pointer; }

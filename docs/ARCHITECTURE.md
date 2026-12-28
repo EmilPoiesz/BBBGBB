@@ -72,7 +72,8 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Remove a player who hasn't joined (in recorded games: they stay there by name) | No | The ones they added | Any in the group |
 | Take someone off their own lists (Remove friend) | No | Yes, for themselves | Same |
 | Rename a player, edit their library | No | Themselves, and unclaimed players in their groups | Same |
-| Add someone who has joined as co-owner of a copy (a shared box) | No | Into a copy of theirs, someone they play with; only that person takes themselves off ([migration](../supabase/migrations/20261231000005_co_owners.sql)) | Same |
+| Put someone on a copy (a shared box) | No | Into a copy of theirs (or of a player they look after): players they look after straight away; someone who has joined says yes to a request first, and then only they take themselves off ([migration](../supabase/migrations/20261231000015_suggest_and_coown.sql)) | Same |
+| Suggest a game for someone's library | No | Anyone they play with who has joined; they add it (or change it first), or say no | Same |
 | Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
 | Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
 | End a league's season and start the next, reopen one ended too soon | No | In the leagues they started | Any in the group |

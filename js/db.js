@@ -211,6 +211,10 @@ export const suggestChange = (game, note) => call('suggest_change', { game, note
 /** Answer a request to you: a share joins them to your copy; a change is done. */
 export const answerRequest = (request, accept) => call('answer_request', { request, accept }, 'answer it');
 export const cancelRequest = (request) => call('cancel_request', { request }, 'take it back');
+/** Suggest `game` for the library of `person` (who has joined): they add it, change it first, or say no. */
+export const suggestGame = (game, person, note = null) => call('suggest_game', { game, person, note }, 'suggest it');
+/** Ask `person` (who has joined) to confirm they co-own `copy` (yours, or of a player you look after). */
+export const inviteCoowner = (copy, person) => call('invite_coowner', { copy, person }, 'ask them');
 
 /* ---------- Merging players: the same person added twice ---------- */
 
