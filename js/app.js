@@ -3128,8 +3128,10 @@ async function drawSummary(s) {
 }
 
 let shared = null; // the summary in the Share dialog: { title, text, canvas }
+let shareKind = 'picture'; // what the Share dialog shows and sends: 'picture' or 'text' (the last one picked)
 
-/** Share: the summary picture, with Share… (phones: straight to WhatsApp and the like), Copy picture and Copy as text. */
+/** Share: the summary as a picture or as text (Picture | Text), with Share… (phones: straight to WhatsApp and the
+ * like) and Copy. */
 async function openShare(id) {
   const t = tournamentById(id);
   if (!t) return;
@@ -3138,16 +3140,33 @@ async function openShare(id) {
   shared = { title: s.title, text: summaryText(s), canvas };
   $('#share-preview').src = canvas.toDataURL('image/png');
   $('#share-preview').alt = `${s.title}: the leaderboard and its stats`;
-  const probe = new File([new Blob()], 'summary.png', { type: 'image/png' });
-  $('#share-dialog [data-action="share-send"]').hidden = !(navigator.canShare && navigator.canShare({ files: [probe] }));
+  $('#share-text').textContent = shared.text;
+  showShareKind();
   $('#share-dialog').showModal();
 }
+/** Picture or Text: its preview, and its buttons (Share… only where this phone or browser can send it). */
+function showShareKind() {
+  const text = shareKind === 'text';
+  $(`#share-dialog input[name="share-kind"][value="${shareKind}"]`).checked = true;
+  $('#share-preview').hidden = text;
+  $('#share-text').hidden = !text;
+  $('#share-dialog [data-action="share-copy-picture"]').hidden = text;
+  $('#share-dialog [data-action="share-copy-text"]').hidden = !text;
+  const probe = new File([new Blob()], 'summary.png', { type: 'image/png' });
+  $('#share-dialog [data-action="share-send"]').hidden = text ? !navigator.share : !(navigator.canShare && navigator.canShare({ files: [probe] }));
+}
+$('#share-dialog').addEventListener('change', (e) => {
+  if (e.target.name !== 'share-kind') return;
+  shareKind = e.target.value;
+  showShareKind();
+});
 const sharedBlob = () => new Promise((resolve) => shared.canvas.toBlob(resolve, 'image/png'));
 const sharedFileName = () => `${shared.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'summary'}.png`;
 
 async function shareSend() {
   if (!shared) return;
   try {
+    if (shareKind === 'text') return await navigator.share({ text: shared.text });
     const file = new File([await sharedBlob()], sharedFileName(), { type: 'image/png' });
     await navigator.share({ files: [file], title: shared.title });
   } catch (err) {
@@ -3161,9 +3180,9 @@ function shareCopyPicture() {
     navigator.clipboard
       .write([new ClipboardItem({ 'image/png': sharedBlob() })])
       .then(() => toast('Picture copied: paste it in the chat.'))
-      .catch(() => toast('This browser can’t copy pictures: try Share… or Copy as text.', 'error'));
+      .catch(() => toast('This browser can’t copy pictures: try Share…, or Text.', 'error'));
   } catch {
-    toast('This browser can’t copy pictures: try Share… or Copy as text.', 'error');
+    toast('This browser can’t copy pictures: try Share…, or Text.', 'error');
   }
 }
 function shareCopyText() {

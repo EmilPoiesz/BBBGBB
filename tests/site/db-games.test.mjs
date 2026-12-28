@@ -409,14 +409,23 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
     await page.waitForFunction((p) => new RegExp(p).test(document.querySelector('#toast').textContent), pattern.source, { timeout: 5000 });
     return toast(page);
   };
+  // Picture first: its preview and Copy picture. Text: the text as it'll be sent, and Copy text.
+  assert.equal(await page.locator('#share-text').isVisible(), false);
+  assert.equal(await page.locator('[data-action="share-copy-text"]').isVisible(), false);
+  await page.click('.share-kind label:has-text("Text")');
+  assert.equal(await page.locator('#share-preview').isVisible(), false);
+  assert.equal(await page.locator('[data-action="share-copy-picture"]').isVisible(), false);
+  const preview = await page.locator('#share-text').textContent();
   await page.click('[data-action="share-copy-text"]');
   assert.match(await said(/Copied|copy/), /Copied: paste it in the chat\./);
   const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(text, preview, 'what the preview shows is what’s copied');
   assert.equal(
     text,
     ['🎲 Weekend · 5 games', '🥇 Fay 1.00 🟩', '🥈 Ada 1.75 🟩⬛🟩', '🥉 Ben 2.25 🟨⬛🟩', '4️⃣ Cleo 4.00 ⬛⬛', '5️⃣ Dev 4.00 ⬛', 'Average place · BBBGBB'].join('\n'),
     'Wordle-style: a medal, the name, the number, a square for each of the last five games'
   );
+  await page.click('.share-kind label:has-text("Picture")');
   await page.click('[data-action="share-copy-picture"]');
   assert.match(await said(/Picture|pictures/), /Picture copied: paste it in the chat\./);
   const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((item) => item.types));
@@ -428,6 +437,7 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
   await page.waitForTimeout(200);
   await page.click('[data-action="share-summary"]');
   await page.waitForSelector('#share-dialog[open]');
+  await page.click('.share-kind label:has-text("Text")');
   await page.click('[data-action="share-copy-text"]');
   await page.waitForTimeout(200);
   const beaten = await page.evaluate(() => navigator.clipboard.readText());
@@ -437,6 +447,7 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
   await go(page, '#tournament/t-old');
   await page.click('[data-action="share-summary"]');
   await page.waitForSelector('#share-dialog[open]');
+  assert.equal(await page.locator('#share-text').isVisible(), true, 'Text, as picked last time');
   await page.click('[data-action="share-copy-text"]');
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ['🏁 Old cup · 1 game', '👑 Ada 1.00 🟩', '🥈 Ben 4.00 ⬛', 'Average place · BBBGBB'].join('\n'));
