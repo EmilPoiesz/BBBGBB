@@ -178,9 +178,10 @@ test('whoever started a league deletes its games, a season (the next ones move u
   const page = await as(ben, '?db=test#tournament/l-ben-1');
   await page.waitForSelector('.tp-games');
   // A game that counts only for his league is his to delete (and edit); one also in Weekend isn't.
-  const card = (day) => page.locator('.game-card', { hasText: new RegExp(`\\b${day} Dec 2026`) });
+  const card = (day) => page.locator('.tp-game', { hasText: new RegExp(`\\b${day} Dec · game`) });
   assert.equal(await card(3).locator('[data-action="delete-result"]').count(), 1);
   assert.equal(await card(2).locator('[data-action="delete-result"]').count(), 0, 'it also counts for Weekend');
+  await card(3).locator(':scope > details > summary').click();
   await card(3).locator('[data-action="delete-result"]').click();
   await page.waitForTimeout(400);
   assert.deepEqual(await plays(), ['r-s1a', 'r-s1b', 'r-s2a']);

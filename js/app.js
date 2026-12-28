@@ -770,23 +770,18 @@ function standingIn(t, personId) {
 }
 
 /** One of your games: your result, the game, when, what it counted for, and who else played. */
-function profileGameHTML(game, personId, { brief = false } = {}) {
+/** One of your games, closed: your place (✓ or ✗ for a co-op game), the game, who played, when and what for, like
+ * the games on a friend's or a tournament's page. How it went is in the details. */
+function profileGameHTML(game, personId) {
   const r = game.results.find((x) => x.playerId === personId);
-  // Co-op and solo games: ✓ or ✗ where the place would be, and what happened in the line below.
   const result = game.coop
     ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
     : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
-  const others = gamePlayers(game).filter((id) => id !== personId).map(playerName);
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
-  // brief (My games history, closed): just when and what for; how it went and who played are in the details.
-  const facts = brief
-    ? [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean)
-    : [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
-  return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">${profileGameInner(game, result, facts)}</li>`;
+  const facts = [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean);
+  return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}"><span class="pf-result">${result}</span>
+    <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
 }
-const profileGameInner = (game, result, facts) =>
-  `<span class="pf-result">${result}</span>
-    <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="muted">${esc(facts.join(' · '))}</span></span>`;
 
 function renderProfile(root) {
   const me = playerById(myPerson());
@@ -897,10 +892,12 @@ async function setPlayerView(on) {
    ========================================================================= */
 
 /** How a game you played together went between the two of you. */
-/** Who played a game you played together: them first, then the others by name, then you ("Angel, Inger & you"). */
-function togetherLine(game, them, me) {
-  const others = gamePlayers(game).filter((id) => id !== them && id !== me).map(playerName).sort((a, b) => a.localeCompare(b));
-  return joinNames([playerName(them), ...others, 'you']);
+/** Who played a game: `first` (a friend, on their page) first, then the others by name, then you ("Angel, Inger & you"). */
+function whoPlayed(game, first = null) {
+  const me = myPerson();
+  const players = gamePlayers(game);
+  const others = players.filter((id) => id !== first && id !== me).map(playerName).sort((a, b) => a.localeCompare(b));
+  return joinNames([...(first && players.includes(first) ? [playerName(first)] : []), ...others, ...(me && players.includes(me) ? ['you'] : [])]);
 }
 
 /** Head to head: in competitive games, how often each of you finished ahead. */
@@ -953,7 +950,7 @@ function renderFriend(root) {
     const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
     return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>
       <summary><span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
-        <span class="pf-together">${esc(togetherLine(g, them.id, me))}</span>
+        <span class="pf-together">${esc(whoPlayed(g, them.id))}</span>
         <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
       ${gameDetailsHTML(g, me)}
     </details></li>`;
@@ -1007,7 +1004,7 @@ function renderFriend(root) {
  * Edit and Delete. */
 /** One of your games in My games history: your place, the game, when and what for. Tap it for everything about it. */
 function myGameHTML(g, personId) {
-  const inner = profileGameHTML(g, personId, { brief: true }).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
+  const inner = profileGameHTML(g, personId).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
   return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>
     <summary>${inner}<span class="pf-more" aria-hidden="true">›</span></summary>
     ${gameDetailsHTML(g, personId)}
@@ -1017,15 +1014,16 @@ function myGameHTML(g, personId) {
 /** Everything about a game, opened from My games history: everyone's place (and score on the 1–4 scale), what it
  * counted for with your place there after it, the setup, who recorded it and when, the notes, and Edit and Delete for
  * those who may. */
-function gameDetailsHTML(game, personId) {
+function gameDetailsHTML(game, personId, { tag = () => '', extra = '' } = {}) {
+  const played = Boolean(personId) && gamePlayers(game).includes(personId);
   const counted = (game.tournaments ?? [])
     .map(tournamentById)
     .filter(Boolean)
     .map((t) => {
       const upTo = sortGames(tournamentGames(t.id));
       const n = upTo.indexOf(game) + 1;
-      const mine = n ? standingsFor(t, upTo.slice(0, n)).find((r) => r.playerId === personId) : null;
-      const after = mine ? `, you ${ordinal(mine.position)} after it` : !rankedIn(t).has(personId) ? ' (you dropped in)' : '';
+      const mine = n && played ? standingsFor(t, upTo.slice(0, n)).find((r) => r.playerId === personId) : null;
+      const after = mine ? `, you ${ordinal(mine.position)} after it` : played && !rankedIn(t).has(personId) ? ' (you dropped in)' : '';
       return `<a href="#tournament/${encodeURIComponent(pageOf(t.id))}">${esc(tournamentTitle(t))}</a>${n ? ` · game ${n}${after}` : ''}`;
     });
   const scenario =
@@ -1036,7 +1034,7 @@ function gameDetailsHTML(game, personId) {
   const recorded = recordedHTML(game);
   const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
   return `<div class="pf-game-more">
-      ${resultListHTML(game, { scores: true })}
+      ${resultListHTML(game, { scores: true, tag })}
       <dl class="pf-facts">
         ${fact('Played', esc(fmtDate(game.date, 'long')))}
         ${fact('Counted for', counted.length ? counted.join('<br>') : 'No tournament: your games and the library only')}
@@ -1044,6 +1042,7 @@ function gameDetailsHTML(game, personId) {
         ${recorded ? fact('Recorded', recorded) : ''}
       </dl>
       ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
+      ${extra}
       ${
         canEditPlay(game)
           ? `<div class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(game.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button></div>`
@@ -1171,10 +1170,10 @@ function tournamentGamesHTML(t) {
           ? `<button type="button" class="link-btn" data-action="tournament-all">${state.tournamentAll ? 'Show the latest' : `Show all ${games.length}`}</button>`
           : ''
       }</div>
-      <div class="history-list">${shown
-        .map((g) => historyCardHTML(g, t, games.slice(0, games.indexOf(g) + 1)))
+      <ol class="pf-games tp-game-list">${shown
+        .map((g) => tournamentGameHTML(g, t, games.slice(0, games.indexOf(g) + 1)))
         .reverse()
-        .join('')}</div>
+        .join('')}</ol>
     </section>`;
 }
 
@@ -2751,10 +2750,14 @@ function historyCardHTML(game, t, upTo) {
     </header>
     ${resultListHTML(game, { tag: droppedIn })}
     ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
-    ${
-      game.coop || !snapshot.length
-        ? ''
-        : `<details class="snapshot">
+    ${game.coop ? '' : snapshotHTML(snapshot)}
+  </article>`;
+}
+
+/** "Leader table after this game", folded: the standings once it was played. */
+function snapshotHTML(snapshot) {
+  if (!snapshot.length) return '';
+  return `<details class="snapshot">
       <summary>Leader table after this game</summary>
       <table class="mini">
         <thead><tr><th>#</th><th>Player</th><th class="c-num">Avg</th><th class="c-num">Wins</th></tr></thead>
@@ -2762,9 +2765,21 @@ function historyCardHTML(game, t, upTo) {
           .map((s) => `<tr><td>${s.position}</td><td>${esc(s.name)}</td><td class="c-num">${s.avg.toFixed(2)}</td><td class="c-num">${s.wins}</td></tr>`)
           .join('')}</tbody>
       </table>
-    </details>`
-    }
-  </article>`;
+    </details>`;
+}
+
+/** A game on a tournament's page. Closed: the game, who played, when and its number there. Tap it for how it went
+ * (everyone's place, drop-ins marked) and the rest, as in My games history, with the leader table after it. */
+function tournamentGameHTML(game, t, upTo) {
+  const ranked = rankedIn(t);
+  const tag = (id) => (ranked.has(id) ? '' : ' <em class="twin-tag">dropped in</em>');
+  const snapshot = game.coop ? '' : snapshotHTML(computeStandings(competitive(upTo), state.data.players, ranked));
+  return `<li class="pf-game pf-expandable tp-game${canEditPlay(game) ? ' pf-editable' : ''}" style="--accent:${gameColor(game.gameId)}"><details>
+      <summary><span class="pf-game-text"><strong class="game-title">${esc(gameName(game.gameId))}</strong>
+        <span class="pf-together">${esc(whoPlayed(game))}</span>
+        <span class="muted">${esc(fmtDate(game.date, 'short'))} · game ${upTo.length}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
+      ${gameDetailsHTML(game, myPerson(), { tag, extra: snapshot })}
+    </details></li>`;
 }
 
 async function deleteResult(id) {

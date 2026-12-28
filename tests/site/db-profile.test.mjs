@@ -309,7 +309,7 @@ test('a player’s lists: themselves, players they added, and joined players the
   const who = (await page.locator('.casual-pick label').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').trim());
   assert.deepEqual(who, ['Ben (you)', 'Ada', 'Zed']);
   await go(page, '#tournament/t-weekend');
-  assert.match(await page.locator('.game-card').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
+  assert.match(await page.locator('.tp-game').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
 
   const admin = await as(ada, '?db=test#home');
   const adminFriends = async () => (await admin.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
@@ -548,7 +548,8 @@ test('a game in My games history opens to everything about it: everyone’s plac
   const page = await as(ada, '?db=test#mygames');
   await page.waitForSelector('.pf-expandable');
   const row = page.locator('.pf-game', { hasText: '20 Dec' }).filter({ hasText: 'Azul' });
-  // Closed: her place, the game, when and what for; not who else played.
+  // Closed: her place, the game, who played, when and what for (as on a friend's or a tournament's page).
+  assert.equal(await row.locator('summary .pf-together').innerText(), 'Ben, Cleo & you');
   assert.equal((await row.locator('summary .muted').innerText()).trim(), '20 Dec · Weekend & Season · Season 1');
   assert.equal(await row.locator('.pf-game-more').isVisible(), false);
   await row.locator('summary').click();

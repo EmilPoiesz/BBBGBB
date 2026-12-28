@@ -1275,11 +1275,13 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-game-text { flex: 1 1 0; min-width: 0; }
 /* A game in My games history: tap it for everything about it (and Edit and Delete, where you may) */
 .pf-expandable { display: block; padding: 0; }
-.pf-expandable summary { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; cursor: pointer; list-style: none; border-radius: 10px; }
-.pf-expandable summary::-webkit-details-marker { display: none; }
-.pf-expandable summary:hover { background: var(--paper-2); }
+.pf-expandable > details > summary { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; cursor: pointer; list-style: none; border-radius: 10px; }
+.pf-expandable > details > summary::-webkit-details-marker { display: none; }
+.pf-expandable > details > summary:hover { background: var(--paper-2); }
 .pf-more { flex: none; font-size: 1.5rem; line-height: 1; color: var(--muted); transition: transform .15s; }
-.pf-expandable details[open] .pf-more { transform: rotate(90deg); }
+.pf-expandable > details[open] > summary .pf-more { transform: rotate(90deg); }
+.pf-game-more .snapshot { margin-top: .7rem; }
+.tp-game .game-title { font-family: inherit; font-size: inherit; font-weight: 700; letter-spacing: normal; text-transform: none; margin: 0; } /* as in My games history */
 .pf-game-more { padding: 0 .8rem .7rem; border-top: 2px dashed var(--line-soft); }
 .pf-game-more .result-list { margin-top: .7rem; grid-template-columns: auto auto max-content 1fr auto; }
 .pf-game-more .coop-outcome { margin-top: .7rem; }
