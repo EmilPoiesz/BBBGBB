@@ -349,7 +349,7 @@ test('ranking a leaderboard: Rank by looks another way (just for you); Ranked by
   assert.equal(await page.locator('.board-section th.c-num').first().textContent(), 'Beaten');
   assert.match(await page.locator('.rule-note').textContent(), /^A point for every player finished ahead of/);
   assert.equal((await db.query(`select ranking from public.tournaments where id = 't-weekend'`)).rows[0].ranking, null);
-  assert.equal(await page.locator('.rank-by button, .rank-by a').count(), 0, 'no Back button: the crowned one is in the menu');
+  assert.deepEqual(await page.locator('.rank-by button').allTextContents(), ['Share'], 'no Back button: the crowned one is in the menu');
   await page.selectOption('[data-role="rank-view"]', 'avg');
   await page.waitForTimeout(200);
   assert.equal(await picked(), 'Average place 👑');
@@ -389,5 +389,59 @@ test('a league’s ranking goes for its running season; finished seasons keep th
   const rows = (await db.query(`select id, ranking from public.tournaments where id like 's-season%' order by id`)).rows;
   assert.deepEqual(rows.map((r) => [r.id, r.ranking]), [['s-season', 'points'], ['s-season-s1', 'avg']], 'Season 1 keeps average place');
   assert.equal(await page.locator('[data-role="rank-set"]').inputValue(), 'points');
+  assert.deepEqual(page.errors, []);
+});
+
+test('share a tournament’s summary: a picture to copy (or send, on a phone), or text', async () => {
+  const page = await as(ada, '?db=test#tournament/t-weekend');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(server.url).origin });
+  await page.waitForSelector('.board-section');
+  await page.click('[data-action="share-summary"]');
+  await page.waitForSelector('#share-dialog[open]');
+  await page.waitForFunction(() => document.querySelector('#share-preview').naturalWidth > 0);
+  assert.equal(await page.locator('#share-preview').evaluate((img) => img.naturalWidth), 1080, 'the summary picture');
+  assert.match(await page.locator('#share-preview').getAttribute('src'), /^data:image\/png;base64,/);
+  assert.equal(await overflow(page), 0);
+
+  const said = async (pattern) => {
+    await page.waitForFunction((p) => new RegExp(p).test(document.querySelector('#toast').textContent), pattern.source, { timeout: 5000 });
+    return toast(page);
+  };
+  await page.click('[data-action="share-copy-text"]');
+  assert.match(await said(/Copied|copy/), /Copied: paste it in the chat\./);
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(
+    text,
+    [
+      '🎲 Weekend: Live · Fay leads',
+      '5 games · 4 game nights · 20 Dec – 23 Dec 2026',
+      'Ranked by average place',
+      '',
+      '1. Fay · 1.00',
+      '2. Ada · 1.75',
+      '3. Ben · 2.25',
+      '4. Cleo · 4.00',
+      '5. Dev · 4.00',
+      '',
+      'Most wins: Ada · 2 wins',
+      '',
+      'BBBGBB',
+    ].join('\n')
+  );
+  await page.click('[data-action="share-copy-picture"]');
+  assert.match(await said(/Picture|pictures/), /Picture copied: paste it in the chat\./);
+  const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((item) => item.types));
+  assert.deepEqual(types, ['image/png']);
+
+  // It shares the leaderboard as you're looking at it.
+  await page.click('#share-dialog button[value="done"]');
+  await page.selectOption('[data-role="rank-view"]', 'beaten');
+  await page.waitForTimeout(200);
+  await page.click('[data-action="share-summary"]');
+  await page.waitForSelector('#share-dialog[open]');
+  await page.click('[data-action="share-copy-text"]');
+  await page.waitForTimeout(200);
+  const beaten = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(beaten, /Ranked by players beaten\n\n1\. Ada · 4\n2\. Ben · 3/);
   assert.deepEqual(page.errors, []);
 });

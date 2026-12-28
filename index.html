@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-28.54">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-28.55">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-28.54",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.54",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.54",
-        "./js/config.js": "./js/config.js?v=2026-12-28.54",
-        "./js/db.js": "./js/db.js?v=2026-12-28.54",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.54"
+        "./js/store.js": "./js/store.js?v=2026-12-28.55",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.55",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.55",
+        "./js/config.js": "./js/config.js?v=2026-12-28.55",
+        "./js/db.js": "./js/db.js?v=2026-12-28.55",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.55"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-28.54"></script>
+  <script type="module" src="js/app.js?v=2026-12-28.55"></script>
 </head>
 <body>
   <header class="site-header">
@@ -195,6 +195,19 @@
         <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
         <button type="submit" class="btn primary">Save player</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="share-dialog" class="dialog" aria-labelledby="share-title">
+    <form method="dialog" class="form share-form">
+      <h2 id="share-title">Share the summary</h2>
+      <img id="share-preview" class="share-preview" alt="">
+      <div class="btn-row share-actions">
+        <button type="button" class="btn primary" data-action="share-send" hidden>Share…</button>
+        <button type="button" class="btn" data-action="share-copy-picture">Copy picture</button>
+        <button type="button" class="btn" data-action="share-copy-text">Copy as text</button>
+      </div>
+      <div class="dialog-actions"><button class="btn ghost" value="done">Done</button></div>
     </form>
   </dialog>
 

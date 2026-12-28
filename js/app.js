@@ -1550,6 +1550,7 @@ function renderLeaderboard(root) {
 function rankPickerHTML(t, ranking) {
   const own = rankingOf(t);
   return `<div class="rank-by">
+      <button type="button" class="btn small ghost share-btn" data-action="share-summary" data-id="${esc(t.id)}">Share</button>
       <label><span>Rank by</span>
         <select data-role="rank-view" data-id="${esc(t.id)}" aria-label="Rank the leaderboard by (the crowned way decides who wins)">${RANKINGS.map(
           (k) => `<option value="${k}" ${k === ranking ? 'selected' : ''}>${esc(RANKING[k].label)}${k === own ? ' 👑' : ''}</option>`
@@ -2928,6 +2929,238 @@ function tournamentGameHTML(game, t, upTo) {
         <span class="muted">${esc(fmtDate(game.date, 'short'))} · game ${upTo.length}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
       ${gameDetailsHTML(game, myPerson(), { tag, extra: snapshot })}
     </details></li>`;
+}
+
+/* =========================================================================
+   Sharing a tournament's summary: a picture (or text) to paste in a group chat
+   ========================================================================= */
+/** What a summary says: the tournament, how it stands (or who won), the leaderboard as you're looking at it, and the
+ * core stats. */
+function summaryOf(t) {
+  const ranking = viewRankingOf(t);
+  const how = RANKING[ranking];
+  const games = tournamentGames(t.id);
+  const rows = standingsFor(t, games, ranking);
+  const nights = new Set(games.map((g) => g.date)).size;
+  const leaders = tournamentLeaders(t.id); // by its own way, which decides the winner
+  const status = t.open ? (leaders ? `Live · ${leaders} ${leaders.includes('&') ? 'lead' : 'leads'}` : 'Live') : leaders ? `Finished · won by ${leaders}` : 'Finished';
+  const maxWins = Math.max(0, ...rows.map((r) => r.wins));
+  const plays = new Map();
+  for (const g of games) plays.set(g.gameId, (plays.get(g.gameId) ?? 0) + 1);
+  const mostPlays = Math.max(0, ...plays.values());
+  const facts = [
+    maxWins ? ['Most wins', `${joinNames(rows.filter((r) => r.wins === maxWins).map((r) => r.name))} · ${plural(maxWins, 'win')}`] : null,
+    mostPlays > 1 ? ['Most played', `${joinNames([...plays].filter(([, n]) => n === mostPlays).map(([id]) => gameName(id)))} · ${plural(mostPlays, 'time')}`] : null,
+  ].filter(Boolean);
+  return {
+    title: tournamentTitle(t),
+    finished: !t.open,
+    status,
+    when: [plural(games.length, 'game'), plural(nights, 'game night'), dateSpan(games)].filter(Boolean).join(' · '),
+    ranking: how.label.toLowerCase(),
+    column: how.column,
+    rows: rows.map((r) => ({ position: r.position, name: r.name, initials: initials(r.name), color: playerColor(r.playerId), value: how.value(r) })),
+    facts,
+  };
+}
+
+/** The summary as text, for any chat. */
+function summaryText(s) {
+  return [
+    `${s.finished ? '👑' : '🎲'} ${s.title}: ${s.status}`,
+    s.when,
+    `Ranked by ${s.ranking}`,
+    '',
+    ...s.rows.map((r) => `${r.position}. ${r.name} · ${r.value}`),
+    ...(s.facts.length ? ['', ...s.facts.map(([label, value]) => `${label}: ${value}`)] : []),
+    '',
+    'BBBGBB',
+  ].join('\n');
+}
+
+/** The summary as a picture, in the site's colours and fonts: the card you see in Share, and what's copied or sent. */
+async function drawSummary(s) {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name) => css.getPropertyValue(name).trim();
+  const [ink, paper, muted, bg, tint, line] = ['--ink', '--paper', '--muted', '--bg', '--leader-tint', '--line-soft'].map(v);
+  const DISPLAY = `'Bungee', 'Arial Black', sans-serif`;
+  const BODY = `'Rubik', system-ui, sans-serif`;
+  await Promise.all([`40px Bungee`, `600 30px Rubik`, `700 30px Rubik`].map((f) => document.fonts?.load(f).catch(() => {})));
+
+  const W = 1080, pad = 56, inner = W - 2 * pad, rowH = 82;
+  const shown = s.rows.slice(0, 12);
+  const more = s.rows.length - shown.length;
+  const H = pad + 210 + 60 + shown.length * rowH + (more ? 56 : 0) + 30 + s.facts.length * 58 + 110 + pad;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const c = canvas.getContext('2d');
+  const box = (x, y, w, h, r) => (c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h)); // older browsers: square corners
+  const fit = (text, font, max) => {
+    c.font = font;
+    if (c.measureText(text).width <= max) return text;
+    let t = text;
+    while (t.length > 1 && c.measureText(`${t}…`).width > max) t = t.slice(0, -1);
+    return `${t}…`;
+  };
+
+  // The table, and the card on it (with the site's hard shadow).
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+  const card = { x: pad - 16, y: pad - 16, w: inner + 32 - 10, h: H - 2 * pad + 32 - 10 };
+  c.fillStyle = ink;
+  c.beginPath();
+  box(card.x + 10, card.y + 10, card.w, card.h, 28);
+  c.fill();
+  c.fillStyle = paper;
+  c.strokeStyle = ink;
+  c.lineWidth = 6;
+  c.beginPath();
+  box(card.x, card.y, card.w, card.h, 28);
+  c.fill();
+  c.stroke();
+
+  let y = pad + 40;
+  const left = pad + 24, right = pad + inner - 34;
+  // Title (smaller if it's long), then how it stands and when.
+  let size = 64;
+  c.font = `${size}px ${DISPLAY}`;
+  while (size > 34 && c.measureText(s.title.toUpperCase()).width > right - left) c.font = `${(size -= 4)}px ${DISPLAY}`;
+  c.fillStyle = ink;
+  c.textBaseline = 'middle';
+  c.fillText(fit(s.title.toUpperCase(), c.font, right - left), left, y + 20);
+  y += 84;
+  c.font = `700 32px ${BODY}`;
+  c.fillStyle = s.finished ? ink : v('--good') || ink;
+  c.fillText(fit(s.status, c.font, right - left), left, y);
+  y += 46;
+  c.font = `500 28px ${BODY}`;
+  c.fillStyle = muted;
+  c.fillText(fit(s.when, c.font, right - left), left, y);
+  y += 60;
+
+  // The leaderboard.
+  c.font = `700 22px ${BODY}`;
+  c.fillStyle = muted;
+  c.fillText('#', left + 8, y);
+  c.fillText('PLAYER', left + 150, y);
+  c.textAlign = 'right';
+  c.fillText(s.ranking.toUpperCase(), right, y);
+  c.textAlign = 'left';
+  y += 30;
+  for (const [i, r] of shown.entries()) {
+    const top = y + i * rowH;
+    if (r.position === 1) {
+      c.fillStyle = tint;
+      c.fillRect(left - 10, top, right - left + 20, rowH);
+    }
+    if (i > 0) {
+      c.strokeStyle = line;
+      c.lineWidth = 3;
+      c.setLineDash([10, 8]);
+      c.beginPath();
+      c.moveTo(left - 10, top);
+      c.lineTo(right + 10, top);
+      c.stroke();
+      c.setLineDash([]);
+    }
+    const mid = top + rowH / 2;
+    c.fillStyle = ink;
+    c.font = `38px ${DISPLAY}`;
+    c.fillText(String(r.position), left + 8, mid + 2);
+    c.beginPath();
+    c.arc(left + 100, mid, 27, 0, Math.PI * 2);
+    c.fillStyle = r.color;
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = ink;
+    c.stroke();
+    c.fillStyle = ink;
+    c.font = `700 22px ${BODY}`;
+    c.textAlign = 'center';
+    c.fillText(r.initials, left + 100, mid + 1);
+    c.textAlign = 'left';
+    c.font = `600 34px ${BODY}`;
+    c.fillText(fit(r.name, c.font, right - left - 360), left + 150, mid + 1);
+    c.font = `40px ${DISPLAY}`;
+    c.textAlign = 'right';
+    c.fillText(String(r.value), right, mid + 2);
+    c.textAlign = 'left';
+  }
+  y += shown.length * rowH;
+  if (more) {
+    c.font = `500 26px ${BODY}`;
+    c.fillStyle = muted;
+    c.fillText(`and ${plural(more, 'more player')}`, left + 150, y + 30);
+    y += 56;
+  }
+  y += 40;
+
+  // The core stats.
+  for (const [label, value] of s.facts) {
+    c.font = `700 24px ${BODY}`;
+    c.fillStyle = muted;
+    c.fillText(label.toUpperCase(), left, y);
+    c.font = `600 30px ${BODY}`;
+    c.fillStyle = ink;
+    c.fillText(fit(value, c.font, right - left - 230), left + 230, y);
+    y += 58;
+  }
+
+  // Signed.
+  c.font = `26px ${DISPLAY}`;
+  c.fillStyle = muted;
+  c.textAlign = 'center';
+  c.fillText('BBBGBB', W / 2, H - pad - 34);
+  c.textAlign = 'left';
+  return canvas;
+}
+
+let shared = null; // the summary in the Share dialog: { title, text, canvas }
+
+/** Share: the summary picture, with Share… (phones: straight to WhatsApp and the like), Copy picture and Copy as text. */
+async function openShare(id) {
+  const t = tournamentById(id);
+  if (!t) return;
+  const s = summaryOf(t);
+  const canvas = await drawSummary(s);
+  shared = { title: s.title, text: summaryText(s), canvas };
+  $('#share-preview').src = canvas.toDataURL('image/png');
+  $('#share-preview').alt = `${s.title}: the leaderboard and its stats`;
+  const probe = new File([new Blob()], 'summary.png', { type: 'image/png' });
+  $('#share-dialog [data-action="share-send"]').hidden = !(navigator.canShare && navigator.canShare({ files: [probe] }));
+  $('#share-dialog').showModal();
+}
+const sharedBlob = () => new Promise((resolve) => shared.canvas.toBlob(resolve, 'image/png'));
+const sharedFileName = () => `${shared.title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'summary'}.png`;
+
+async function shareSend() {
+  if (!shared) return;
+  try {
+    const file = new File([await sharedBlob()], sharedFileName(), { type: 'image/png' });
+    await navigator.share({ files: [file], title: shared.title });
+  } catch (err) {
+    if (err?.name !== 'AbortError') toast('Couldn’t share it from here: copy it instead.', 'error');
+  }
+}
+function shareCopyPicture() {
+  if (!shared) return;
+  try {
+    // Made straight away (Safari wants that), with the picture to follow.
+    navigator.clipboard
+      .write([new ClipboardItem({ 'image/png': sharedBlob() })])
+      .then(() => toast('Picture copied: paste it in the chat.'))
+      .catch(() => toast('This browser can’t copy pictures: try Share… or Copy as text.', 'error'));
+  } catch {
+    toast('This browser can’t copy pictures: try Share… or Copy as text.', 'error');
+  }
+}
+function shareCopyText() {
+  if (!shared) return;
+  navigator.clipboard
+    .writeText(shared.text)
+    .then(() => toast('Copied: paste it in the chat.'))
+    .catch(() => toast('Couldn’t copy here.', 'error'));
 }
 
 async function deleteResult(id) {
@@ -5829,6 +6062,18 @@ document.addEventListener('click', async (e) => {
     case 'rename-cancel':
       state.renaming = null;
       render();
+      break;
+    case 'share-summary':
+      openShare(id);
+      break;
+    case 'share-send':
+      shareSend();
+      break;
+    case 'share-copy-picture':
+      shareCopyPicture();
+      break;
+    case 'share-copy-text':
+      shareCopyText();
       break;
     case 'guest-add-open':
       state.guestAdding = !state.guestAdding;
