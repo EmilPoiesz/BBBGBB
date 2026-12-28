@@ -2969,22 +2969,23 @@ function summaryOf(t) {
     when: [plural(games.length, 'game'), plural(nights, 'game night'), dateSpan(games)].filter(Boolean).join(' · '),
     ranking: how.label.toLowerCase(),
     column: how.column,
-    rows: rows.map((r) => ({ position: r.position, name: r.name, initials: initials(r.name), color: playerColor(r.playerId), value: how.value(r) })),
+    games: games.length,
+    label: how.label,
+    rows: rows.map((r) => ({ position: r.position, name: r.name, initials: initials(r.name), color: playerColor(r.playerId), value: how.value(r), trend: r.trend })),
     facts,
   };
 }
 
-/** The summary as text, for any chat. */
+/** The summary as text, for any chat, Wordle-style: a medal (or 👑 for the winner), the name and the number, and a
+ * square for each of their last five games (🟩 won, 🟨 in between, ⬛ last, or didn't win). */
+const KEYCAPS = ['0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+const SQUARES = { win: '🟩', mid: '🟨', last: '⬛' };
 function summaryText(s) {
+  const mark = (position) => (s.finished && position === 1 ? '👑' : ['🥇', '🥈', '🥉'][position - 1] ?? KEYCAPS[position] ?? `${position}.`);
   return [
-    `${s.finished ? '👑' : '🎲'} ${s.title}: ${s.status}`,
-    s.when,
-    `Ranked by ${s.ranking}`,
-    '',
-    ...s.rows.map((r) => `${r.position}. ${r.name} · ${r.value}`),
-    ...(s.facts.length ? ['', ...s.facts.map(([label, value]) => `${label}: ${value}`)] : []),
-    '',
-    'BBBGBB',
+    `${s.finished ? '🏁' : '🎲'} ${s.title} · ${plural(s.games, 'game')}`,
+    ...s.rows.map((r) => `${mark(r.position)} ${r.name} ${r.value} ${r.trend.map((m) => SQUARES[m]).join('')}`),
+    `${s.label} · BBBGBB`,
   ].join('\n');
 }
 

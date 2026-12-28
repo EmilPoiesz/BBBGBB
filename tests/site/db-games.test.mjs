@@ -414,21 +414,8 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
   const text = await page.evaluate(() => navigator.clipboard.readText());
   assert.equal(
     text,
-    [
-      '🎲 Weekend: Live · Fay leads',
-      '5 games · 4 game nights · 20 Dec – 23 Dec 2026',
-      'Ranked by average place',
-      '',
-      '1. Fay · 1.00',
-      '2. Ada · 1.75',
-      '3. Ben · 2.25',
-      '4. Cleo · 4.00',
-      '5. Dev · 4.00',
-      '',
-      'Most wins: Ada · 2 wins',
-      '',
-      'BBBGBB',
-    ].join('\n')
+    ['🎲 Weekend · 5 games', '🥇 Fay 1.00 🟩', '🥈 Ada 1.75 🟩⬛🟩', '🥉 Ben 2.25 🟨⬛🟩', '4️⃣ Cleo 4.00 ⬛⬛', '5️⃣ Dev 4.00 ⬛', 'Average place · BBBGBB'].join('\n'),
+    'Wordle-style: a medal, the name, the number, a square for each of the last five games'
   );
   await page.click('[data-action="share-copy-picture"]');
   assert.match(await said(/Picture|pictures/), /Picture copied: paste it in the chat\./);
@@ -444,6 +431,14 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
   await page.click('[data-action="share-copy-text"]');
   await page.waitForTimeout(200);
   const beaten = await page.evaluate(() => navigator.clipboard.readText());
-  assert.match(beaten, /Ranked by players beaten\n\n1\. Ada · 4\n2\. Ben · 3/);
+  assert.match(beaten, /^🎲 Weekend · 5 games\n🥇 Ada 4 .*\n🥈 Ben 3 .*\n[\s\S]*Players beaten · BBBGBB$/);
+  // A finished one: 🏁, and its winner crowned.
+  await page.click('#share-dialog button[value="done"]');
+  await go(page, '#tournament/t-old');
+  await page.click('[data-action="share-summary"]');
+  await page.waitForSelector('#share-dialog[open]');
+  await page.click('[data-action="share-copy-text"]');
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ['🏁 Old cup · 1 game', '👑 Ada 1.00 🟩', '🥈 Ben 4.00 ⬛', 'Average place · BBBGBB'].join('\n'));
   assert.deepEqual(page.errors, []);
 });

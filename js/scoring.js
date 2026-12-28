@@ -129,6 +129,7 @@ export function computeStandings(games, players, only = null, ranking = 'avg') {
           points: 0, // 3 for a win, 2 for 2nd, 1 for 3rd
           placeCounts: [],
           finishes: [],
+          marks: [], // how each game went: 'win', 'last' (or didn't win, in a winner-only game), or 'mid'
         });
       }
       const row = rows.get(r.playerId);
@@ -139,6 +140,8 @@ export function computeStandings(games, players, only = null, ranking = 'avg') {
       const unranked = game.winnerOnly && r.rank > 1; // "didn't win": no place to count back on
       if (!unranked) row.placeCounts[r.rank] = (row.placeCounts[r.rank] ?? 0) + 1;
       row.finishes.push(unranked ? 0 : r.rank); // 0 shows as "–" in the last-5 badges
+      const worst = Math.max(...game.results.map((x) => x.rank));
+      row.marks.push(r.rank === 1 ? 'win' : unranked || r.rank === worst ? 'last' : 'mid');
     }
   }
 
@@ -147,6 +150,7 @@ export function computeStandings(games, players, only = null, ranking = 'avg') {
     wins: row.placeCounts[1] ?? 0,
     avg: row.total / row.played,
     form: row.finishes.slice(-5),
+    trend: row.marks.slice(-5),
   }));
   const compare = compareBy(ranking);
   list.sort((a, b) => compare(a, b) || a.name.localeCompare(b.name));
