@@ -200,7 +200,7 @@ test('whoever started a league deletes its games, a season (the next ones move u
   assert.equal(await page.locator('.lg-seasons').count(), 0, 'no past seasons left');
 
   // The running season can go too: the league goes on with a new, empty one.
-  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete Season 1', 'Delete league']);
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['End Season 1 & crown the champion', 'Delete Season 1', 'Delete league']);
   await page.click('.tp-manage button:has-text("Delete Season 1")');
   await page.waitForTimeout(500);
   assert.match(page.dialogs.at(-1), /Ben’s league goes on with a new, empty Season 1\.$/);

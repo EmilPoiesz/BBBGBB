@@ -869,6 +869,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .board-empty { margin: 0; color: var(--muted); }
 .finish-row { display: grid; justify-items: center; gap: .5rem; margin-top: 2rem; text-align: center; }
 .finish-row p { margin: 0; }
+.tp-manage .finish-row { justify-items: start; text-align: left; margin: .2rem 0 .3rem; }
 .board-empty a { color: var(--blue); font-weight: 700; }
 
 .tb-crown { width: 34px; height: auto; flex: none; }

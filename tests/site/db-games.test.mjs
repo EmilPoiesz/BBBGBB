@@ -12,7 +12,9 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.deepEqual((await page.locator('.tp-games .tp-game .game-title').allTextContents()).sort(), ['Azul', 'Root']);
   assert.equal(await page.locator('.tp-players .tp-player').count(), 4, 'the league’s players');
   assert.equal(await page.locator('h1 [data-action="rename-tournament"]').count(), 1, 'the pencil to rename it');
-  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete Season 1', 'Delete league']);
+  assert.equal(await page.locator('.tp-manage h2').textContent(), 'League settings');
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['End Season 1 & crown the champion', 'Delete Season 1', 'Delete league'], 'ending the season at the bottom, in its settings');
+  assert.equal(await page.locator('.board-section .finish-row').count(), 0, 'not under the leaderboard');
   assert.equal(await page.locator('.finish-row button').textContent(), 'End Season 1 & crown the champion', 'the old season is a league now');
   await page.click('[data-action="record-for-tournament"]');
   await page.waitForSelector('#record-form');
@@ -186,12 +188,13 @@ test('Finish & crown the winner (and Reopen): for whoever started the tournament
   assert.equal(await page.locator('.tp-manage button').count(), 0, 'nor Delete');
   await go(page, '#tournament/t-bens');
   assert.equal(await page.locator('.finish-row [data-action="finish-tournament"]').count(), 1, 'his own');
-  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete tournament'], 'his own to delete too');
+  assert.equal(await page.locator('.tp-manage h2').textContent(), 'Tournament settings');
+  assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Finish & crown the winner', 'Delete tournament'], 'his own to finish and delete, at the bottom');
 
   const admin = await as(ada, '?db=test#tournament/t-weekend');
   await admin.waitForSelector('.tp-players');
   assert.equal(await admin.locator('.finish-row [data-action="finish-tournament"]').count(), 1, 'an admin may');
-  assert.deepEqual(await admin.locator('.tp-manage button').allTextContents(), ['Delete tournament']);
+  assert.deepEqual(await admin.locator('.tp-manage button').allTextContents(), ['Finish & crown the winner', 'Delete tournament']);
   assert.deepEqual([...page.errors, ...admin.errors], []);
 });
 

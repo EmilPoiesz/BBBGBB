@@ -1219,10 +1219,10 @@ function renderTournament(root) {
       </div>
       ${t.open && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(t.id)}">+ Record a game</button>` : ''}
     </div>
-    ${boardSectionHTML(t)}
+    ${boardSectionHTML(t, { finish: false })}
     ${tournamentGamesHTML(t)}
     ${playersHTML(t)}
-    ${manageHTML('Tournament', manage, '', rankSettingHTML(t))}`;
+    ${manageHTML('Tournament settings', manage, '', rankSettingHTML(t) + finishHTML(t))}`;
   bindTournamentPage(root, t);
 }
 
@@ -1429,10 +1429,10 @@ function renderLeague(root, league) {
       </div>
       ${season && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(season.id)}">+ Record a game</button>` : ''}
     </div>
-    ${season ? `<h2 class="lg-season">${esc(season.name)}</h2>${boardSectionHTML(season)}${tournamentGamesHTML(season)}` : ''}
+    ${season ? `<h2 class="lg-season">${esc(season.name)}</h2>${boardSectionHTML(season, { finish: false })}${tournamentGamesHTML(season)}` : ''}
     ${past.length ? pastSeasonsHTML(past) + allTimeHTML(league) : ''}
     ${playersHTML(league)}
-    ${manageHTML('League', manage, '', rankSettingHTML(league))}`;
+    ${manageHTML('League settings', manage, '', rankSettingHTML(league) + (season ? finishHTML(season) : ''))}`;
   bindTournamentPage(root, league);
 }
 
@@ -1498,7 +1498,7 @@ function renderSeason(root, season) {
     ${boardSectionHTML(season, { previous, champions: true })}
     ${tournamentGamesHTML(season)}
     ${manageHTML(
-      'Season',
+      'Season settings',
       [
         reopen ? `<button class="btn small needs-edit" data-action="reopen-tournament" data-id="${esc(season.id)}">Reopen ${esc(season.name)}</button>` : '',
         canDeleteTournament(season) ? `<button class="btn small ghost danger needs-edit" data-action="delete-tournament" data-id="${esc(season.id)}">Delete ${esc(season.name)}</button>` : '',
@@ -1560,7 +1560,7 @@ function rankPickerHTML(t, ranking) {
 
 /** One tournament's standings, tie rule and stats (its name is in the Showing menu above). A finished season can show
  * how each player did against the season before (`previous`) and who won each game most (`champions`). */
-function boardSectionHTML(t, { previous = null, champions = false } = {}) {
+function boardSectionHTML(t, { previous = null, champions = false, finish = true } = {}) {
   const games = tournamentGames(t.id);
   const ranking = viewRankingOf(t);
   const rows = previous ? standingsAgainst(t, previous, ranking) : standingsWithMovement(competitive(games), state.data.players, rankedIn(t), ranking);
@@ -1594,23 +1594,24 @@ function boardSectionHTML(t, { previous = null, champions = false } = {}) {
       standingsHTML(rows, since, ranking) +
       `<p class="rule-note"${how.more ? ` title="${esc(how.more)}"` : ''}>${esc(how.rule)}</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
   }
-  // Finishing comes last on the page, out of the way until the night is over. A league's season ends when it feels
-  // right (once it has games), and the next one starts with the next game.
-  const finish =
-    !t.open || isLeague(t) || !canFinishTournament(t)
-      ? ''
-      : isSeason(t)
-        ? games.length && leagueOf(t)
-          ? `<div class="finish-row needs-edit">
+  return `<section class="board-section">${body}${finish ? finishHTML(t) : ''}</section>`;
+}
+
+/** Finish & crown the winner (a league's season: End Season 2 & crown the champion, once it has games), for those who
+ * may. On a tournament's page it's in its settings at the bottom, out of the way until the night is over. */
+function finishHTML(t) {
+  if (!t.open || isLeague(t) || !canFinishTournament(t)) return '';
+  if (isSeason(t)) {
+    if (!tournamentGames(t.id).length || !leagueOf(t)) return '';
+    return `<div class="finish-row needs-edit">
           <button class="btn" data-action="finish-tournament" data-id="${esc(t.id)}">End ${esc(t.name)} &amp; crown the champion</button>
           <p class="muted small">The next game you record starts ${esc(nextSeasonName(leagueOf(t)))}.</p>
-        </div>`
-          : ''
-        : `<div class="finish-row needs-edit">
+        </div>`;
+  }
+  return `<div class="finish-row needs-edit">
           <button class="btn" data-action="finish-tournament" data-id="${esc(t.id)}">Finish &amp; crown the winner</button>
           <p class="muted small">After this, new games stop counting for ${esc(t.name)}.</p>
         </div>`;
-  return `<section class="board-section">${body}${finish}</section>`;
 }
 
 function statsHTML(games, rows) {
