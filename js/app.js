@@ -778,7 +778,10 @@ function profileGameHTML(game, personId, { brief = false } = {}) {
     : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
   const others = gamePlayers(game).filter((id) => id !== personId).map(playerName);
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
-  const facts = [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), brief ? '' : others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
+  // brief (My games history, closed): just when and what for; how it went and who played are in the details.
+  const facts = brief
+    ? [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean)
+    : [game.coop ? coopOutcome(game) : '', fmtDate(game.date, 'short'), joinNames(counted), others.length ? `with ${shortList(others)}` : 'alone'].filter(Boolean);
   return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}">${profileGameInner(game, result, facts)}</li>`;
 }
 const profileGameInner = (game, result, facts) =>

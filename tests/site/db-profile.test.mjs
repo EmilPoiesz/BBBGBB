@@ -31,7 +31,12 @@ test('the front page is your page: library, tournaments with your place, friends
   const games = await page.locator('.pf-game .pf-game-text strong').allTextContents();
   assert.deepEqual(games, ['Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul', 'Azul'], 'the five latest, newest first');
   assert.match(await page.locator('.pf-all').innerText(), /See all 5 games/);
-  assert.match(await page.locator('.pf-game', { hasText: 'Bomb Busters' }).innerText(), /Completed missions 1–3/);
+  // A co-op session: closed, just when and what for; the missions completed and the crew are in the details.
+  const bomb = page.locator('.pf-game', { hasText: 'Bomb Busters' });
+  assert.equal((await bomb.locator('summary .muted').innerText()).trim(), '21 Dec · Weekend');
+  await bomb.locator('summary').click();
+  assert.match(await bomb.locator('.session-facts').innerText(), /Completed missions: 1–3\s*Group: Crew/);
+  assert.equal(await bomb.locator('.coop-list li').count(), 3, 'and who was in it');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });
