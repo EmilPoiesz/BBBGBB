@@ -205,7 +205,14 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(games, ['Pairs Game Cleo 2nd, you 1st 22 Dec · Weekend', 'Azul Cleo 3rd, you 1st 20 Dec · Weekend & Season · Season 1']);
+  assert.deepEqual(games, ['Pairs Game Cleo 2nd, you 1st 22 Dec · Weekend ›', 'Azul Cleo 3rd, you 1st 20 Dec · Weekend & Season · Season 1 ›']);
+  // Tap one for everything about it, as in My games history.
+  const pairs = section('Games together').locator('.pf-game', { hasText: 'Pairs Game' });
+  await pairs.locator('summary').click();
+  const results = (await pairs.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(results, ['1 A Ada Team A 1.00', '1 B Ben Team A 1.00', '2 C Cleo Team B 4.00', '2 D Dev Team B 4.00'], 'everyone, teams and scores');
+  assert.match(await pairs.locator('.pf-facts').innerText(), /Counted for\s+Weekend · game \d+, you \d\w\w after it/);
+  assert.deepEqual(await pairs.locator('.pf-game-actions button').allTextContents(), ['Edit', 'Delete'], 'Ada is admin');
   assert.equal(await overflow(page), 0);
 
   const ben = await as(ada, '?db=test#player/p-ben');

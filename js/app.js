@@ -957,13 +957,15 @@ function renderFriend(root) {
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
   const shown = state.friendAll ? together : together.slice(0, PROFILE_GAMES);
+  // Closed: the game, who came out ahead, when and what for. Tap it for everything about it, as in My games history.
   const gameRow = (g) => {
     const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
-    return `<li class="pf-game" style="--accent:${gameColor(g.gameId)}">
-      <span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
+    return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>
+      <summary><span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
         <span class="pf-together">${esc(togetherLine(g, them.id, me))}</span>
-        <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span>
-    </li>`;
+        <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
+      ${gameDetailsHTML(g, me)}
+    </details></li>`;
   };
 
   root.innerHTML = `
