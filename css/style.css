@@ -328,7 +328,6 @@ body:not([data-source="files"]) .files-only { display: none !important; }
 .rule-note { margin: .8rem 0 1.4rem; font-size: .85rem; color: var(--muted); text-align: center; }
 /* Rank by: look at a leaderboard another way */
 .rank-by { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem .8rem; margin: 0 0 .6rem; }
-.rank-by .share-btn { margin-right: auto; } /* Share on the left, Rank by on the right */
 /* Share: the summary picture, and how to send it */
 .share-preview { display: block; width: 100%; height: auto; border-radius: 12px; }
 .share-actions { gap: .5rem; }
@@ -1206,6 +1205,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 /* A tournament's own page */
 .tp-head h1 { display: flex; align-items: center; gap: .55rem; overflow-wrap: anywhere; }
 .tp-head h1 .tourney-mark { flex: none; display: inline-grid; place-items: center; }
+.tp-actions { display: flex; flex-wrap: wrap; gap: .6rem; } /* + Record a game, and Share beside it */
 .tp-manage .field { max-width: 24rem; }
 .tourney-row { margin-bottom: .6rem; }
 /* A league's page: its running season, past seasons, champions; a finished season's page */

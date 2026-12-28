@@ -349,7 +349,7 @@ test('ranking a leaderboard: Rank by looks another way (just for you); Ranked by
   assert.equal(await page.locator('.board-section th.c-num').first().textContent(), 'Beaten');
   assert.match(await page.locator('.rule-note').textContent(), /^A point for every player finished ahead of/);
   assert.equal((await db.query(`select ranking from public.tournaments where id = 't-weekend'`)).rows[0].ranking, null);
-  assert.deepEqual(await page.locator('.rank-by button').allTextContents(), ['Share'], 'no Back button: the crowned one is in the menu');
+  assert.equal(await page.locator('.rank-by button').count(), 0, 'no Back button: the crowned one is in the menu');
   await page.selectOption('[data-role="rank-view"]', 'avg');
   await page.waitForTimeout(200);
   assert.equal(await picked(), 'Average place 👑');
@@ -396,6 +396,8 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
   const page = await as(ada, '?db=test#tournament/t-weekend');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(server.url).origin });
   await page.waitForSelector('.board-section');
+  // Share sits at the top, beside + Record a game.
+  assert.deepEqual(await page.locator('.tp-head .tp-actions button').allTextContents(), ['+ Record a game', 'Share']);
   await page.click('[data-action="share-summary"]');
   await page.waitForSelector('#share-dialog[open]');
   await page.waitForFunction(() => document.querySelector('#share-preview').naturalWidth > 0);

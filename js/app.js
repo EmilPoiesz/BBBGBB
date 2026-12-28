@@ -1217,13 +1217,23 @@ function renderTournament(root) {
         ${backToYourPage()}
         ${titleHTML(t, mark)}
       </div>
-      ${t.open && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(t.id)}">+ Record a game</button>` : ''}
+      ${headActionsHTML(t.open && canEdit() ? t : null, t)}
     </div>
     ${boardSectionHTML(t, { finish: false })}
     ${tournamentGamesHTML(t)}
     ${playersHTML(t)}
     ${manageHTML('Tournament settings', manage, '', rankSettingHTML(t) + finishHTML(t))}`;
   bindTournamentPage(root, t);
+}
+
+/** At the top right of a tournament's page: + Record a game (for `record`, while it runs) and Share (the summary of
+ * `share`, once it has a leaderboard). */
+function headActionsHTML(record, share) {
+  const buttons = [
+    record ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(record.id)}">+ Record a game</button>` : '',
+    share && standingsFor(share).length ? `<button type="button" class="btn share-btn" data-action="share-summary" data-id="${esc(share.id)}">Share</button>` : '',
+  ].filter(Boolean);
+  return buttons.length ? `<div class="tp-actions">${buttons.join('')}</div>` : '';
 }
 
 const backToYourPage = () =>
@@ -1427,7 +1437,7 @@ function renderLeague(root, league) {
         ${backToYourPage()}
         ${titleHTML(league, RUNNING)}
       </div>
-      ${season && canEdit() ? `<button class="btn primary needs-edit" data-action="record-for-tournament" data-id="${esc(season.id)}">+ Record a game</button>` : ''}
+      ${headActionsHTML(season && canEdit() ? season : null, season)}
     </div>
     ${season ? `<h2 class="lg-season">${esc(season.name)}</h2>${boardSectionHTML(season, { finish: false })}${tournamentGamesHTML(season)}` : ''}
     ${past.length ? pastSeasonsHTML(past) + allTimeHTML(league) : ''}
@@ -1494,6 +1504,7 @@ function renderSeason(root, season) {
         <a class="back-link" href="#tournament/${encodeURIComponent(league.id)}">‹ ${esc(league.name)}</a>
         <h1><span class="tourney-mark">${crown('tb-crown')}</span>${esc(season.name)}</h1>
       </div>
+      ${headActionsHTML(null, season)}
     </div>
     ${boardSectionHTML(season, { previous, champions: true })}
     ${tournamentGamesHTML(season)}
@@ -1550,7 +1561,6 @@ function renderLeaderboard(root) {
 function rankPickerHTML(t, ranking) {
   const own = rankingOf(t);
   return `<div class="rank-by">
-      <button type="button" class="btn small ghost share-btn" data-action="share-summary" data-id="${esc(t.id)}">Share</button>
       <label><span>Rank by</span>
         <select data-role="rank-view" data-id="${esc(t.id)}" aria-label="Rank the leaderboard by (the crowned way decides who wins)">${RANKINGS.map(
           (k) => `<option value="${k}" ${k === ranking ? 'selected' : ''}>${esc(RANKING[k].label)}${k === own ? ' 👑' : ''}</option>`
