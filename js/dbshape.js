@@ -5,7 +5,7 @@
 
 /** Each table's columns and their types, in the order rows are inserted (parents before children). */
 export const TABLES = {
-  people: { id: 'text', name: 'text', color: 'int', created_at: 'timestamptz' },
+  people: { id: 'text', name: 'text', color: 'int', removed: 'bool', created_at: 'timestamptz' },
   groups: { id: 'text', name: 'text', public_results: 'bool', created_at: 'timestamptz' },
   memberships: { group_id: 'text', person_id: 'text', role: 'text', created_at: 'timestamptz' },
   tournaments: { id: 'text', group_id: 'text', name: 'text', kind: 'text', league_id: 'text', open: 'bool', created_at: 'timestamptz' },
@@ -87,7 +87,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
 
   rows.groups.push({ id: groupId, name: groupName, public_results: true, created_at: stamp(0) });
   doc.players.forEach((p, i) => {
-    rows.people.push({ id: p.id, name: p.name, color: p.color ?? null, created_at: stamp(i) });
+    rows.people.push({ id: p.id, name: p.name, color: p.color ?? null, removed: p.removed === true, created_at: stamp(i) });
     rows.memberships.push({ group_id: groupId, person_id: p.id, role: adminIds.includes(p.id) ? 'admin' : 'member', created_at: stamp(i) });
   });
 
@@ -198,7 +198,7 @@ export function documentFromRows(rows) {
     ])
   );
 
-  const players = [...get('people')].sort(byCreated).map((p) => ({ id: p.id, name: p.name, ...(p.color != null && { color: p.color }) }));
+  const players = [...get('people')].sort(byCreated).map((p) => ({ id: p.id, name: p.name, ...(p.color != null && { color: p.color }), ...(p.removed && { removed: true }) }));
 
   const tournaments = [...get('tournaments')].sort(byCreated).map((t) => ({
     id: t.id,
@@ -290,6 +290,7 @@ export const KEYS = {
   scenario_groups: ['id'], plays: ['id'], play_tournaments: ['play_id', 'tournament_id'], results: ['play_id', 'person_id'],
   favorites: ['person_id', 'game_id'], // not saved through the document (see db.setFavorite), but backed up
   friendships: ['requester', 'addressee'], // the same: through db.requestFriend and friends, backed up
+  hidden_people: ['person_id', 'hidden_id'], // the same: through db.hidePerson, backed up
 };
 // Tables the site changes through the document. (Groups and memberships are managed separately.)
 const SAVED = ['people', 'tournaments', 'roster', 'games', 'copies', 'copy_owners', 'scenario_groups', 'plays', 'play_tournaments', 'results'];

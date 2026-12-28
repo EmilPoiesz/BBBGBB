@@ -101,7 +101,7 @@ test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used
   await page.reload();
   await page.waitForSelector('.pf-head');
   assert.match(await page.locator('.pf-sum').textContent(), /^Joined/);
-  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Unlink login']);
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Unlink login', 'Remove friend']);
 
   const again = await as(null, path);
   await again.waitForSelector('.claim h1');
@@ -133,17 +133,27 @@ test('player view: an admin taps their name to see the site as a player does, an
   await db.as(ben.id, `insert into public.people (id, name) values ('p-kim', 'Kim')`);
   await db.as(ben.id, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-kim')`);
   const page = await as(ada, '?db=test#home');
+  // The pickers (here Game night's Who's coming) have the admin's whole group; Friends is hers alone either way.
+  const picker = async () => {
+    await go(page, '#tonight');
+    const names = await page.locator('.tn-who .owner-opt').allInnerTexts();
+    await go(page, '#home');
+    return names.map((t) => t.trim());
+  };
   const friends = () => page.locator('.pf-friend > span:last-child').allTextContents();
-  assert.equal((await friends()).includes('Kim'), true, 'the admin sees Ben’s Kim');
+  assert.equal((await picker()).some((n) => n.includes('Kim')), true, 'the admin sees Ben’s Kim');
+  assert.equal((await friends()).includes('Kim'), false, 'but not among her friends');
   assert.equal(await page.locator('#pf-view').isVisible(), false);
   await page.click('.pf-name-btn');
   assert.equal(await page.locator('#pf-view').isVisible(), true);
   await page.locator('[data-role="player-view"]').check();
   await page.waitForSelector('.pf-mode');
   assert.match(await toast(page), /Player view: the site as a player sees it\./);
-  assert.equal((await friends()).includes('Kim'), false, 'as a player: they never played');
+  assert.equal((await picker()).some((n) => n.includes('Kim')), false, 'as a player: they never played');
+  await go(page, '#player/p-ben');
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Remove friend'], 'no admin buttons: no Unlink login');
   await go(page, '#player/p-cleo');
-  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite'], 'no admin buttons');
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite', 'Merge…', 'Remove'], 'she added Cleo: hers to look after, as a player too');
   await page.reload();
   await page.waitForSelector('.pf-head');
   await go(page, '#home');
@@ -151,7 +161,7 @@ test('player view: an admin taps their name to see the site as a player does, an
   await page.click('.pf-mode');
   await page.locator('[data-role="player-view"]').uncheck();
   await page.waitForFunction(() => !document.querySelector('.pf-mode'));
-  assert.equal((await friends()).includes('Kim'), true, 'the admin view again');
+  assert.equal((await picker()).some((n) => n.includes('Kim')), true, 'the admin view again');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 

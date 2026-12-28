@@ -80,7 +80,7 @@ test('buttons follow the rules: a member edits only their own games and players 
   assert.equal(await page.locator('.game-card .gc-actions').count(), 0, 'imported games are for admins');
   const actions = (p) => p.locator('.pf-actions button').allTextContents();
   await go(page, '#player/p-ada');
-  assert.deepEqual(await actions(page), [], 'Ada has joined: hers to change');
+  assert.deepEqual(await actions(page), ['Remove friend'], 'Ada has joined: hers to change; he may only take her off his lists');
   await go(page, '#player/p-cleo');
   assert.deepEqual(await actions(page), ['Edit', 'Invite'], 'no Merge: Ben didn’t add Cleo');
 
@@ -88,7 +88,7 @@ test('buttons follow the rules: a member edits only their own games and players 
   await go(admin, '#player/p-cleo');
   assert.deepEqual(await actions(admin), ['Edit', 'Invite', 'Merge…', 'Remove']);
   await go(admin, '#player/p-ben');
-  assert.deepEqual(await actions(admin), ['Unlink login']);
+  assert.deepEqual(await actions(admin), ['Unlink login', 'Remove friend']);
   await go(admin, '#library');
   await admin.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').click();
   const benChip = admin.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input');

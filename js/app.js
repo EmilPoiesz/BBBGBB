@@ -81,10 +81,17 @@ function myCircle() {
 /** Friend requests and friends (from the database): [{ person, name, color, direction: 'in'|'out', accepted }]. */
 const friendships = () => dbRows()?.friendships ?? [];
 const friendIds = () => new Set(friendships().filter((f) => f.accepted).map((f) => f.person));
-function inMyLists(pid) {
+/** Who you've taken off your lists with Remove friend (until you're friends again). */
+const hiddenIds = () => new Set(dbRows()?.hidden ?? []);
+/** A player someone removed: their name stays in the games they played, but they're on nobody's lists. */
+const isRemoved = (pid) => Boolean(playerById(pid)?.removed);
+/** everyone: an admin (in admin view) lists the whole group; Friends doesn't (everyone: false). */
+function inMyLists(pid, { everyone = true } = {}) {
+  if (isRemoved(pid)) return false;
   if (state.mode !== 'db' || !myPerson()) return true;
-  if (runsAGroup() && !state.playerView) return true;
+  if (everyone && runsAGroup() && !state.playerView) return true;
   if (pid === myPerson() || friendIds().has(pid)) return true;
+  if (hiddenIds().has(pid)) return false;
   const row = dbRows().people.find((p) => p.id === pid);
   return Boolean(row?.added_by_me) || (Boolean(row?.claimed) && myCircle().has(pid));
 }
@@ -125,10 +132,10 @@ function canAdminPerson(pid) {
   if (!canEdit()) return false;
   return !dbRows() || (dbRows().memberships ?? []).some((m) => m.person_id === pid && isAdminOf(m.group_id));
 }
-const canInvite = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid);
+const canInvite = (pid) => state.mode === 'db' && !isClaimed(pid) && !isRemoved(pid) && canManagePerson(pid);
 /** Removing a player, or merging them away: no login, and you added them or run a group they're in. */
 function canRemovePerson(pid) {
-  if (!canEdit() || isClaimed(pid)) return false;
+  if (!canEdit() || isClaimed(pid) || isRemoved(pid)) return false;
   return !dbRows() || Boolean(dbRows().people.find((p) => p.id === pid)?.added_by_me) || canAdminPerson(pid);
 }
 
@@ -773,7 +780,8 @@ function renderProfile(root) {
   const tournaments = competitionsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
-  const friends = listedPlayers().filter((p) => p.id !== me.id && sharesGroup(p.id));
+  // Your friends, by the same rules for everyone (an admin's lists have the whole group; Friends doesn't).
+  const friends = state.data.players.filter((p) => p.id !== me.id && sharesGroup(p.id) && inMyLists(p.id, { everyone: false }));
   const joined = friends.filter((p) => isClaimed(p.id));
   const notYet = friends.filter((p) => !isClaimed(p.id));
   const shown = games.slice(0, PROFILE_GAMES);
@@ -948,13 +956,12 @@ function renderFriend(root) {
       <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(them.name))}</div></div>
       <div>
         <h1>${esc(them.name)}</h1>
-        <p class="pf-sum">${isClaimed(them.id) ? 'Joined' : 'Not joined yet'} · ${plural(together.length, 'game')} together${
+        <p class="pf-sum">${isClaimed(them.id) ? 'Joined' : isRemoved(them.id) ? 'Removed' : 'Not joined yet'} · ${plural(together.length, 'game')} together${
           mine + theirs ? ` · head to head: you ${mine}, ${esc(them.name)} ${theirs}` : ''
         }</p>
       </div>
     </div>
-    ${playerActionsHTML(them).replace('lib-actions', 'lib-actions pf-actions')}
-    ${friendIds().has(them.id) ? `<p class="pf-unfriend"><button type="button" class="link-btn" data-action="friend-cancel" data-id="${esc(them.id)}">Remove friend</button></p>` : ''}
+    ${playerActionsHTML(them, friendButtons(them)).replace('lib-actions', 'lib-actions pf-actions')}
 
     <a class="card pf-library" href="#library/${encodeURIComponent(them.id)}">
       <span class="pf-library-text">
@@ -3928,16 +3935,31 @@ function ownsChips(playerId, games) {
     .join('');
 }
 
-/** What you may do with a player: edit (yourself, or someone without a login), invite, remove or unlink (admins). */
-function playerActionsHTML(p) {
+/** Someone who has joined, on their page: Remove friend (they're on your lists), or Ask to be friends (and where
+ * that stands). */
+function friendButtons(p) {
+  if (state.mode !== 'db' || !myPerson() || p.id === myPerson() || !isClaimed(p.id)) return [];
+  const f = friendships().find((x) => x.person === p.id);
+  const id = esc(p.id);
+  if (f?.accepted || inMyLists(p.id, { everyone: false })) return [`<button class="btn small ghost" data-action="friend-remove" data-id="${id}">Remove friend</button>`];
+  if (f?.direction === 'out') return [`<span class="pf-asked muted small">Asked to be friends <button type="button" class="link-btn" data-action="friend-cancel" data-id="${id}">Cancel</button></span>`];
+  if (f?.direction === 'in') return [`<button class="btn small primary" data-action="friend-accept" data-id="${id}">Accept as friend</button>`];
+  return [`<button class="btn small" data-action="friend-ask" data-id="${id}">Ask to be friends</button>`];
+}
+
+/** What you may do with a player: edit (yourself, or someone without a login), invite, remove (whoever added them, or
+ * an admin) or unlink (admins). extra: more buttons for the same row. */
+function playerActionsHTML(p, extra = []) {
+  if (isRemoved(p.id)) return '';
   const buttons = [
     canManagePerson(p.id) ? `<button class="btn small ghost" data-action="edit-player" data-id="${esc(p.id)}">Edit</button>` : '',
     canInvite(p.id) ? `<button class="btn small" data-action="invite-player" data-id="${esc(p.id)}">Invite</button>` : '',
     canMerge(p.id) ? `<button class="btn small ghost" data-action="merge-player" data-id="${esc(p.id)}">Merge…</button>` : '',
-    !isClaimed(p.id) && canAdminPerson(p.id) ? `<button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>` : '',
+    canRemovePerson(p.id) ? `<button class="btn small ghost danger" data-action="remove-player" data-id="${esc(p.id)}">Remove</button>` : '',
     isClaimed(p.id) && p.id !== myPerson() && canAdminPerson(p.id)
       ? `<button class="btn small ghost danger" data-action="unlink-player" data-id="${esc(p.id)}">Unlink login</button>`
       : '',
+    ...extra,
   ].filter(Boolean);
   return buttons.length ? `<div class="lib-actions needs-edit">${buttons.join('')}</div>` : '';
 }
@@ -4448,7 +4470,7 @@ async function deleteTournament(id) {
 }
 
 function nameTaken(name, exceptId) {
-  return state.data.players.some((p) => p.id !== exceptId && sameName(p.name, name));
+  return state.data.players.some((p) => p.id !== exceptId && !isRemoved(p.id) && sameName(p.name, name));
 }
 /** Two players may share a name (each has their own id), but it's usually a mistake: ask first. */
 const sameNameQuestion = (name, verb) =>
@@ -4457,7 +4479,7 @@ const sameNameQuestion = (name, verb) =>
 /** When two players you see share a name, a word that tells them apart: you, joined, or how many games they have. */
 function twinTag(pid) {
   const name = playerName(pid);
-  if (!state.data.players.some((p) => p.id !== pid && sameName(p.name, name))) return '';
+  if (!state.data.players.some((p) => p.id !== pid && !isRemoved(p.id) && sameName(p.name, name))) return '';
   const games = state.data.games.filter((g) => gamePlayers(g).includes(pid)).length;
   const tag = pid === myPerson() ? 'you' : isClaimed(pid) ? 'joined' : games ? plural(games, 'game') : 'no games yet';
   return ` <em class="twin-tag">${tag}</em>`;
@@ -4483,31 +4505,44 @@ async function addPlayer(rawName, then = () => {}, { into = null } = {}) {
   render();
 }
 
+/** Remove a player who hasn't joined (whoever added them, or an admin). Their recorded games stay as they are, with
+ * their name in them; they leave every list, picker and tournament. One in no game is simply deleted. */
 async function removePlayer(id) {
   const player = playerById(id);
-  if (!player) return;
+  if (!player || !canRemovePerson(id)) return;
   const games = state.data.games.filter((g) => gamePlayers(g).includes(id)).length;
+  const name = player.name;
   const question = games
-    ? `${player.name} played in ${plural(games, 'recorded game')}. Removing ${player.name} also deletes ${games === 1 ? 'that game' : 'those games'} from the history and leaderboards, for everyone.\n\nRemove ${player.name} and ${games === 1 ? 'the game' : `all ${games} games`}?`
-    : `Remove ${player.name}?`;
+    ? `Remove ${name}?\n\n${name} played in ${plural(games, 'recorded game')}. Those games stay as they are, with ${name}’s name in them, so nobody’s history or standings change. ${name} leaves your friends, the pickers and every tournament.`
+    : `Remove ${name}? ${name} isn’t in any recorded game.`;
   if (!confirm(question)) return;
-  const saved = await persist(`Remove player ${player.name}${games ? ` and their ${plural(games, 'game')}` : ''}`, (data) => {
-    stampColors(data);
-    data.players = data.players.filter((p) => p.id !== id);
-    data.games = data.games.filter((g) => !gamePlayers(g).includes(id));
-    for (const t of data.tournaments) t.players = t.players.filter((x) => x !== id);
-    for (const g of data.library) {
-      if (!g.owners) continue;
-      g.owners = g.owners.filter((o) => o !== id);
-      if (!g.owners.length) delete g.owners;
-      tidySharedCopies(g);
+  if (state.mode === 'db') {
+    try {
+      await db.removePlayer(id);
+      await refreshFromDatabase();
+    } catch (err) {
+      return toast(err.message, 'error');
     }
-  });
-  if (!saved) return;
+  } else {
+    const saved = await persist(`Remove player ${name}${games ? ' (their games stay)' : ''}`, (data) => {
+      stampColors(data);
+      if (games) data.players.find((p) => p.id === id).removed = true;
+      else data.players = data.players.filter((p) => p.id !== id);
+      for (const t of data.tournaments) t.players = t.players.filter((x) => x !== id);
+      for (const g of data.library) {
+        if (!g.owners) continue;
+        g.owners = g.owners.filter((o) => o !== id);
+        if (!g.owners.length) delete g.owners;
+        tidySharedCopies(g);
+      }
+    });
+    if (!saved) return;
+  }
   if (draft) delete draft.places[id];
   newTourney.players = newTourney.players.filter((x) => x !== id);
-  toast(`${player.name} has been removed.`);
-  render();
+  toast(games ? `${name} has been removed. Their games stay.` : `${name} has been removed.`);
+  if (state.view === 'player' && state.viewParam === id) location.hash = '#home';
+  else render();
 }
 
 async function signIn(rawToken) {
@@ -4973,7 +5008,7 @@ function foundHTML(list, { pick = false } = {}) {
   if (!list.length) return '<li class="muted small">Nobody who has joined has that name.</li>';
   return list
     .map((p) => {
-      const listed = p.id === myPerson() || ((p.status === 'friends' || state.data.players.some((x) => x.id === p.id)) && inMyLists(p.id));
+      const listed = p.id === myPerson() || ((p.status === 'friends' || state.data.players.some((x) => x.id === p.id)) && inMyLists(p.id, { everyone: false }));
       const action = listed
         ? pick
           ? (draft?.casual ?? []).includes(p.id)
@@ -5031,9 +5066,14 @@ function openFind() {
 
 async function friendAction(kind, id) {
   const name = friendships().find((f) => f.person === id)?.name ?? found.get(id)?.name ?? playerName(id);
-  if (kind === 'cancel' && friendIds().has(id) && !confirm(`Remove ${name} from your friends?\n\nYou stay in each other’s games; you just won’t see ${name}’s library any more (unless you play together).`)) return;
+  if (kind === 'remove' && !confirm(`Remove ${name} from your friends?\n\n${name} leaves your Friends and the pickers. Your games together stay, for both of you. Ask to be friends again any time.`)) return;
   try {
-    if (kind === 'ask') {
+    // Asking (or saying yes) brings back someone you took off your lists.
+    if ((kind === 'ask' || kind === 'accept') && hiddenIds().has(id)) await db.hidePerson(id, false);
+    if (kind === 'remove') {
+      await db.hidePerson(id, true);
+      toast(`${name} is off your lists. Your games together stay.`);
+    } else if (kind === 'ask') {
       const status = await db.requestFriend(id);
       toast(status === 'friends' ? `You and ${name} are friends now.` : `Asked ${name}. You’re friends once they accept.`);
     } else if (kind === 'accept') {
@@ -5083,17 +5123,17 @@ function mergeCandidates(pid, together = playedWith()) {
   const name = playerName(pid);
   const removable = canRemovePerson(pid);
   return state.data.players
-    .filter((p) => p.id !== pid && !together.get(pid)?.has(p.id))
+    .filter((p) => p.id !== pid && !isRemoved(p.id) && !together.get(pid)?.has(p.id))
     .filter((p) => (p.id === myPerson() ? removable : !isClaimed(p.id) && canManagePerson(p.id) && (removable || canRemovePerson(p.id))))
     .sort((a, b) => sameName(b.name, name) - sameName(a.name, name) || (b.id === myPerson()) - (a.id === myPerson()) || byName(a, b));
 }
-const canMerge = (pid) => state.mode === 'db' && !isClaimed(pid) && canManagePerson(pid) && mergeCandidates(pid).length > 0;
+const canMerge = (pid) => state.mode === 'db' && !isClaimed(pid) && !isRemoved(pid) && canManagePerson(pid) && mergeCandidates(pid).length > 0;
 
 /** Players who look like the same person added twice (same name, never in a game together), and what to do:
  * merge (you look after both, or one is you), or invite (one has joined: they add yours to theirs). */
 function duplicateHints() {
   const together = playedWith();
-  const people = state.data.players;
+  const people = state.data.players.filter((p) => !isRemoved(p.id));
   const hints = [];
   people.forEach((a, i) =>
     people.slice(i + 1).forEach((b) => {
@@ -5391,6 +5431,7 @@ document.addEventListener('click', async (e) => {
     case 'friend-accept':
     case 'friend-decline':
     case 'friend-cancel':
+    case 'friend-remove':
       friendAction(el.dataset.action.replace('friend-', ''), id);
       break;
     case 'find-pick':

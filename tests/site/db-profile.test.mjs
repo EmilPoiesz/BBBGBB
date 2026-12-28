@@ -296,11 +296,19 @@ test('a player’s lists: themselves, players they added, and joined players the
 
   const admin = await as(ada, '?db=test#home');
   const adminFriends = async () => (await admin.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
-  assert.deepEqual(await adminFriends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay', 'Zed'], 'the admin lists everyone');
+  const adminPicker = async () => {
+    await go(admin, '#tonight');
+    const names = (await admin.locator('.tn-who .owner-opt').allInnerTexts()).map((t) => t.trim());
+    await go(admin, '#home');
+    return names;
+  };
+  assert.deepEqual(await adminFriends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay'], 'her friends: Ben joined and plays with her; the rest she added; not Ben’s Zed');
+  assert.equal((await adminPicker()).some((n) => n.includes('Zed')), true, 'the admin’s pickers list everyone');
   await admin.click('.pf-name-btn');
   await admin.locator('[data-role="player-view"]').check();
   await admin.waitForSelector('.pf-mode');
-  assert.deepEqual(await adminFriends(), ['Ben'], 'in player view: only Ben, who joined and plays with her');
+  assert.deepEqual(await adminFriends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay'], 'the same friends in player view');
+  assert.equal((await adminPicker()).some((n) => n.includes('Zed')), false, 'in player view the pickers don’t');
   assert.deepEqual([...page.errors, ...admin.errors], []);
 });
 
@@ -457,5 +465,60 @@ test('box pictures show whole and at their own shape: white margins trimmed, the
   await page.waitForFunction(() => document.querySelector('.lib-card.wide-pic'));
   assert.equal(await card('Azul').evaluate((el) => el.classList.contains('wide-pic')), true, 'and again after a reload');
   assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('remove a player you added: their games stay, with their name; Remove friend takes someone who joined off your lists', async () => {
+  await addPlayer(ben.id, 'p-xav', 'Xavier');
+  await recordRows(ben.id, 'r-xav', ['p-xav', 'p-ben']);
+  const page = await as(ben, '?db=test#home');
+  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  assert.deepEqual(await friends(), ['Ada', 'Xavier']);
+
+  // Remove Xavier: the game stays in Ben's history, with Xavier in it; Xavier is on no list any more.
+  await go(page, '#player/p-xav');
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite', 'Merge…', 'Remove']);
+  await page.click('[data-action="remove-player"]');
+  await page.waitForTimeout(500);
+  assert.match(page.dialogs.at(-1), /^Remove Xavier\?\n\nXavier played in 1 recorded game\. Those games stay as they are, with Xavier’s name in them, so nobody’s history or standings change\./);
+  assert.equal(await page.evaluate(() => location.hash), '#home');
+  assert.deepEqual(await friends(), ['Ada']);
+  assert.match(await page.locator('.pf-game', { hasText: 'Azul' }).first().innerText(), /with Xavier/, 'still in the game, by name');
+  assert.equal((await db.query(`select removed from public.people where id = 'p-xav'`)).rows[0].removed, true);
+  await go(page, '#record');
+  while (await page.locator('[data-role="tournament"]:checked').count()) {
+    await page.locator('[data-role="tournament"]:checked').first().click();
+    await page.waitForTimeout(100);
+  }
+  assert.equal(await page.locator('.casual-pick label', { hasText: 'Xavier' }).count(), 0, 'not in the pickers');
+
+  // Remove friend: Ada leaves his lists (their games together stay); Ask to be friends brings her back.
+  await go(page, '#player/p-ada');
+  await page.click('[data-action="friend-remove"]');
+  await page.waitForTimeout(500);
+  assert.match(page.dialogs.at(-1), /^Remove Ada from your friends\?\n\nAda leaves your Friends and the pickers\. Your games together stay, for both of you\./);
+  assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Ask to be friends']);
+  await go(page, '#home');
+  assert.deepEqual(await friends(), []);
+  assert.ok((await page.locator('.pf-game').count()) > 0, 'his games with her are still in his history');
+  await go(page, '#player/p-ada');
+  await page.click('[data-action="friend-ask"]');
+  await page.waitForTimeout(500);
+  assert.match(await page.locator('.pf-actions').innerText(), /Remove friend/, 'back on his lists');
+  await go(page, '#home');
+  assert.deepEqual(await friends(), ['Ada']);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('as admin, Friends is your own friends (and you can ask anyone who joined)', async () => {
+  await addPlayer(ben.id, 'p-kim', 'Kim');
+  const page = await as(ada, '?db=test#home');
+  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  assert.deepEqual(await friends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay'], 'not Ben’s Kim');
+  await page.click('[data-action="find-friends"]');
+  await page.fill('#find-q', 'Be');
+  await page.waitForTimeout(600);
+  assert.match(await page.locator('#find-results').innerText(), /Ben\s+In your friends/);
   assert.deepEqual(page.errors, []);
 });

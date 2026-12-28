@@ -20,6 +20,9 @@ beforeEach(async () => {
   ben = { id: await db.login('ben@example.test'), email: 'ben@example.test' };
   await db.link(ada.id, 'Ada');
   await db.link(ben.id, 'Ben');
+  // As on the live site: the players imported before anyone was noted as adding them count as added by the admin
+  // (supabase/migrations/20261231000002_imported_players.sql ran after the import there).
+  await db.query(`update public.people set created_by = $1 where created_by is null and account_id is null`, [ada.id]);
 });
 
 /** A phone-sized page on the site, signed in as `login` (null: a visitor). */

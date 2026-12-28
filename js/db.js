@@ -189,6 +189,11 @@ export const requestFriend = (person) => call('request_friend', { person }, 'ask
 export const answerFriend = (person, accept) => call('answer_friend', { person, accept }, 'answer them');
 /** Take back a request, or stop being friends. */
 export const unfriend = (person) => call('unfriend', { person }, 'take that back');
+/** Remove friend: stop being friends and take them off your lists (hide), or put them back on (hide = false). */
+export const hidePerson = (person, hide = true) => call('hide_person', { person, hide }, hide ? 'remove them' : 'bring them back');
+
+/** Remove a player you added who hasn't joined: 'removed' (in games: they stay there, by name) or 'deleted' (none). */
+export const removePlayer = (person) => call('remove_player', { person }, 'remove the player');
 
 /* ---------- Finding games someone has already added ---------- */
 
