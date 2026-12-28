@@ -18,7 +18,7 @@ Scores, standings and the game library for our board game nights, with friends o
 
 ## Scoring
 
-- Not everyone has to play every game. In **Record game**, mark anyone who didn't play as **Sat out**. The place buttons only go up to the number of players who played, and never past the game's maximum (Azul: 4).
+- Not everyone has to play every game. In **Record game**, mark anyone who didn't play as **Sat out**. Someone from outside the tournament dropping in for a game or two? **+ Add player** at the bottom of the places puts one of your players (or someone new) in this game, marked *dropped in*, with × to take them out again; the tournament's players stay as they are, and they stay in the form for the next game until you take them out. The place buttons only go up to the number of players who played, and never past the game's maximum (Azul: 4).
 - Every game is scored from **1 (won) to 4 (last)**, however many played, with the places in between spread evenly. So 2nd of 8 scores 1.43 and 7th of 8 scores 3.57, and a bad night in a big game doesn't count more than in a small one.
 - Tied players share a place and the next place is skipped (1st, 2nd, 2nd, 4th).
 - **Team games** (tick **Played in teams** on the game, 2 players per team for pairs): put everyone in a team (A, B, C…) and place the teams. Teammates share their team's place, and the 1–4 scale is spread over the number of teams: with 3 pairs, the winners score 1, the second pair 2.5 and the last pair 4.

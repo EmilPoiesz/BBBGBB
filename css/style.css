@@ -370,7 +370,7 @@ legend { padding: 0 .4rem; }
 }
 .place-row > .player-cell { grid-area: player; }
 .place-row > .place-options { grid-area: options; }
-.place-row > .sat-out { grid-area: out; }
+.place-row > .sat-out, .place-row > .guest-x { grid-area: out; }
 .place-row > .role-slot { grid-area: role; }
 .role-slot select { width: 13rem; min-height: 2.6rem; padding: .35rem .6rem; }
 .turn-toggle { display: inline-flex; align-items: center; gap: .45rem; margin-bottom: .75rem; font-weight: 700; font-size: .92rem; cursor: pointer; }
@@ -1230,6 +1230,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt { font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
+/* Record a game: someone dropping in */
+.guest-add { display: grid; gap: .6rem; justify-items: start; margin-top: .6rem; }
+.guest-add .tp-add { justify-self: stretch; }
+.guest-add .tp-add p { margin: 0; }
+.guest-x { justify-self: end; width: 2rem; height: 2rem; font-size: 1.1rem; }
 /* Adding a game: games already on the site */
 .game-found { margin: -.3rem 0 .2rem; display: grid; gap: .35rem; }
 .game-found[hidden] { display: none; }

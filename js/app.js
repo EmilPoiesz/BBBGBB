@@ -38,6 +38,7 @@ const state = {
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
   tournamentAll: false, // a tournament's page lists every game, not just the latest
   addingTo: null,       // the tournament or league whose + Add player is open
+  guestAdding: false,   // Record a game: + Add player (someone dropping in) is open
   renaming: null,       // the tournament or league whose name is being changed (the pencil by its name)
 };
 
@@ -1586,6 +1587,7 @@ function newDraft(previous) {
     tournaments: null, // what it counts for; null = the usual pick (defaultCountsFor)
     out: [], // players who sat this game out
     casual: previous?.casual ?? (myPerson() ? [myPerson()] : []), // no tournament: who played, picked by hand
+    guests: previous?.guests ?? [], // a tournament game: players from outside it who dropped in (+ Add player)
     places: {}, // playerId → place (1, 2, 3…)
     expansions: null, // expansions used; null = all the expansions owned for the chosen game
     roles: {}, // playerId → role (faction, character…) for games that have them
@@ -1654,7 +1656,16 @@ function draftPlayers() {
   const ids = rest.reduce((acc, t) => intersect(acc, rosterIds(t)), rosterIds(first));
   // When editing, keep everyone who played it, even if they've left the tournament since.
   if (first && state.editingRecord) for (const id of state.editingRecord.players) if (!ids.includes(id) && playerById(id)) ids.push(id);
+  // Anyone who dropped in for this game, from outside the tournament.
+  for (const id of draft.guests ?? []) if (!ids.includes(id) && playerById(id) && !isRemoved(id)) ids.push(id);
   return ids.map(playerById);
+}
+/** The players in the form who aren't in what the game counts for: they dropped in (+ Add player). */
+function draftGuestIds() {
+  if (!countsFor().length) return [];
+  const [first, ...rest] = countsFor().map(tournamentById);
+  const regulars = rest.reduce((acc, t) => intersect(acc, rosterIds(t)), rosterIds(first));
+  return draftPlayers().map((p) => p.id).filter((id) => !regulars.includes(id));
 }
 /** Who played: those players, minus anyone marked as sat out. */
 function draftPlaying() {
@@ -1821,6 +1832,7 @@ function renderRecord(root) {
         </div>
         <div class="place-grid" id="place-grid"></div>
         <div class="team-places" id="team-places"></div>
+        <div class="guest-add" id="guest-add"></div>
       </fieldset>
 
       <div id="scenario-picker"></div>
@@ -2030,6 +2042,58 @@ function addCasualPlayer() {
   addPlayer($('#casual-new-player').value, (id) => (draft.casual = [...(draft.casual ?? []), id]));
 }
 
+/** A tournament game: + Add player at the bottom of the places, for someone from outside it who drops in for a game
+ * or two (one of your players, or someone new). They play this game only; the tournament's players stay as they are. */
+function renderGuestAdd() {
+  const box = $('#guest-add');
+  if (!box) return;
+  if (!countsFor().length) {
+    box.innerHTML = '';
+    return;
+  }
+  const inGame = new Set(draftPlayers().map((p) => p.id));
+  const others = listedPlayers().filter((p) => !inGame.has(p.id)).sort(byName);
+  box.innerHTML = `<button type="button" class="btn small" data-action="guest-add-open" aria-expanded="${state.guestAdding}">${state.guestAdding ? 'Done' : '+ Add player'}</button>
+    ${
+      state.guestAdding
+        ? `<div class="card pad tp-add">
+      <p class="muted small">Someone from outside ${esc(joinNames(countsFor().map((id) => tournamentTitle(tournamentById(id)))))} dropping in: they play this game, and they aren’t added to its players.</p>
+      ${
+        others.length
+          ? `<div class="owner-options">${others
+              .map(
+                (p) => `<button type="button" class="owner-opt tp-add-opt" data-action="guest-add" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span><span class="tp-plus" aria-hidden="true">+</span></button>`
+              )
+              .join('')}</div>`
+          : ''
+      }
+      <div class="inline-add add-inline">
+        <input id="guest-new" placeholder="New player’s name" maxlength="40" aria-label="New player’s name" autocomplete="off">
+        <button type="button" class="btn small" data-action="guest-add-new">Add</button>
+      </div>
+    </div>`
+        : ''
+    }`;
+  $('#guest-new', box)?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // add the player, don't save the game
+    addGuest();
+  });
+}
+function addGuest() {
+  addPlayer($('#guest-new').value, (id) => (draft.guests = [...(draft.guests ?? []), id]));
+}
+/** Put a drop-in in the game, or take them out again. */
+function setGuest(id, on) {
+  draft.guests = on ? [...new Set([...(draft.guests ?? []), id])] : (draft.guests ?? []).filter((x) => x !== id);
+  draft.out = draft.out.filter((x) => x !== id);
+  if (!on) delete draft.places[id];
+  $('#record-error').textContent = '';
+  syncGroup();
+  renderScenarioPicker();
+  renderPlaceGrid();
+}
+
 /** One row per player who could have played: a button per place, and "Sat out" for anyone who didn't play. */
 function renderPlaceGrid() {
   const grid = $('#place-grid');
@@ -2046,6 +2110,7 @@ function renderPlaceGrid() {
   for (const id of [...draft.winners]) if (draft.out.includes(id)) draft.winners = draft.winners.filter((x) => x !== id);
   // On phones the buttons wrap into even rows of at most 4 (6 players: two rows of 3).
   const cols = buttons ? Math.ceil(buttons / Math.ceil(buttons / 4)) : 1;
+  const guests = new Set((draft.guests ?? []).filter((id) => draftGuestIds().includes(id))); // dropped in: × takes them out again
   grid.innerHTML = players
     .map((p) => {
       const out = draft.out.includes(p.id);
@@ -2069,9 +2134,15 @@ function renderPlaceGrid() {
               )
               .join('');
       return `<div class="place-row ${out ? 'is-out' : ''}" data-player="${esc(p.id)}">
-        <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}${twinTag(p.id)}</span></span>
+        <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}${twinTag(p.id)}${guests.has(p.id) ? ' <em class="twin-tag">dropped in</em>' : ''}</span></span>
         <div class="place-options" style="--places:${buttons};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s ${letters.length ? 'team' : 'place'}">${options}</div>
-        ${countsFor().length ? `<label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>` : ''}
+        ${
+          guests.has(p.id)
+            ? `<button type="button" class="chip-x guest-x" data-action="guest-remove" data-id="${esc(p.id)}" aria-label="Take ${esc(p.name)} out of this game" title="Take out of this game">×</button>`
+            : countsFor().length
+              ? `<label class="sat-out"><input type="checkbox" data-role="sat-out" data-player="${esc(p.id)}" ${out ? 'checked' : ''}><span>Sat out</span></label>`
+              : ''
+        }
         <div class="role-slot"></div>
       </div>`;
     })
@@ -2079,6 +2150,7 @@ function renderPlaceGrid() {
   // Co-op games: no places, just who played and how it went.
   const coop = draftIsCoop();
   $('#places-legend').textContent = draftIsSolo() ? 'Solo game' : coop ? 'Who played' : letters.length ? (draftWinnerOnly() ? 'Teams and the winner' : 'Teams and places') : draftWinnerOnly() ? 'Who won' : 'Finishing places';
+  renderGuestAdd();
   $('.turn-toggle').hidden = coop;
   renderCoopResult();
   renderTeamPlaces();
@@ -2520,6 +2592,7 @@ function editResult(id) {
     scenarios: [...scenarioList(game)],
     notes: game.notes ?? '',
   };
+  draft.guests = draftGuestIds(); // played it without being in the tournament: dropped in
   draft.out = draftPlayers().map((p) => p.id).filter((pid) => !players.includes(pid)); // in the tournament, but didn't play
   location.hash = '#record';
 }
@@ -5310,7 +5383,10 @@ function route() {
   state.friendAll = false; // a friend's page starts with the latest games
   state.addingTo = null;
   state.renaming = null;
-  if (state.view !== 'record') stopEditing(); // walking away from an edit drops it
+  if (state.view !== 'record') {
+    stopEditing(); // walking away from an edit drops it
+    state.guestAdding = false;
+  }
   if (state.view !== 'tournaments') state.startFromHome = false;
   const about = state.viewParam && playerById(state.viewParam) ? playerName(state.viewParam) : null;
   const tourney = state.view === 'tournament' ? tournamentById(state.viewParam && pageOf(state.viewParam)) : null;
@@ -5521,6 +5597,19 @@ document.addEventListener('click', async (e) => {
     case 'rename-cancel':
       state.renaming = null;
       render();
+      break;
+    case 'guest-add-open':
+      state.guestAdding = !state.guestAdding;
+      renderGuestAdd();
+      break;
+    case 'guest-add':
+      setGuest(id, true);
+      break;
+    case 'guest-remove':
+      setGuest(id, false);
+      break;
+    case 'guest-add-new':
+      addGuest();
       break;
     case 'players-add-open':
       state.addingTo = state.addingTo === id ? null : id;

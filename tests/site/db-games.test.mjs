@@ -224,3 +224,47 @@ test('a tournament lists only its players; whoever started it (or an admin) adds
   assert.equal(await theirs.locator('[data-action="players-add-open"], .chip-x, h1 [data-action="rename-tournament"]').count(), 0);
   assert.deepEqual([...page.errors, ...theirs.errors], []);
 });
+
+test('a tournament game: + Add player for someone dropping in (yours, or someone new); the tournament’s players stay as they are', async () => {
+  await db.as(ada.id, `insert into public.tournaments (id, group_id, name) values ('t-duo', 'grp-bbbgbb', 'Duo')`);
+  await db.as(ada.id, `insert into public.roster (tournament_id, person_id) values ('t-duo', 'p-ada'), ('t-duo', 'p-ben')`);
+  const page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#record-form');
+  while (await page.locator('[data-role="tournament"]:checked').count()) {
+    await page.locator('[data-role="tournament"]:checked').first().click();
+    await page.waitForTimeout(100);
+  }
+  await page.locator('#tournament-picker label.owner-opt', { hasText: 'Duo' }).locator('input').click();
+  await page.selectOption('#record-game', { label: 'Azul' });
+  const rows = async () => (await page.locator('#place-grid .place-row .player-cell').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').replace(/\s+/g, ' ').trim());
+  assert.deepEqual(await rows(), ['Ada', 'Ben']);
+
+  // + Add player, at the bottom of the places: one of hers, then someone new.
+  await page.click('[data-action="guest-add-open"]');
+  await page.click('.tp-add-opt:has-text("Cleo")');
+  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
+  assert.equal(await page.locator('.place-row', { hasText: 'Cleo' }).locator('[data-role="sat-out"]').count(), 0, 'a × instead of Sat out');
+  await page.fill('#guest-new', 'Gus');
+  await page.press('#guest-new', 'Enter');
+  await page.waitForTimeout(500);
+  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in', 'Gus dropped in']);
+  await page.locator('.place-row', { hasText: 'Gus' }).locator('[data-action="guest-remove"]').click();
+  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
+  assert.equal(await overflow(page), 0);
+
+  for (const [name, place] of [['Cleo', 1], ['Ada', 2], ['Ben', 3]]) {
+    await page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${place}"])`).click();
+  }
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(800);
+  assert.match(await toast(page), /Saved! Cleo wins Azul/);
+  const play = (await db.query(`select play_id from public.play_tournaments where tournament_id = 't-duo'`)).rows[0].play_id;
+  const results = (await db.query(`select person_id, rank from public.results where play_id = $1 order by rank`, [play])).rows;
+  assert.deepEqual(results, [{ person_id: 'p-cleo', rank: 1 }, { person_id: 'p-ada', rank: 2 }, { person_id: 'p-ben', rank: 3 }]);
+  const roster = (await db.query(`select person_id from public.roster where tournament_id = 't-duo' order by person_id`)).rows.map((r) => r.person_id);
+  assert.deepEqual(roster, ['p-ada', 'p-ben'], 'Duo’s players stay as they were');
+  // The next game starts with her still in, for a game or two; × if she's done.
+  await go(page, '#record');
+  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
+  assert.deepEqual(page.errors, []);
+});
