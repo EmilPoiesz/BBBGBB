@@ -1609,8 +1609,8 @@ function boardSectionHTML(t, { previous = null, champions = false, finish = true
     // Co-op and solo games don't count here; they're in the games below.
     const how = RANKING[ranking];
     body =
-      rankPickerHTML(t, ranking) +
       standingsHTML(rows, since, ranking) +
+      rankPickerHTML(t, ranking) +
       `<p class="rule-note"${how.more ? ` title="${esc(how.more)}"` : ''}>${esc(how.rule)}</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
   }
   return `<section class="board-section">${body}${finish ? finishHTML(t) : ''}</section>`;
