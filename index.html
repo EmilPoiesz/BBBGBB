@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-28.61">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-28.62">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-28.61",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.61",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.61",
-        "./js/config.js": "./js/config.js?v=2026-12-28.61",
-        "./js/db.js": "./js/db.js?v=2026-12-28.61",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.61"
+        "./js/store.js": "./js/store.js?v=2026-12-28.62",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.62",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.62",
+        "./js/config.js": "./js/config.js?v=2026-12-28.62",
+        "./js/db.js": "./js/db.js?v=2026-12-28.62",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.62"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-28.61"></script>
+  <script type="module" src="js/app.js?v=2026-12-28.62"></script>
 </head>
 <body>
   <header class="site-header">
@@ -115,6 +115,10 @@
           <div id="picture-results"></div>
           <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
         </div>
+      </div>
+      <div class="field color-field">
+        <span>Colour <em>(its card’s band and edge)</em></span>
+        <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
       </div>
       <fieldset class="plain board-only">
         <legend>Owned by</legend>

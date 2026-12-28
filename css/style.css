@@ -1236,6 +1236,18 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt { font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
+/* A game's colour: from its box, one of the set colours, or any */
+.color-options { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.color-opt { position: relative; display: inline-flex; align-items: center; gap: .45rem; cursor: pointer; }
+.color-opt input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.color-swatch { display: block; width: 2.1rem; height: 2.1rem; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--c); }
+.color-opt input:checked + .color-swatch, .color-custom.is-picked .color-swatch { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
+.color-opt input:focus-visible + .color-swatch { outline: 3px solid var(--blue); outline-offset: 4px; }
+.color-auto { padding-right: .7rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; flex-basis: 100%; max-width: max-content; }
+.color-auto .color-swatch { width: 1.9rem; height: 1.9rem; }
+.color-label { font-size: .88rem; font-weight: 700; }
+.color-custom .color-swatch { --c: conic-gradient(#e04f39, #f2b632, #5a8f3c, #1f9e89, #3a6ea5, #7b4fa0, #e04f39); } /* any colour: a rainbow until one's picked */
+.color-custom input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 /* Record a game: someone dropping in */
 .guest-add { display: grid; gap: .6rem; justify-items: start; margin-top: .6rem; }
 .guest-add .tp-add { justify-self: stretch; }

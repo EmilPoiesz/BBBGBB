@@ -236,7 +236,15 @@ const playerById = (id) => state.data.players.find((p) => p.id === id);
 const playerName = (id) => playerById(id)?.name ?? 'Unknown player';
 const gameById = (id) => state.data.library.find((g) => g.id === id);
 const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
-const gameColor = (id) => hashColor(id, GAME_COLORS);
+/** A game's colour (its card's band, its rows' edge): the one picked for it, else the box's own (worked out from its
+ * picture), else one of the set colours. Anything else (a family): one of the set colours. */
+function gameColor(id) {
+  const g = state.data.library.find((x) => x.id === id);
+  if (g?.color) return g.color;
+  return (g?.image && boxColors.get(pictureKey(g))) || hashColor(id, GAME_COLORS);
+}
+/** style and data-accent for something in a game's colour; the box colour fills in when it's worked out. */
+const accentOf = (id) => `style="--accent:${gameColor(id)}" data-accent="${esc(id)}"`;
 const ownersOf = (game) => (game.owners ?? []).filter(playerById);
 // A game family: standalone games in one series, like Al Cabohne and Ladybohn in the Bohnanza family.
 // Each is its own game with its own standings; the family just ties them together.
@@ -845,7 +853,7 @@ function profileGameHTML(game, personId) {
     : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
   const facts = [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean);
-  return `<li class="pf-game" style="--accent:${gameColor(game.gameId)}"><span class="pf-result">${result}</span>
+  return `<li class="pf-game" ${accentOf(game.gameId)}><span class="pf-result">${result}</span>
     <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
 }
 
@@ -1020,7 +1028,7 @@ function renderFriend(root) {
   // Closed: the game, who played, when and what for. Tap it for how it went (places, missions, crew) and the rest.
   const gameRow = (g) => {
     const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
-    return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>
+    return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" ${accentOf(g.gameId)}><details>
       <summary><span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
         <span class="pf-together">${esc(whoPlayed(g, them.id))}</span>
         <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
@@ -1078,7 +1086,7 @@ function renderFriend(root) {
 /** One of your games in My games history: your place, the game, when and what for. Tap it for everything about it. */
 function myGameHTML(g, personId) {
   const inner = profileGameHTML(g, personId).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
-  return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>
+  return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" ${accentOf(g.gameId)}><details>
     <summary>${inner}<span class="pf-more" aria-hidden="true">›</span></summary>
     ${gameDetailsHTML(g, personId)}
   </details></li>`;
@@ -2899,7 +2907,7 @@ function historyCardHTML(game, t, upTo) {
       : '';
   const choices = also + scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
 
-  return `<article class="card game-card" style="--accent:${gameColor(game.gameId)}">
+  return `<article class="card game-card" ${accentOf(game.gameId)}>
     <header class="game-card-head">
       <div>
         <h2 class="game-title">${esc(gameName(game.gameId))}</h2>
@@ -2941,7 +2949,7 @@ function tournamentGameHTML(game, t, upTo) {
   const ranked = rankedIn(t);
   const tag = (id) => (ranked.has(id) ? '' : ' <em class="twin-tag">dropped in</em>');
   const snapshot = game.coop ? '' : snapshotHTML(computeStandings(competitive(upTo), state.data.players, ranked));
-  return `<li class="pf-game pf-expandable tp-game${canEditPlay(game) ? ' pf-editable' : ''}" style="--accent:${gameColor(game.gameId)}"><details>
+  return `<li class="pf-game pf-expandable tp-game${canEditPlay(game) ? ' pf-editable' : ''}" ${accentOf(game.gameId)}><details>
       <summary><span class="pf-game-text"><strong class="game-title">${esc(gameName(game.gameId))}</strong>
         <span class="pf-together">${esc(whoPlayed(game))}</span>
         <span class="muted">${esc(fmtDate(game.date, 'short'))} · game ${upTo.length}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
@@ -3685,7 +3693,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
     : g.image
       ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
       : thumbFallback(g.name);
-  return `<article class="card lib-card${sub ? ' lib-sub' : ''}${isWidePicture(g) ? ' wide-pic' : ''}" style="--accent:${gameColor(g.id)}">
+  return `<article class="card lib-card${sub ? ' lib-sub' : ''}${isWidePicture(g) ? ' wide-pic' : ''}" ${accentOf(g.id)}>
     <div class="lib-band"></div>
     ${heartHTML(g)}
     <div class="lib-body">
@@ -3789,6 +3797,70 @@ function trimmedCanvas(source, width, height) {
   return { canvas: out, trimmed: true };
 }
 
+// A box's own colour: the colour most of its coloured pixels have (greys, near-white and near-black left out), worked
+// out from its picture once a visit. Pictures on other sites can only be read if the site allows it; else none.
+const boxColors = new Map(); // picture key → '#rrggbb', or null when there's no telling
+function dominantColor(img) {
+  const n = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = n;
+  canvas.height = n;
+  const c = canvas.getContext('2d', { willReadFrequently: true });
+  c.drawImage(img, 0, 0, n, n);
+  const { data } = c.getImageData(0, 0, n, n); // throws for a picture another site won't share
+  const buckets = new Map();
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    if (a < 128 || max < 45 || min > 225 || (max - min) / max < 0.28) continue; // see-through, black, white or grey
+    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+    const bucket = buckets.get(key) ?? { weight: 0, r: 0, g: 0, b: 0, n: 0 };
+    bucket.weight += 1 + (max - min) / 255; // brighter colours count a little more
+    bucket.r += r;
+    bucket.g += g;
+    bucket.b += b;
+    bucket.n += 1;
+    buckets.set(key, bucket);
+  }
+  const best = [...buckets.values()].sort((x, y) => y.weight - x.weight)[0];
+  if (!best || best.n < 12) return null; // hardly any colour: no telling
+  const hex = (v) => Math.round(v / best.n).toString(16).padStart(2, '0');
+  return `#${hex(best.r)}${hex(best.g)}${hex(best.b)}`;
+}
+/** The colour of a picture (a link or a data: picture), or null. */
+function pictureColor(src) {
+  return new Promise((resolve) => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    if (!src.startsWith('data:')) img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        resolve(dominantColor(img));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+/** Work out the box colours not known yet, and colour what's on the page as each comes in. */
+let learningColors = false;
+async function learnBoxColors() {
+  if (learningColors) return;
+  learningColors = true;
+  try {
+    for (const g of state.data.library) {
+      if (!g.image || boxColors.has(pictureKey(g))) continue;
+      const color = await pictureColor(g.image);
+      boxColors.set(pictureKey(g), color);
+      if (color && !g.color) document.querySelectorAll(`[data-accent="${CSS.escape(g.id)}"]`).forEach((el) => el.style.setProperty('--accent', color));
+    }
+  } finally {
+    learningColors = false;
+  }
+}
+
 // Pictures saved before margins were trimmed: trimmed as they're shown (kept for the visit, not saved).
 const trimmedPictures = new Map(); // saved picture → the same without margins, or null when there were none
 const pictureSrc = (image) => trimmedPictures.get(image) || image;
@@ -3826,6 +3898,46 @@ document.addEventListener(
   true
 );
 
+/* ---------- A game's colour: from its box, or picked ---------- */
+let dialogColor = ''; // the colour picked in the game dialog; '' = from the box (or a set colour, without a picture)
+function renderColorOptions() {
+  const custom = dialogColor && !GAME_COLORS.includes(dialogColor);
+  const option = (value, color, label) =>
+    `<label class="color-opt${value === '' ? ' color-auto' : ''}" title="${esc(label)}"><input type="radio" name="game-color" value="${value}" ${dialogColor === value ? 'checked' : ''}><span class="color-swatch" style="--c:${color}"></span>${
+      value === '' ? `<span class="color-label">${esc(label)}</span>` : ''
+    }</label>`;
+  $('#color-options').innerHTML = `${option('', hashColor(state.editingGameId ?? 'new', GAME_COLORS), 'Set colour')}${GAME_COLORS.map((c) => option(c, c, c)).join('')}
+    <label class="color-opt color-custom${custom ? ' is-picked' : ''}" title="Any colour"><span class="color-swatch"${custom ? ` style="--c:${esc(dialogColor)}"` : ''}></span><input type="color" id="color-custom" value="${custom ? esc(dialogColor) : '#888888'}" aria-label="Any colour"></label>`;
+  showBoxColor();
+}
+/** The first option: the box's own colour, worked out from the picture in the dialog (or the set colour, without one). */
+let boxColorAsked = 0;
+async function showBoxColor() {
+  const src = dialogImage || $('#image-url')?.value.trim() || '';
+  const asked = ++boxColorAsked;
+  const color = src ? await pictureColor(src) : null;
+  if (asked !== boxColorAsked) return; // the picture changed meanwhile
+  const auto = $('#color-options .color-auto');
+  if (!auto) return;
+  if (color) auto.querySelector('.color-swatch').style.setProperty('--c', color);
+  auto.querySelector('.color-label').textContent = color ? 'From the box' : src ? 'Set colour (can’t read this picture)' : 'Set colour';
+  auto.title = auto.querySelector('.color-label').textContent;
+}
+$('#color-options').addEventListener('change', (e) => {
+  if (e.target.name !== 'game-color') return;
+  dialogColor = e.target.value;
+  $('#color-options .color-custom').classList.remove('is-picked');
+});
+// Any colour: the rainbow opens the colour picker; what's picked shows in its place.
+$('#color-options').addEventListener('input', (e) => {
+  if (e.target.id !== 'color-custom') return;
+  dialogColor = e.target.value;
+  $('#color-options').querySelectorAll('input[name="game-color"]').forEach((el) => (el.checked = false));
+  const any = $('#color-options .color-custom');
+  any.classList.add('is-picked');
+  any.querySelector('.color-swatch').style.setProperty('--c', dialogColor);
+});
+
 function setDialogImage(src, credit = '') {
   dialogImage = src;
   dialogCredit = src ? credit : '';
@@ -3835,6 +3947,7 @@ function setDialogImage(src, credit = '') {
   const img = box.querySelector('img');
   if (img) img.onerror = () => (box.innerHTML = '<span>Couldn’t load that picture</span>');
   $('[data-action="clear-image"]').disabled = !src;
+  if ($('#color-options').innerHTML) showBoxColor();
 }
 
 /* ---------- Finding a picture ---------- */
@@ -4138,6 +4251,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   form.elements.coop.checked = isCoopGame(game);
   form.elements.teams.checked = teamSizeOf(game) > 0;
   form.elements.winnerOnly.checked = game?.winnerOnly === true;
+  dialogColor = game?.color ?? '';
   form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
   $('#scenario-section').open = Boolean(game?.scenarioCount);
@@ -4173,6 +4287,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   dialogCopy = new Map();
   (game ? copiesOf(game) : []).forEach((copy, i) => copy.forEach((pid) => dialogCopy.set(pid, `c${i}`)));
   renderCopyOptions();
+  renderColorOptions();
   $('#game-dialog').showModal();
   form.elements.name.focus();
 }
@@ -4273,6 +4388,7 @@ async function saveGameFromDialog() {
     coop: f.coop.checked ? true : undefined,
     teamSize: f.teams.checked ? Math.max(2, num(f.teamSize) ?? 2) : undefined,
     winnerOnly: f.winnerOnly.checked ? true : undefined,
+    color: dialogColor || undefined, // picked; none: the box's own
     scenarioCount: num(f.scenarioCount),
     scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',
     // Only board games have a picture, owners, expansions and roles; card games drop them.
@@ -5272,7 +5388,7 @@ function tonightCardHTML(x) {
       : thumbFallback(g.name);
   const deck = `${plural(g.decks ?? 1, 'deck')} of cards${g.jokers ? ', with jokers' : ''}`;
   const everyone = x.newTo.length === tonight().coming.length;
-  return `<article class="card tn-card" style="--accent:${gameColor(g.id)}">
+  return `<article class="card tn-card" ${accentOf(g.id)}>
     <div class="lib-thumb tn-thumb">${thumb}</div>
     <div class="tn-body">
       <h2 class="tn-name">${esc(g.name)}</h2>
@@ -5864,6 +5980,7 @@ function render() {
   const main = old.cloneNode(false); // fresh element drops listeners from the previous view
   old.replaceWith(main);
   VIEWS[state.view].render(main);
+  learnBoxColors(); // new pictures: their box colours fill in as they're worked out
 }
 
 function route() {

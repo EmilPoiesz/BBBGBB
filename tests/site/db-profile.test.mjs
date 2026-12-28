@@ -628,3 +628,69 @@ test('back links go where you came from: a friend’s page back to yours; their 
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });
+
+test('a game’s colour: its box’s own by default (from the picture), or one picked in its edit dialog', async () => {
+  const page = await as(ada, '?db=test#mylibrary');
+  await page.waitForSelector('.lib-card');
+  // A red box on white, as a picture.
+  const red = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 60;
+    c.height = 80;
+    const x = c.getContext('2d');
+    x.fillStyle = '#ffffff';
+    x.fillRect(0, 0, 60, 80);
+    x.fillStyle = '#d03020';
+    x.fillRect(8, 8, 44, 64);
+    x.fillStyle = '#ffffff';
+    x.fillRect(20, 30, 20, 10); // a white title on it
+    return c.toDataURL('image/png');
+  });
+  await db.query(`update public.games set image = $1 where id = 'g-azul'`, [red]);
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  const accent = (sel) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue('--accent').trim());
+  await page.waitForFunction(() => /^#d|^#c/.test(getComputedStyle(document.querySelector('.lib-card[data-accent="g-azul"]')).getPropertyValue('--accent').trim()));
+  const boxRed = await accent('.lib-card[data-accent="g-azul"]');
+  assert.match(boxRed, /^#[cd][0-9a-f][23][0-9a-f][12][0-9a-f]$/, `the box’s red: ${boxRed}`);
+  const set = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
+  assert.ok(set.includes(await accent('.lib-card[data-accent="g-wing"]')), 'Wingspan (no picture): one of the set colours');
+
+  // Edit: From the box (its red) is picked; choose a set colour instead.
+  await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForFunction(() => document.querySelector('#color-options .color-label')?.textContent === 'From the box');
+  assert.equal(await page.locator('#color-options input[value=""]').isChecked(), true);
+  await page.click('#color-options label[title="#1f9e89"]');
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForTimeout(400);
+  assert.equal((await db.query(`select extra->>'color' c from public.games where id = 'g-azul'`)).rows[0].c, '#1f9e89');
+  assert.equal(await accent('.lib-card[data-accent="g-azul"]'), '#1f9e89');
+  await go(page, '#mygames');
+  assert.equal(await accent('.pf-game[data-accent="g-azul"]'), '#1f9e89', 'its rows in My games history too');
+
+  // Any colour (the rainbow).
+  await go(page, '#mylibrary');
+  await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  await page.locator('#color-custom').fill('#123456');
+  assert.equal(await page.locator('#color-options .color-custom.is-picked').count(), 1);
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForTimeout(400);
+  assert.equal((await db.query(`select extra->>'color' c from public.games where id = 'g-azul'`)).rows[0].c, '#123456');
+  assert.equal(await accent('.lib-card[data-accent="g-azul"]'), '#123456');
+
+  // Back to From the box.
+  await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  await page.click('#color-options .color-auto');
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForTimeout(400);
+  assert.equal((await db.query(`select extra->>'color' c from public.games where id = 'g-azul'`)).rows[0].c, null);
+  assert.equal(await accent('.lib-card[data-accent="g-azul"]'), boxRed);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
