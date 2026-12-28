@@ -328,3 +328,61 @@ test('you see only the tournaments you’re part of, an admin too; Start makes o
   assert.equal((await page.locator('h1').textContent()).trim(), 'Quiz night');
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });
+
+test('ranking a leaderboard: Rank by looks another way (just for you); Ranked by (whoever started it, or an admin) decides the winner', async () => {
+  const page = await as(ada, '?db=test#tournament/t-weekend');
+  await page.waitForSelector('.board-section');
+  const board = async () => (await page.locator('.board-section .standings tbody tr').evaluateAll((trs) =>
+    trs.map((tr) => `${tr.querySelector('.pos').textContent} ${tr.querySelector('.player-cell > span:last-child').textContent} ${tr.querySelector('.pts-big').textContent}`)));
+  const picked = () => page.locator('[data-role="rank-view"] option:checked').textContent();
+  assert.equal(await picked(), 'Average place (Weekend’s)');
+  assert.equal((await board())[0], '1 Fay 1.00');
+
+  // Rank by: just a look. The table, its number and the line under it follow; nothing is saved.
+  await page.selectOption('[data-role="rank-view"]', 'beaten');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await board(), ['1 Ada 4', '2 Ben 3', '3 Fay 2', '4 Cleo 0', '5 Dev 0']);
+  assert.equal(await page.locator('.board-section th.c-num').first().textContent(), 'Beaten');
+  assert.match(await page.locator('.rule-note').textContent(), /^A point for every player finished ahead of/);
+  assert.equal((await db.query(`select ranking from public.tournaments where id = 't-weekend'`)).rows[0].ranking, null);
+  await page.click('[data-action="rank-view-reset"]');
+  await page.waitForTimeout(200);
+  assert.equal(await picked(), 'Average place (Weekend’s)');
+
+  // Ranked by: Weekend's own way, saved; it decides the winner, and your page goes by it.
+  await page.selectOption('[data-role="rank-set"]', 'wins');
+  await page.waitForTimeout(500);
+  assert.match(await toast(page), /Weekend is now ranked by most wins\./);
+  assert.equal((await db.query(`select ranking from public.tournaments where id = 't-weekend'`)).rows[0].ranking, 'wins');
+  assert.equal(await picked(), 'Most wins (Weekend’s)');
+  assert.equal((await board())[0], '1 Ada 2');
+  page.answer = false; // just the question: not finishing it
+  await page.click('.finish-row button');
+  await page.waitForTimeout(400);
+  assert.match(page.dialogs.at(-1), /^Finish Weekend\? Ada wins after 5 games\./, 'the winner by most wins');
+  page.answer = true;
+  await go(page, '#home');
+  assert.match((await page.locator('.pf-row', { hasText: 'Weekend' }).innerText()).replace(/\s+/g, ' '), /1st of 5 · 2 wins/);
+  assert.equal(await overflow(page), 0);
+
+  // Ben plays in Weekend but didn't start it: he can look another way, not change Weekend's.
+  const bens = await as(ben, '?db=test#tournament/t-weekend');
+  await bens.waitForSelector('.board-section');
+  assert.equal(await bens.locator('[data-role="rank-view"]').count(), 1);
+  assert.equal(await bens.locator('[data-role="rank-set"]').count(), 0);
+  assert.deepEqual([...page.errors, ...bens.errors], []);
+});
+
+test('a league’s ranking goes for its running season; finished seasons keep the way they were played', async () => {
+  const page = await as(ada, '?db=test#tournament/s-season');
+  await page.waitForSelector('.lg-season');
+  await page.click('.finish-row button'); // end Season 1 (average place)
+  await page.waitForTimeout(500);
+  await go(page, '#tournament/s-season');
+  await page.selectOption('[data-role="rank-set"]', 'points');
+  await page.waitForTimeout(500);
+  const rows = (await db.query(`select id, ranking from public.tournaments where id like 's-season%' order by id`)).rows;
+  assert.deepEqual(rows.map((r) => [r.id, r.ranking]), [['s-season', 'points'], ['s-season-s1', 'avg']], 'Season 1 keeps average place');
+  assert.equal(await page.locator('[data-role="rank-set"]').inputValue(), 'points');
+  assert.deepEqual(page.errors, []);
+});

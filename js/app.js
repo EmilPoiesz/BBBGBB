@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as db from './db.js';
 import { changesFor, documentFromRows } from './dbshape.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
-import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore } from './scoring.js';
+import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore, RANKINGS } from './scoring.js';
 
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
@@ -39,6 +39,7 @@ const state = {
   tournamentAll: false, // a tournament's page lists every game, not just the latest
   addingTo: null,       // the tournament or league whose + Add player is open
   guestAdding: false,   // Record a game: + Add player (someone dropping in) is open
+  rankView: {},         // tournament id → the ranking you picked to look at its leaderboard (this visit only)
   renaming: null,       // the tournament or league whose name is being changed (the pencil by its name)
 };
 
@@ -567,8 +568,26 @@ function rankedIn(t) {
   for (const g of tournamentGames(t.id)) for (const id of gamePlayers(g)) if (isRemoved(id)) ids.add(id);
   return ids;
 }
-/** A tournament's (or season's, or league's over every season) leader table. */
-const standingsFor = (t, games = tournamentGames(t.id)) => computeStandings(competitive(games), state.data.players, rankedIn(t));
+/** The ways a leaderboard can rank its players (scoring.js works them out): what each is called, the number its
+ * table shows, and the line under the table that says how it works. */
+const RANKING = {
+  avg: { label: 'Average place', column: 'Avg', value: (r) => r.avg.toFixed(2), mine: (r) => `avg ${r.avg.toFixed(2)}`, rule: 'Lowest average wins: a win scores 1, last place 4. Ties go to most wins.',
+    more: 'Every game is scored from 1 (won) to 4 (last), however many played. Level on average? Most wins goes ahead, then most 2nd places, and so on.' },
+  wins: { label: 'Most wins', column: 'Wins', value: (r) => String(r.wins), mine: (r) => plural(r.wins, 'win'), rule: 'Most games won goes first. Level on wins, the better average place goes ahead.' },
+  winrate: { label: 'Win rate', column: 'Won', value: (r) => `${Math.round((100 * r.wins) / r.played)}%`, mine: (r) => `${Math.round((100 * r.wins) / r.played)}% won`, rule: 'The biggest share of their games won goes first. Level, more wins goes ahead.' },
+  beaten: { label: 'Players beaten', column: 'Beaten', value: (r) => String(r.beaten), mine: (r) => `${r.beaten} beaten`, rule: 'A point for every player finished ahead of, in every game. Level, the better average place goes ahead.' },
+  points: { label: 'Points per place', column: 'Pts', value: (r) => String(r.points), mine: (r) => plural(r.points, 'point'), rule: '3 points for a win, 2 for 2nd, 1 for 3rd. Level, the better average place goes ahead.' },
+};
+/** How a tournament ranks its players, and so who wins it: its own setting; a season's is its league's unless it kept
+ * the one it finished under. */
+function rankingOf(t) {
+  const own = t?.ranking ?? (isSeason(t) ? leagueOf(t)?.ranking : null);
+  return RANKINGS.includes(own) ? own : 'avg';
+}
+/** How you're looking at a leaderboard right now: its own ranking, or another you picked (this visit only). */
+const viewRankingOf = (t) => state.rankView[t.id] ?? rankingOf(t);
+/** A tournament's (or season's, or league's over every season) leader table, ranked its own way unless said. */
+const standingsFor = (t, games = tournamentGames(t.id), ranking = rankingOf(t)) => computeStandings(competitive(games), state.data.players, rankedIn(t), ranking);
 /** Who's ahead (running) or who won (finished): names of everyone in 1st place, or '' with no games. */
 function tournamentLeaders(id) {
   const rows = standingsFor(tournamentById(id));
@@ -775,7 +794,7 @@ function standingIn(t, personId) {
   const games = tournamentGames(t.id);
   const rows = standingsFor(t, games);
   const mine = rows.find((r) => r.playerId === personId);
-  if (mine) return `${ordinal(mine.position)} of ${rows.length} · avg ${mine.avg.toFixed(2)}`;
+  if (mine) return `${ordinal(mine.position)} of ${rows.length} · ${RANKING[rankingOf(t)].mine(mine)}`;
   return games.length ? 'No placed games yet' : 'No games yet';
 }
 
@@ -1203,7 +1222,7 @@ function renderTournament(root) {
     ${boardSectionHTML(t)}
     ${tournamentGamesHTML(t)}
     ${playersHTML(t)}
-    ${manageHTML('Tournament', manage)}`;
+    ${manageHTML('Tournament', manage, '', rankSettingHTML(t))}`;
   bindTournamentPage(root, t);
 }
 
@@ -1229,13 +1248,70 @@ function tournamentGamesHTML(t) {
 }
 
 /** Buttons (reopen, delete…) at the bottom of its page, for those who may. */
-function manageHTML(heading, buttons, note = '') {
-  if (!buttons.length) return '';
+function manageHTML(heading, buttons, note = '', extra = '') {
+  if (!buttons.length && !extra) return '';
   return `<section class="pf-section tp-manage needs-edit">
       <h2>${heading}</h2>
-      <div class="btn-row tight">${buttons.join('')}</div>
+      ${extra}
+      ${buttons.length ? `<div class="btn-row tight">${buttons.join('')}</div>` : ''}
       ${note ? `<p class="muted small">${note}</p>` : ''}
     </section>`;
+}
+
+/** Ranked by: how a tournament's (or league's) leaderboard ranks its players, and so who wins it. For whoever started
+ * it, and admins. */
+function rankSettingHTML(t) {
+  if (!canFinishTournament(t)) return '';
+  const own = rankingOf(t);
+  return `<label class="field rank-set"><span>Ranked by</span>
+      <select data-role="rank-set" data-id="${esc(t.id)}">${RANKINGS.map((k) => `<option value="${k}" ${k === own ? 'selected' : ''}>${esc(RANKING[k].label)}</option>`).join('')}</select>
+    </label>
+    <p class="muted small">${isLeague(t) ? 'Decides who wins its running season (finished seasons keep theirs).' : 'Decides who wins it.'} Anyone can still look at the leaderboard another way with Rank by.</p>`;
+}
+
+/** Rank by (just for you) and Ranked by (the tournament's own way) on a page with a leaderboard. */
+function bindRanking(root) {
+  root.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.role === 'rank-view') {
+      const t = tournamentById(el.dataset.id);
+      if (t && el.value === rankingOf(t)) delete state.rankView[t.id];
+      else state.rankView[el.dataset.id] = el.value;
+      render();
+    } else if (el.dataset.role === 'rank-set') {
+      setRanking(el.dataset.id, el.value, el);
+    }
+  });
+}
+
+/** Change how a tournament (or league) ranks its players. A league's finished seasons keep the way they were played. */
+async function setRanking(id, value, select) {
+  const t = tournamentById(id);
+  if (!t || !RANKINGS.includes(value)) return;
+  if (!canFinishTournament(t)) {
+    if (select) select.value = rankingOf(t);
+    return toast(`Only whoever started ${t.name}, or an admin, can change how it’s ranked.`, 'error');
+  }
+  const before = rankingOf(t);
+  if (value === before) return;
+  const label = RANKING[value].label.toLowerCase();
+  const saved = await persist(`Rank ${kindName(t)} ${t.name} by ${label}`, (data) => {
+    const x = data.tournaments.find((y) => y.id === id);
+    if (!x) return;
+    if (x.kind === 'league') {
+      for (const season of data.tournaments) if (season.kind === 'season' && season.league === id && !season.open && !season.ranking) season.ranking = before;
+    }
+    if (value === 'avg') delete x.ranking;
+    else x.ranking = value;
+  });
+  if (!saved) {
+    if (select) select.value = before;
+    return;
+  }
+  delete state.rankView[t.id];
+  for (const season of isLeague(t) ? seasonsOf(t) : []) delete state.rankView[season.id];
+  toast(`${t.name} is now ranked by ${label}.`);
+  render();
 }
 
 const PENCIL = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M13.5 6.5l4 4" stroke="currentColor" stroke-width="2.4"/></svg>`;
@@ -1299,6 +1375,7 @@ function playersHTML(t) {
 /** A tournament's or league's page: the rename box and the new player's name answer Enter (and Escape). */
 function bindTournamentPage(root, t) {
   fitNameLists(root);
+  bindRanking(root);
   const form = $('#tp-rename', root);
   if (form) {
     const input = form.elements.name;
@@ -1355,7 +1432,7 @@ function renderLeague(root, league) {
     ${season ? `<h2 class="lg-season">${esc(season.name)}</h2>${boardSectionHTML(season)}${tournamentGamesHTML(season)}` : ''}
     ${past.length ? pastSeasonsHTML(past) + allTimeHTML(league) : ''}
     ${playersHTML(league)}
-    ${manageHTML('League', manage)}`;
+    ${manageHTML('League', manage, '', rankSettingHTML(league))}`;
   bindTournamentPage(root, league);
 }
 
@@ -1396,7 +1473,7 @@ function allTimeHTML(league) {
               .join('')}</div>`
           : ''
       }
-      ${rows.length ? standingsHTML(rows) : ''}
+      ${rows.length ? standingsHTML(rows, undefined, rankingOf(league)) : ''}
     </section>`;
 }
 
@@ -1464,14 +1541,30 @@ function renderLeaderboard(root) {
     ? head + boardSectionHTML(t)
     : head + emptyState('Nothing running', 'Start a tournament or a season and pick who’s playing.', '#tournaments', 'Go to tournaments');
   bindBoardPicker(root);
+  bindRanking(root);
   fitNameLists(root);
+}
+
+/** Rank by: look at a leaderboard another way, just for you (its own way is marked, and decides who wins it). */
+function rankPickerHTML(t, ranking) {
+  const own = rankingOf(t);
+  const holder = isSeason(t) && t.open ? leagueOf(t) ?? t : t; // a running season: its league's way
+  return `<div class="rank-by">
+      <label><span>Rank by</span>
+        <select data-role="rank-view" data-id="${esc(t.id)}" aria-label="Rank the leaderboard by">${RANKINGS.map(
+          (k) => `<option value="${k}" ${k === ranking ? 'selected' : ''}>${esc(RANKING[k].label)}${k === own ? ` (${esc(holder.name)}’s)` : ''}</option>`
+        ).join('')}</select>
+      </label>
+      ${ranking !== own ? `<button type="button" class="link-btn" data-action="rank-view-reset" data-id="${esc(t.id)}">Back to ${esc(holder.name)}’s</button>` : ''}
+    </div>`;
 }
 
 /** One tournament's standings, tie rule and stats (its name is in the Showing menu above). A finished season can show
  * how each player did against the season before (`previous`) and who won each game most (`champions`). */
 function boardSectionHTML(t, { previous = null, champions = false } = {}) {
   const games = tournamentGames(t.id);
-  const rows = previous ? standingsAgainst(t, previous) : standingsWithMovement(competitive(games), state.data.players, rankedIn(t));
+  const ranking = viewRankingOf(t);
+  const rows = previous ? standingsAgainst(t, previous, ranking) : standingsWithMovement(competitive(games), state.data.players, rankedIn(t), ranking);
   const since = previous ? { since: `since ${previous.name}`, fresh: `Didn’t play in ${previous.name}`, then: previous.name } : undefined;
   const coop = games.filter((g) => g.coop);
   const plainCoop = coop.filter((g) => !isScenarioSession(g) && !isSolo(g));
@@ -1496,9 +1589,11 @@ function boardSectionHTML(t, { previous = null, champions = false } = {}) {
     body = `<p class="card pad board-empty">Only ${kinds} games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
   } else {
     // Co-op and solo games don't count here; they're in the games below.
+    const how = RANKING[ranking];
     body =
-      standingsHTML(rows, since) +
-      `<p class="rule-note" title="Every game is scored from 1 (won) to 4 (last), however many played. Level on average? Most wins goes ahead, then most 2nd places, and so on.">Lowest average wins: a win scores 1, last place 4. Ties go to most wins.</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
+      rankPickerHTML(t, ranking) +
+      standingsHTML(rows, since, ranking) +
+      `<p class="rule-note"${how.more ? ` title="${esc(how.more)}"` : ''}>${esc(how.rule)}</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
   }
   // Finishing comes last on the page, out of the way until the night is over. A league's season ends when it feels
   // right (once it has games), and the next one starts with the next game.
@@ -1608,13 +1703,13 @@ function movementHTML(m, { since = 'since the last game', fresh = 'First game on
 }
 
 /** A season's standings, with each player's change in place since the season before and their average there. */
-function standingsAgainst(t, previous) {
-  const earlier = standingsFor(previous);
+function standingsAgainst(t, previous, ranking = rankingOf(t)) {
+  const earlier = standingsFor(previous, undefined, ranking);
   const then = new Map(earlier.map((r) => [r.playerId, r]));
-  return standingsFor(t).map((r) => ({
+  return standingsFor(t, undefined, ranking).map((r) => ({
     ...r,
     movement: !earlier.length ? null : then.has(r.playerId) ? then.get(r.playerId).position - r.position : 'new',
-    was: then.get(r.playerId)?.avg ?? null,
+    was: then.has(r.playerId) ? RANKING[ranking].value(then.get(r.playerId)) : null,
   }));
 }
 
@@ -1655,15 +1750,19 @@ function gameChampionsHTML(games, ranked) {
   </section>`;
 }
 
-function standingsHTML(rows, since) {
+/** A leader table: place (and how it moved), player, the number it's ranked by, and on wider screens games, wins (or
+ * the average, when ranked by wins) and the last five finishes. */
+function standingsHTML(rows, since, ranking = 'avg') {
+  const how = RANKING[ranking] ?? RANKING.avg;
+  const extra = ranking === 'wins' ? { column: 'Avg', value: (r) => r.avg.toFixed(2) } : { column: 'Wins', value: (r) => r.wins };
   return `<section class="card table-card">
     <table class="standings">
       <thead><tr>
         <th class="c-pos" scope="col">#</th>
         <th scope="col">Player</th>
-        <th class="c-num" scope="col" title="Average place, with every game scored from 1 (won) to 4 (last)">Avg</th>
+        <th class="c-num" scope="col" title="${esc(how.label)}">${how.column}</th>
         <th class="c-num hide-sm" scope="col">Games</th>
-        <th class="c-num hide-sm" scope="col">Wins</th>
+        <th class="c-num hide-sm" scope="col">${extra.column}</th>
         <th class="hide-sm" scope="col">Last 5</th>
       </tr></thead>
       <tbody>${rows
@@ -1671,9 +1770,9 @@ function standingsHTML(rows, since) {
           return `<tr class="${r.position === 1 ? 'is-leader' : ''}">
             <td class="c-pos"><span class="pos">${r.position}</span>${movementHTML(r.movement, since)}</td>
             <td><span class="player-cell">${avatar(r.playerId)}<span>${esc(r.name)}</span></span></td>
-            <td class="c-num"><span class="pts-big">${r.avg.toFixed(2)}</span>${r.was != null ? `<span class="pts-was" title="Average in ${esc(since?.then ?? '')}">was ${r.was.toFixed(2)}</span>` : ''}</td>
+            <td class="c-num"><span class="pts-big">${how.value(r)}</span>${r.was != null ? `<span class="pts-was" title="In ${esc(since?.then ?? '')}">was ${esc(r.was)}</span>` : ''}</td>
             <td class="c-num hide-sm">${r.played}</td>
-            <td class="c-num hide-sm">${r.wins}</td>
+            <td class="c-num hide-sm">${extra.value(r)}</td>
             <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map((n) => (n ? ordinal(n) : 'didn’t win')).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
           </tr>`;
         })
@@ -5729,6 +5828,10 @@ document.addEventListener('click', async (e) => {
       break;
     case 'rename-cancel':
       state.renaming = null;
+      render();
+      break;
+    case 'rank-view-reset':
+      delete state.rankView[id];
       render();
       break;
     case 'guest-add-open':

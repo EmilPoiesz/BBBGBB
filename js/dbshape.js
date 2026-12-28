@@ -8,7 +8,7 @@ export const TABLES = {
   people: { id: 'text', name: 'text', color: 'int', removed: 'bool', created_at: 'timestamptz' },
   groups: { id: 'text', name: 'text', public_results: 'bool', created_at: 'timestamptz' },
   memberships: { group_id: 'text', person_id: 'text', role: 'text', created_at: 'timestamptz' },
-  tournaments: { id: 'text', group_id: 'text', name: 'text', kind: 'text', league_id: 'text', open: 'bool', created_at: 'timestamptz' },
+  tournaments: { id: 'text', group_id: 'text', name: 'text', kind: 'text', league_id: 'text', ranking: 'text', open: 'bool', created_at: 'timestamptz' },
   roster: { tournament_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   games: {
     id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
@@ -92,7 +92,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
   });
 
   doc.tournaments.forEach((t, i) => {
-    rows.tournaments.push({ id: t.id, group_id: groupOfTournament.get(t.id) ?? groupId, name: t.name, kind: t.kind, league_id: t.league ?? null, open: t.open !== false, created_at: stamp(i) });
+    rows.tournaments.push({ id: t.id, group_id: groupOfTournament.get(t.id) ?? groupId, name: t.name, kind: t.kind, league_id: t.league ?? null, ranking: t.ranking ?? null, open: t.open !== false, created_at: stamp(i) });
     t.players.filter(knownPerson(`Tournament ${t.name}`)).forEach((pid, j) => {
       rows.roster.push({ tournament_id: t.id, person_id: pid, created_at: stamp(j) });
     });
@@ -205,6 +205,7 @@ export function documentFromRows(rows) {
     name: t.name,
     kind: t.kind,
     ...(t.league_id && { league: t.league_id }),
+    ...(t.ranking && { ranking: t.ranking }),
     players: (roster.get(t.id) ?? []).map((r) => r.person_id),
     open: t.open,
   }));

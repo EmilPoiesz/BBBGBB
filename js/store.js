@@ -35,7 +35,7 @@ const API = (isLocalhost && localStorage.getItem('bbbgbb:github-api')) || 'https
 /**
  * The data, in its current shape (version 2):
  *   players      everyone who has played: [{ id, name, color }]
- *   tournaments  every competition: [{ id, name, kind: 'tournament' | 'league' | 'season', league, players: [ids], open }]
+ *   tournaments  every competition: [{ id, name, kind: 'tournament' | 'league' | 'season', league, ranking, players: [ids], open }]
  *                A tournament is a night, a weekend or a trip, with its own players. A league keeps going, in
  *                seasons: it has the players, and each season (kind 'season', `league` its league's id, no players of
  *                its own) holds the games played while it ran.
@@ -76,6 +76,7 @@ export function normalize(raw = {}) {
       name: t.name,
       kind: ['league', 'season'].includes(t.kind) ? t.kind : 'tournament',
       ...(t.kind === 'season' && { league: t.league }),
+      ...(['avg', 'wins', 'winrate', 'beaten', 'points'].includes(t.ranking) && { ranking: t.ranking }), // how its leaderboard ranks (average place if not said)
       players: t.kind === 'season' ? [] : [...(t.players ?? [])],
       open: t.open !== false,
     })),

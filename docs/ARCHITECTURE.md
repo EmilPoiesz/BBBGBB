@@ -76,7 +76,7 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
 | Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
 | End a league's season and start the next, reopen one ended too soon | No | In the leagues they started | Any in the group |
-| Change a tournament's or league's players or its name | No | The ones they started | Any in the group |
+| Change a tournament's or league's players, its name or how it's ranked | No | The ones they started | Any in the group |
 | Delete a tournament, a league, or one of a league's seasons | No | The ones they started | Any in the group |
 | Change roles, remove members | No | No | Yes |
 

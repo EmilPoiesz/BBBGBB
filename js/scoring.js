@@ -78,6 +78,26 @@ export function sortGames(games) {
 }
 
 // Lower average first; then countback: more 1st places, then more 2nd places, ...; then more games played.
+/**
+ * The ways a leaderboard can rank its players. Each puts its own number first; level on that, the better average place
+ * goes ahead (then most wins, most 2nd places…, as `compareRows` does).
+ *   avg      lowest average place on the 1–4 scale (as always)
+ *   wins     most games won
+ *   winrate  highest share of their games won (level: more wins)
+ *   beaten   a point for every player finished ahead of, in every game
+ *   points   3 for a win, 2 for 2nd, 1 for 3rd (winner-only games: 3 for each winner)
+ */
+export const RANKINGS = ['avg', 'wins', 'winrate', 'beaten', 'points'];
+const PLACE_POINTS = [0, 3, 2, 1];
+const FIRST = {
+  avg: () => 0,
+  wins: (a, b) => b.wins - a.wins,
+  winrate: (a, b) => b.wins * a.played - a.wins * b.played || b.wins - a.wins,
+  beaten: (a, b) => b.beaten - a.beaten,
+  points: (a, b) => b.points - a.points,
+};
+const compareBy = (ranking) => (a, b) => (FIRST[ranking] ?? FIRST.avg)(a, b) || compareRows(a, b);
+
 function compareRows(a, b) {
   if (Math.abs(a.avg - b.avg) > 1e-9) return a.avg - b.avg;
   const n = Math.max(a.placeCounts.length, b.placeCounts.length);
@@ -91,8 +111,9 @@ function compareRows(a, b) {
 /**
  * Leader table for a set of games. Only players who appear in the games are listed; with `only` (a Set of ids), only
  * those are ranked. Everyone's results still count as they were: someone left off doesn't change anyone else's score.
+ * `ranking`: one of RANKINGS (average place unless said).
  */
-export function computeStandings(games, players, only = null) {
+export function computeStandings(games, players, only = null, ranking = 'avg') {
   const byId = new Map(players.map((p) => [p.id, p]));
   const rows = new Map();
 
@@ -104,6 +125,8 @@ export function computeStandings(games, players, only = null) {
           name: byId.get(r.playerId)?.name ?? 'Unknown player',
           total: 0, // sum of the 1–4 scaled places
           played: 0,
+          beaten: 0, // players finished ahead of
+          points: 0, // 3 for a win, 2 for 2nd, 1 for 3rd
           placeCounts: [],
           finishes: [],
         });
@@ -111,6 +134,8 @@ export function computeStandings(games, players, only = null) {
       const row = rows.get(r.playerId);
       row.total += resultScore(game, r);
       row.played += 1;
+      row.beaten += game.results.filter((x) => x.rank > r.rank).length;
+      row.points += game.winnerOnly ? (r.rank === 1 ? PLACE_POINTS[1] : 0) : (PLACE_POINTS[r.rank] ?? 0);
       const unranked = game.winnerOnly && r.rank > 1; // "didn't win": no place to count back on
       if (!unranked) row.placeCounts[r.rank] = (row.placeCounts[r.rank] ?? 0) + 1;
       row.finishes.push(unranked ? 0 : r.rank); // 0 shows as "–" in the last-5 badges
@@ -123,9 +148,10 @@ export function computeStandings(games, players, only = null) {
     avg: row.total / row.played,
     form: row.finishes.slice(-5),
   }));
-  list.sort((a, b) => compareRows(a, b) || a.name.localeCompare(b.name));
+  const compare = compareBy(ranking);
+  list.sort((a, b) => compare(a, b) || a.name.localeCompare(b.name));
   list.forEach((row, i) => {
-    row.position = i > 0 && compareRows(list[i - 1], row) === 0 ? list[i - 1].position : i + 1;
+    row.position = i > 0 && compare(list[i - 1], row) === 0 ? list[i - 1].position : i + 1;
   });
   return list;
 }
@@ -134,12 +160,12 @@ export function computeStandings(games, players, only = null) {
  * Standings plus how each player moved since the previous game.
  * movement: positive = climbed, negative = dropped, 0 = same, 'new' = first game, null = n/a.
  */
-export function standingsWithMovement(games, players, only = null) {
+export function standingsWithMovement(games, players, only = null, ranking = 'avg') {
   const sorted = sortGames(games);
-  const now = computeStandings(sorted, players, only);
+  const now = computeStandings(sorted, players, only, ranking);
   if (sorted.length < 2) return now.map((row) => ({ ...row, movement: null }));
 
-  const before = computeStandings(sorted.slice(0, -1), players, only);
+  const before = computeStandings(sorted.slice(0, -1), players, only, ranking);
   const previous = new Map(before.map((row) => [row.playerId, row.position]));
   return now.map((row) => ({
     ...row,
