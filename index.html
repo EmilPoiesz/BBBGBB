@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-28.64">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-28.65">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-28.64",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.64",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.64",
-        "./js/config.js": "./js/config.js?v=2026-12-28.64",
-        "./js/db.js": "./js/db.js?v=2026-12-28.64",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.64"
+        "./js/store.js": "./js/store.js?v=2026-12-28.65",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-28.65",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-28.65",
+        "./js/config.js": "./js/config.js?v=2026-12-28.65",
+        "./js/db.js": "./js/db.js?v=2026-12-28.65",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-28.65"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-28.64"></script>
+  <script type="module" src="js/app.js?v=2026-12-28.65"></script>
 </head>
 <body>
   <header class="site-header">
@@ -83,7 +83,10 @@
       <p class="muted small cards-only">Played with ordinary decks of cards, so nobody needs to own it.</p>
       <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
       <div class="game-found board-only" id="game-found" aria-live="polite" hidden></div>
-      <label class="field"><span>Game family <em>(optional)</em></span><input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza, for standalone spin-offs"><datalist id="family-list"></datalist></label>
+      <details class="dialog-section" id="family-section">
+        <summary>Game family <em>(optional)</em><span class="sum-count" data-count="family"></span></summary>
+        <label class="field"><span>Family</span><input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza, for standalone spin-offs"><datalist id="family-list"></datalist></label>
+      </details>
       <div class="form-grid two cards-only">
         <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
         <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
@@ -125,16 +128,16 @@
         <div class="owner-options" id="owner-options"></div>
         <div class="copy-options" id="copy-options" hidden></div>
       </fieldset>
-      <fieldset class="plain board-only">
-        <legend>Expansions owned <em>(optional)</em></legend>
+      <details class="dialog-section board-only" id="exp-section">
+        <summary>Expansions owned <em>(optional)</em><span class="sum-count" data-count="expansions"></span></summary>
         <ul class="exp-list" id="exp-list"></ul>
         <div class="inline-add">
           <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
           <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
         </div>
-      </fieldset>
+      </details>
       <details class="dialog-section board-only" id="roles-section">
-        <summary>Player roles <em>(factions, characters… for asymmetric games)</em></summary>
+        <summary>Player roles <em>(factions, characters… for asymmetric games)</em><span class="sum-count" data-count="roles"></span></summary>
         <p class="muted small">What each player picks in this game, like the factions in Root. When you record the game, every player can choose theirs.</p>
         <label class="field"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
         <ul class="exp-list" id="role-list"></ul>
@@ -144,13 +147,13 @@
         </div>
       </details>
       <details class="dialog-section" id="setup-section">
-        <summary>Game setup <em>(map, variant… chosen once per game)</em></summary>
+        <summary>Game setup <em>(map, variant… chosen once per game)</em><span class="sum-count" data-count="setup"></span></summary>
         <p class="muted small">Choices made for the whole game, like the map in Root. When you record the game, you pick what was played.</p>
         <div id="setup-list" class="setup-list"></div>
         <button type="button" class="btn small" data-action="add-setup-choice">+ Add a choice</button>
       </details>
       <details class="dialog-section" id="scenario-section">
-        <summary>Scenarios <em>(missions, chapters… to work through)</em></summary>
+        <summary>Scenarios <em>(missions, chapters… to work through)</em><span class="sum-count" data-count="scenarios"></span></summary>
         <p class="muted small">Numbered scenarios you play through, like the missions in Bomb Busters. You note which one you played, and the library card shows how far you’ve come.</p>
         <div class="form-grid two">
           <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>

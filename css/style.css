@@ -786,6 +786,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .dialog-section { display: grid; gap: .6rem; }
 .dialog-section summary { cursor: pointer; font-weight: 700; font-size: .92rem; }
 .dialog-section summary em { font-weight: 400; font-style: normal; color: var(--muted); }
+.dialog-section summary .sum-count { color: var(--ink); } /* what's in it, while it's folded */
 .dialog-section:not([open]) { gap: 0; }
 .dialog-section p { margin: 0; }
 .dialog-section .field input { min-height: 2.4rem; padding: .35rem .6rem; max-width: 16rem; }

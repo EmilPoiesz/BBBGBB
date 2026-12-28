@@ -3898,6 +3898,27 @@ document.addEventListener(
   true
 );
 
+/** The folded sections' headings say what's in them: "· Bohnanza", "· 3", "· 8 factions", "· 2 choices", "· 30 missions". */
+function updateSectionCounts() {
+  const form = $('#game-form');
+  const count = (n, word) => (n ? ` · ${n === 1 ? `1 ${word}` : `${n} ${word}s`}` : '');
+  const roles = readList(editorFor('role')).names.length;
+  const roleWord = ($('#role-label').value.trim() || 'Faction').toLowerCase();
+  const scenarios = Number(form.elements.scenarioCount.value) || 0;
+  const scenarioWord = (form.elements.scenarioLabel.value.trim() || 'Scenario').toLowerCase();
+  const family = form.elements.family.value.trim();
+  const texts = {
+    family: family ? ` · ${family}` : '',
+    expansions: count(readList(editorFor('expansion')).names.length, 'expansion'),
+    roles: count(roles, roleWord),
+    setup: count(readSetup().choices.length, 'choice'),
+    scenarios: count(scenarios, scenarioWord),
+  };
+  for (const el of form.querySelectorAll('.sum-count')) el.textContent = texts[el.dataset.count] ?? '';
+}
+$('#game-form').addEventListener('input', () => updateSectionCounts());
+$('#game-form').addEventListener('click', () => setTimeout(updateSectionCounts)); // after adding or removing from a list
+
 /* ---------- A game's colour: from its box, or picked ---------- */
 let dialogColor = ''; // the colour picked in the game dialog; '' = from the box (or a set colour, without a picture)
 function renderColorOptions() {
@@ -4258,7 +4279,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   dialogColor = game?.color ?? '';
   form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
-  $('#scenario-section').open = Boolean(game?.scenarioCount);
+  $('#scenario-section').open = false; // every section starts folded; its heading says what's in it
   form.elements.teamSize.value = teamSizeOf(game) || 2;
   setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
   const image = game?.image ?? '';
@@ -4269,10 +4290,12 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   loadList(editorFor('role'), rolesOf(game));
   $('#setup-list').innerHTML = '';
   for (const c of setupOf(game)) addSetupChoice(c.label, c.options);
-  $('#setup-section').open = setupOf(game).length > 0;
+  $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
-  $('#roles-section').open = rolesOf(game).length > 0;
+  $('#roles-section').open = false;
+  $('#family-section').open = false;
+  $('#exp-section').open = false;
   $('#owner-options').innerHTML = listedPlayers([...owners])
     .map(
       (p) => {
@@ -4292,6 +4315,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   (game ? copiesOf(game) : []).forEach((copy, i) => copy.forEach((pid) => dialogCopy.set(pid, `c${i}`)));
   renderCopyOptions();
   renderColorOptions();
+  updateSectionCounts();
   $('#game-dialog').showModal();
   if (!game) form.elements.name.focus(); // a new game starts with its name; editing one doesn't pop up the keyboard
 }
@@ -4377,7 +4401,13 @@ async function saveGameFromDialog() {
             ? `“${roles.duplicate}” is on the roles list twice.`
             : setup.problem;
   $('#game-error').textContent = problem;
-  if (problem) return;
+  if (problem) {
+    // A problem in a folded section: open it, so it can be fixed.
+    if (problem === setup.problem) $('#setup-section').open = true;
+    else if (expansions.duplicate && problem.includes(expansions.duplicate)) $('#exp-section').open = true;
+    else if (roles.duplicate && problem.includes(roles.duplicate)) $('#roles-section').open = true;
+    return;
+  }
 
   const typedLink = f.imageUrl.value.trim();
   const cards = f.kind.value === 'cards';

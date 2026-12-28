@@ -736,3 +736,31 @@ test('editing a game: its picture shows whole, at its own shape; a wide one is b
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });
+
+test('editing a game: its lists are kept, folded, each heading saying what’s in it; a problem opens its section', async () => {
+  await db.query(`update public.games set family = 'Woodland', expansions = '{Riverfolk,Underworld}', roles = '{Marquise de Cat,Eyrie,Woodland Alliance}', role_label = 'Faction',
+    setup = '[{"label":"Map","options":["Autumn","Winter"]}]'::jsonb where id = 'g-wing'`);
+  const page = await as(ada, '?db=test#mylibrary');
+  await page.waitForSelector('.lib-card');
+  await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  const sections = ['#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
+  for (const sel of sections) assert.equal(await page.locator(sel).getAttribute('open'), null, `${sel}: folded`);
+  const counts = await page.locator('#game-form .sum-count').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.dataset.count, el.textContent])));
+  assert.deepEqual(counts, { family: ' · Woodland', expansions: ' · 2 expansions', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
+  // Adding one keeps the count right.
+  await page.click('#exp-section summary');
+  await page.fill('#exp-new', 'Marauders');
+  await page.click('[data-action="add-to-list"][data-list="expansion"]');
+  await page.waitForTimeout(50);
+  assert.equal(await page.locator('#exp-section .sum-count').textContent(), ' · 3 expansions');
+  // A problem inside a folded section opens it.
+  await page.fill('#exp-new', 'Riverfolk'); // typed again…
+  await page.click('#exp-section summary'); // …and folded away
+  await page.click('#game-form button[type="submit"]');
+  await page.waitForTimeout(200);
+  assert.match(await page.locator('#game-error').textContent(), /Riverfolk/);
+  assert.equal(await page.locator('#exp-section').getAttribute('open'), '', 'opened, to fix it');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});

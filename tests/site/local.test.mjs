@@ -120,7 +120,10 @@ test('the library: copies, families and card games', async () => {
   assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne']);
   await page.click('[data-action="add-game"]');
   await page.fill('#game-form [name="name"]', 'Ladybohn');
+  assert.equal(await page.locator('#family-section').getAttribute('open'), null, 'the family starts folded');
+  await page.click('#family-section summary');
   await page.fill('#game-form [name="family"]', 'bohnanza'); // joins Bohnanza, whatever the capitals
+  assert.equal(await page.locator('#family-section .sum-count').textContent(), ' · bohnanza', 'its heading says what’s in it');
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   assert.equal(await page.locator('.fam-card').count(), 1, 'still one card for the family');
