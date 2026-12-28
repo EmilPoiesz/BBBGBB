@@ -897,19 +897,10 @@ async function setPlayerView(on) {
    ========================================================================= */
 
 /** How a game you played together went between the two of you. */
+/** Who played a game you played together: them first, then the others by name, then you ("Angel, Inger & you"). */
 function togetherLine(game, them, me) {
-  if (game.coop) return coopOutcome(game);
-  const a = game.results.find((r) => r.playerId === them);
-  const b = game.results.find((r) => r.playerId === me);
-  const name = playerName(them);
-  if (a.team && a.team === b.team) return `Same team, ${ordinal(a.rank)}`;
-  if (game.winnerOnly) {
-    if (a.rank === 1 && b.rank === 1) return 'You both won';
-    if (b.rank === 1) return 'You won';
-    if (a.rank === 1) return `${name} won`;
-    return `${winnersOf(game)} won`;
-  }
-  return `${name} ${ordinal(a.rank)}, you ${ordinal(b.rank)}`;
+  const others = gamePlayers(game).filter((id) => id !== them && id !== me).map(playerName).sort((a, b) => a.localeCompare(b));
+  return joinNames([playerName(them), ...others, 'you']);
 }
 
 /** Head to head: in competitive games, how often each of you finished ahead. */
@@ -957,7 +948,7 @@ function renderFriend(root) {
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
   const shown = state.friendAll ? together : together.slice(0, PROFILE_GAMES);
-  // Closed: the game, who came out ahead, when and what for. Tap it for everything about it, as in My games history.
+  // Closed: the game, who played, when and what for. Tap it for how it went (places, missions, crew) and the rest.
   const gameRow = (g) => {
     const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
     return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" style="--accent:${gameColor(g.gameId)}"><details>

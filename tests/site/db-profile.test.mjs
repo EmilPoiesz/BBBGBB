@@ -205,7 +205,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(games, ['Pairs Game Cleo 2nd, you 1st 22 Dec · Weekend ›', 'Azul Cleo 3rd, you 1st 20 Dec · Weekend & Season · Season 1 ›']);
+  assert.deepEqual(games, ['Pairs Game Cleo, Ben, Dev & you 22 Dec · Weekend ›', 'Azul Cleo, Ben & you 20 Dec · Weekend & Season · Season 1 ›'], 'who played; places in the details');
   // Tap one for everything about it, as in My games history.
   const pairs = section('Games together').locator('.pf-game', { hasText: 'Pairs Game' });
   await pairs.locator('summary').click();
@@ -220,7 +220,12 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
   assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
   const lines = await ben.locator('.pf-together').allTextContents();
-  assert.deepEqual(lines, ['Same team, 1st', 'Fay won', 'Completed missions 1–3 · Crew', 'Ben 2nd, you 1st', 'Ben 2nd, you 1st']);
+  assert.deepEqual(lines, ['Ben, Cleo, Dev & you', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'Ben & you'], 'who played, not how it went');
+  // How it went is in the details: here the missions Ben's crew completed.
+  const bomb = ben.locator('.pf-game', { hasText: 'Bomb Busters' });
+  assert.doesNotMatch(await bomb.innerText(), /Crew|missions/);
+  await bomb.locator('summary').click();
+  assert.match(await bomb.locator('.session-facts').innerText(), /Completed missions: 1–3\s*Group: Crew/);
   assert.equal(await ben.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
   assert.deepEqual([...page.errors, ...ben.errors], []);
 });
