@@ -670,6 +670,10 @@ legend { padding: 0 .4rem; }
 .gb-num { text-align: right; font-variant-numeric: tabular-nums; }
 .crown-sm { width: 22px; height: auto; display: block; margin: 0 auto; }
 .gb-foot { margin: 0; padding: .4rem .65rem; font-size: .78rem; color: var(--muted); background: var(--paper-2); border-top: 2px solid var(--ink); }
+/* A friend's library: the games you played together, everyone in them folded under the head to head */
+.gb-more summary { cursor: pointer; font-weight: 700; font-size: .88rem; color: var(--blue); width: fit-content; }
+.gb-more .game-board { margin-top: .5rem; }
+.gb-none { margin: 0; font-size: .85rem; color: var(--muted); }
 
 /* Add/edit game dialog */
 .image-picker { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: .85rem; align-items: start; }

@@ -3225,10 +3225,31 @@ async function deleteResult(id) {
 /* =========================================================================
    Game library
    ========================================================================= */
-/** Per library game, across all seasons: how often it was played, when last, and its all-time leaderboard. */
+/**
+ * Whose recorded games a library's numbers come from: everyone who must have played in a game for it to count. Your
+ * own library: the games you played. A friend who has joined: only the games you both played (what they play without
+ * you is theirs). A player you look after: the games they played. Everyone's library: every game (an empty list).
+ */
+function libraryPeople() {
+  const own = state.libOwner;
+  if (!own) return [];
+  const me = myPerson();
+  return state.mode === 'db' && me && own !== me && isClaimed(own) ? [me, own] : [own];
+}
+/** A friend's library: the two of you (you first), whose games together its numbers come from; else null. */
+const libraryPair = () => (libraryPeople().length === 2 ? libraryPeople() : null);
+/** Whether a recorded game counts in the library on screen. */
+function countsInLibrary(record, people = libraryPeople()) {
+  const played = gamePlayers(record);
+  return people.every((p) => played.includes(p));
+}
+
+/** Per library game, across all seasons: how often it was played, when last, and its all-time leaderboard (from the
+ * games that count in the library on screen, see libraryPeople). */
 function libraryStats() {
+  const people = libraryPeople();
   const plays = new Map(state.data.library.map((g) => [g.id, []]));
-  for (const game of state.data.games) plays.get(game.gameId)?.push(game);
+  for (const game of state.data.games) if (countsInLibrary(game, people)) plays.get(game.gameId)?.push(game);
   return new Map(
     [...plays].map(([id, games]) => [
       id,
@@ -3329,7 +3350,11 @@ function playerRange(g) {
  * how many are done, and every number to look through or tick off by hand. */
 function scenarioBoxHTML(g) {
   if (!g.scenarioCount) return '';
-  const groups = groupsOf(g);
+  // A friend's library: only the groups you're both in (what they play without you is theirs). Yours, or a player's
+  // you look after: every group, to keep track of and tidy up.
+  const pair = libraryPair();
+  const groups = pair ? groupsOf(g).filter((group) => pair.every((p) => group.players?.includes(p))) : groupsOf(g);
+  if (pair && !groups.length) return '';
   const label = scenarioLabel(g);
   const parts = (groups.length ? groups : [null]).map((group) => {
     const { count, done, byGame, tried } = scenarioProgress(g, group?.id);
@@ -3344,7 +3369,7 @@ function scenarioBoxHTML(g) {
             : tried.has(n)
               ? `${label} ${n}: tried ${plural(tried.get(n), 'time')}, not done yet`
               : `${label} ${n}: not played`;
-        return `<button type="button" class="sc-num ${state}" data-action="toggle-scenario" data-id="${esc(g.id)}" data-campaign="${esc(group?.id ?? '')}" data-n="${n}" title="${esc(title)}" ${canEdit() ? '' : 'disabled'}>${n}</button>`;
+        return `<button type="button" class="sc-num ${state}" data-action="toggle-scenario" data-id="${esc(g.id)}" data-campaign="${esc(group?.id ?? '')}" data-n="${n}" title="${esc(title)}" ${canEditGame(g) ? '' : 'disabled'}>${n}</button>`;
       })
       .join('');
     const members = group?.name ? `<span class="sc-members">${esc(groupNames(group))}</span>` : '';
@@ -3438,7 +3463,7 @@ async function toggleScenario(gameId, n, groupId) {
 }
 
 /** A co-op game's record on its library card: how often the group won, and the best team score. */
-function coopBoardHTML(stats) {
+function coopBoardHTML(stats, together = null) {
   const s = { ...stats, coop: stats.coop.filter((g) => !isScenarioSession(g) && !isSolo(g)) }; // scenario progress is shown above
   if (!s.coop.length) return '';
   const won = s.coop.filter((g) => g.coop.won).length;
@@ -3446,7 +3471,7 @@ function coopBoardHTML(stats) {
   return `<div class="game-board coop-board">
     <div class="gb-row gb-head"><span class="gb-title">Co-op record</span></div>
     <p class="coop-line"><strong>${Math.round((100 * won) / s.coop.length)}%</strong> won · ${coopTally(s.coop)}${scores.length ? ` · best score ${Math.max(...scores)}` : ''}</p>
-    <p class="gb-foot">Played ${s.coop.length}× · last on ${fmtDate(s.coop.reduce((a, g) => (g.date > a ? g.date : a), ''))}</p>
+    <p class="gb-foot">Played${together ? ' together' : ''} ${s.coop.length}× · last on ${fmtDate(lastDate(s.coop))}</p>
   </div>`;
 }
 
@@ -3475,23 +3500,90 @@ function soloBoardHTML(stats) {
   </div>`;
 }
 
-function gameBoardHTML(s) {
-  if (!s.plays) return ''; // not played yet: no leaderboard
-  if (!s.board.length) return coopBoardHTML(s) + soloBoardHTML(s); // only played as a co-op or solo game
-  return coopBoardHTML(s) + soloBoardHTML(s) + `<div class="game-board">
-    <div class="gb-row gb-head"><span class="gb-title">All-time leaderboard</span><span class="gb-num">Wins</span><span class="gb-num">Avg</span></div>
-    <ol>${s.board
-      .map(
-        (r) => `<li class="gb-row ${r.position === 1 ? 'top' : ''}">
+/** A leaderboard's rows: place (a crown on top), face, name, wins and average place. */
+function boardRowsHTML(board) {
+  return board
+    .map(
+      (r) => `<li class="gb-row ${r.position === 1 ? 'top' : ''}">
           <span class="gb-pos">${r.position === 1 ? crown('crown-sm') : r.position}</span>
           ${avatar(r.playerId, 'sm')}
           <span class="gb-name">${esc(r.name)}</span>
           <span class="gb-num">${r.wins}</span>
           <span class="gb-num">${r.avg.toFixed(1)}</span>
         </li>`
+    )
+    .join('');
+}
+
+/** The day the newest of some recorded games was played. */
+function lastDate(games) {
+  return games.reduce((a, g) => (g.date > a ? g.date : a), '');
+}
+
+/**
+ * A game's numbers on its library card. Yours, or a player's you look after: its all-time leaderboard (with co-op and
+ * solo records). A friend's: just the games you played together, the two of you head to head on top and everyone in
+ * those games folded away under it.
+ */
+function gameBoardHTML(s, game) {
+  const pair = libraryPair();
+  if (!s.plays) return pair ? '<p class="gb-none">Not played together yet</p>' : ''; // not played yet: no leaderboard
+  if (!s.board.length) return coopBoardHTML(s, pair) + soloBoardHTML(s); // only played as a co-op or solo game
+  const head = (title) => `<div class="gb-row gb-head"><span class="gb-title">${title}</span><span class="gb-num">Wins</span><span class="gb-num">Avg</span></div>`;
+  if (!pair) {
+    return coopBoardHTML(s) + soloBoardHTML(s) + `<div class="game-board">
+    ${head('All-time leaderboard')}
+    <ol>${boardRowsHTML(s.board)}</ol>
+    <p class="gb-foot">Played ${s.plays - s.coop.length}× · last on ${fmtDate(s.last)}</p>
+  </div>`;
+  }
+  // Everyone at the table in those games, when there was anyone else: folded, the head to head says enough at a glance.
+  const key = `gb:${game.id}:${pair[1]}`;
+  const everyone =
+    s.board.length > 2
+      ? `<details class="gb-more" data-panel="${esc(key)}" ${openPanels.has(key) ? 'open' : ''}>
+      <summary>Everyone in those games</summary>
+      <div class="game-board">${head('Leaderboard')}<ol>${boardRowsHTML(s.board)}</ol></div>
+    </details>`
+      : '';
+  return coopBoardHTML(s, pair) + headToHeadHTML(competitive(s.games), pair) + everyone;
+}
+
+/**
+ * You and a friend in the games of it you played together: how often each of you won, and how often each finished
+ * ahead of the other (a tie, like both on the winning team or neither winning a winner-only game, counts for nobody).
+ */
+function headToHeadHTML(games, [me, them]) {
+  const place = (game, id) => {
+    const r = game.results.find((x) => x.playerId === id);
+    return game.winnerOnly && r.rank > 1 ? 2 : r.rank; // winner-only: everyone who didn't win finished level
+  };
+  const rows = [me, them].map((id) => ({ id, name: id === me ? 'You' : playerName(id), wins: 0, ahead: 0 }));
+  let ties = 0;
+  for (const game of games) {
+    const [a, b] = [place(game, me), place(game, them)];
+    if (a === 1) rows[0].wins += 1;
+    if (b === 1) rows[1].wins += 1;
+    if (a < b) rows[0].ahead += 1;
+    else if (b < a) rows[1].ahead += 1;
+    else ties += 1;
+  }
+  rows.sort((x, y) => y.ahead - x.ahead || y.wins - x.wins);
+  const leads = rows[0].ahead > rows[1].ahead || rows[0].wins > rows[1].wins; // else level: no crown
+  return `<div class="game-board h2h">
+    <div class="gb-row gb-head"><span class="gb-title">You and ${esc(playerName(them))}</span><span class="gb-num">Wins</span><span class="gb-num" title="Games where they finished ahead of the other">Ahead</span></div>
+    <ol>${rows
+      .map(
+        (r, i) => `<li class="gb-row ${i === 0 && leads ? 'top' : ''}">
+          <span class="gb-pos">${i === 0 && leads ? crown('crown-sm') : leads ? 2 : 1}</span>
+          ${avatar(r.id, 'sm')}
+          <span class="gb-name">${esc(r.name)}</span>
+          <span class="gb-num">${r.wins}</span>
+          <span class="gb-num">${r.ahead}</span>
+        </li>`
       )
       .join('')}</ol>
-    <p class="gb-foot">Played ${s.plays - s.coop.length}× · last on ${fmtDate(s.last)}</p>
+    <p class="gb-foot">Played together ${games.length}×${ties ? ` · ${plural(ties, 'tie')}` : ''} · last on ${fmtDate(lastDate(games))}</p>
   </div>`;
 }
 
@@ -3591,9 +3683,11 @@ function addedAt(g) {
   return times.length ? Math.min(...times) : Date.parse(rows.games.find((x) => x.id === g.id)?.created_at ?? 0) || 0;
 }
 
-/** The card games a person's games library shows: those they've played in a recorded game, and any added from it this visit. */
+/** The card games a person's games library shows: those they've played in a recorded game (a friend's: those you played
+ * together), and any added from it this visit. */
 function cardGamesOf(person) {
-  const played = new Set(state.data.games.filter((r) => gamePlayers(r).includes(person)).map((r) => r.gameId));
+  const people = person === state.libOwner ? libraryPeople() : [person];
+  const played = new Set(state.data.games.filter((r) => countsInLibrary(r, people)).map((r) => r.gameId));
   return state.data.library.filter((g) => isCardGame(g) && (played.has(g.id) || state.addedCards.get(g.id) === person));
 }
 
@@ -3626,7 +3720,9 @@ function renderLibraryGrid() {
     grid.innerHTML = own && cards
       ? own === myPerson()
         ? emptyState('No card games yet', 'A card game shows up here once a game of it you played is recorded. New one? Add it with + Add card game.')
-        : emptyState(`${playerName(own)} hasn’t played any card games yet`, 'Once they play one and it’s recorded, it shows up here.')
+        : libraryPair()
+          ? emptyState(`No card games with ${playerName(own)} yet`, 'Once you play one together and it’s recorded, it shows up here.')
+          : emptyState(`${playerName(own)} hasn’t played any card games yet`, 'Once they play one and it’s recorded, it shows up here.')
       : own
         ? own === myPerson()
           ? emptyState('No games yet', 'Add the games you own with + Add game.')
@@ -3714,7 +3810,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
       ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
       ${scenarioBoxHTML(g)}
-      ${gameBoardHTML(s)}
+      ${gameBoardHTML(s, g)}
       ${roleStatsHTML(g, s.games)}
       ${turnStatsHTML(s.games)}
       ${setupStatsHTML(s.games)}

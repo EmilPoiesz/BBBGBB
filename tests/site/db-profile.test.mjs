@@ -866,3 +866,44 @@ test('a friend who has joined: their library is theirs (Suggest a change, no Edi
   assert.deepEqual(await azul(), []);
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });
+
+test('a friend’s library counts only the games you played together: head to head on top, everyone in them folded under it', async () => {
+  // Ben also played Azul and the card game with Cleo, without Ada.
+  await db.as(ben.id, `insert into public.plays (id, group_id, game_id, date) values ('r-bens', 'grp-bbbgbb', 'g-azul', '2026-12-26'), ('r-cards', 'grp-bbbgbb', 'g-cards', '2026-12-26')`);
+  await db.as(ben.id, `insert into public.results (play_id, person_id, rank) values ('r-bens', 'p-ben', 1), ('r-bens', 'p-cleo', 2), ('r-cards', 'p-ben', 1), ('r-cards', 'p-cleo', 2)`);
+  const page = await as(ada, '?db=test#library/p-ben');
+  await page.waitForSelector('.lib-card');
+  const card = (game) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) });
+  // Each row: place (empty under the crown), name, then its numbers.
+  const rows = (board) =>
+    board.locator('li').evaluateAll((lis) => lis.map((li) => [...li.querySelectorAll('.gb-pos, .gb-name, .gb-num')].map((x) => x.textContent.trim()).filter(Boolean).join(' ')));
+  // Azul: Ada won both games with Ben; the one Ben won without her isn't counted.
+  const azul = card('Azul');
+  assert.equal(await azul.locator('.gb-title').first().textContent(), 'You and Ben');
+  assert.deepEqual(await rows(azul.locator('.h2h')), ['You 2 2', '2 Ben 0 0']);
+  assert.equal(await azul.locator('.h2h li.top .crown-sm').count(), 1, 'Ada on top, crowned');
+  assert.match(await azul.locator('.h2h .gb-foot').textContent(), /^Played together 2× · last on /);
+  assert.equal(await azul.locator('.gb-more').getAttribute('open'), null, 'everyone in those games: folded');
+  await azul.locator('.gb-more summary').click();
+  assert.deepEqual(await rows(azul.locator('.gb-more')), ['Ada 2 1.0', '2 Ben 0 3.3', '3 Cleo 0 4.0'], 'Ben’s win without her isn’t here');
+  assert.equal(await page.getByText('All-time leaderboard').count(), 0);
+  // Pairs Game: Ada and Ben were on the winning team: level, a tie, nobody crowned.
+  const pairs = card('Pairs Game');
+  assert.deepEqual(await rows(pairs.locator('.h2h')), ['1 You 1 0', '1 Ben 1 0']);
+  assert.equal(await pairs.locator('.h2h .crown-sm').count(), 0);
+  assert.match(await pairs.locator('.h2h .gb-foot').textContent(), /^Played together 1× · 1 tie · last on /);
+  // The card game Ben played without Ada isn't in his card games here.
+  assert.match(await page.locator('.lib-kind').innerText(), /Card games\s+0/);
+  assert.equal(await overflow(page), 0);
+
+  // In her own library: every game of it she played (Ben’s game without her isn’t one).
+  await go(page, '#mylibrary');
+  assert.match(await card('Azul').locator('.game-board .gb-foot').textContent(), /^Played 2× · /);
+  assert.equal(await card('Azul').locator('.gb-title').textContent(), 'All-time leaderboard');
+  // Ben’s own library: all of his.
+  const bens = await as(ben, '?db=test#mylibrary');
+  await bens.waitForSelector('.lib-card');
+  assert.match(await bens.locator('.lib-card', { hasText: 'Azul' }).locator('.game-board .gb-foot').textContent(), /^Played 3× · /);
+  assert.match(await bens.locator('.lib-kind').innerText(), /Card games\s+1/);
+  assert.deepEqual([...page.errors, ...bens.errors], []);
+});
