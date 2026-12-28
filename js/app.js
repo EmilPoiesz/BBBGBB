@@ -1495,11 +1495,10 @@ function boardSectionHTML(t, { previous = null, champions = false } = {}) {
     const kinds = [coop.some((g) => !isSolo(g)) ? 'co-op' : '', coop.some(isSolo) ? 'solo' : ''].filter(Boolean).join(' and ');
     body = `<p class="card pad board-empty">Only ${kinds} games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
   } else {
+    // Co-op and solo games don't count here; they're in the games below.
     body =
       standingsHTML(rows, since) +
-      coopNote +
-      `<p class="rule-note">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.<br>
-        Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
+      `<p class="rule-note" title="Every game is scored from 1 (won) to 4 (last), however many played. Level on average? Most wins goes ahead, then most 2nd places, and so on.">Lowest average wins: a win scores 1, last place 4. Ties go to most wins.</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
   }
   // Finishing comes last on the page, out of the way until the night is over. A league's season ends when it feels
   // right (once it has games), and the next one starts with the next game.
@@ -1521,7 +1520,6 @@ function boardSectionHTML(t, { previous = null, champions = false } = {}) {
 }
 
 function statsHTML(games, rows) {
-  const last = sortGames(games).at(-1);
   const maxWins = Math.max(...rows.map((r) => r.wins));
   const winLeaders = rows.filter((r) => r.wins === maxWins).map((r) => r.name);
 
@@ -1548,9 +1546,8 @@ function statsHTML(games, rows) {
 
   return `<section class="stats">
     ${tile('Games played', games.length, plural(new Set(games.map((g) => g.date)).size, 'game night'), false)}
-    ${tile('Latest battle', esc(gameName(last.gameId)), `${fmtDate(last.date, 'short')} · ${last.coop ? esc(coopOutcome(last).toLowerCase()) : `won by ${esc(winnersOf(last))}`}`)}
     ${tile('Most wins', names(winLeaders), plural(maxWins, 'win'))}
-    ${tile('Most played', names(favorites), plural(favCount, 'time'))}
+    ${favCount > 1 ? tile('Most played', names(favorites), plural(favCount, 'time')) : '' /* once each: nothing to say yet */}
   </section>`;
 }
 

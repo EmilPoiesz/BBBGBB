@@ -60,12 +60,21 @@ test('the leaderboard shows what the scoring rules work out', async () => {
   assert.deepEqual(await table(page), expected('s-season'));
 });
 
-test('“Most played”: up to three games, the most recent first, fewer if they don’t fit, then “and X more”', async () => {
-  // Weekend: five games, each played once, most recent first.
+test('“Most played”: only once a game is played twice; up to three games, the most recent first, fewer if they don’t fit, then “and X more”', async () => {
+  // Each played once: no Most played yet.
+  const once = await open();
+  assert.equal(await once.locator('.stat', { hasText: 'Most played' }).count(), 0, 'every game once: nothing to say yet');
+  await once.context().close();
+  // Each played twice: Weekend's five games, most recent first.
+  const twice = { ...data, games: [...data.games, ...data.games.filter((g) => g.id !== 'r-7').map((g) => ({ ...g, id: `${g.id}-again` }))] };
   const all = ['Al Cabohne', 'Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul'];
   for (const viewport of [{ width: 345, height: 700 }, { width: 1280, height: 900 }]) {
     const page = await openPage(browser, server.url, { path: '?db=off&test=tests/fixtures/sample.json#home', viewport });
+    await page.route('**/tests/fixtures/sample.json*', (route) => route.fulfill({ json: twice }));
+    await page.goto(`${server.url}?db=off&test=tests/fixtures/sample.json#home`); // loaded again, with every game twice
+    await page.waitForSelector('.stat');
     const tile = page.locator('.stat', { hasText: 'Most played' }).locator('.stat-value');
+    assert.match(await page.locator('.stat', { hasText: 'Most played' }).innerText(), /2 times/);
     await page.evaluate(() => document.fonts.ready); // measured with the real font, as people see it
     await page.waitForTimeout(100);
     const text = await tile.textContent();
@@ -76,7 +85,7 @@ test('“Most played”: up to three games, the most recent first, fewer if they
     assert.ok(lines <= 2, `${viewport.width}px: fits in two lines`);
     assert.equal(await tile.evaluate((el) => el.scrollWidth <= el.clientWidth), true, `${viewport.width}px: not cut off`);
     assert.equal(await tile.getAttribute('title'), 'Al Cabohne, Pairs Game, Skibbo, Bomb Busters & Azul');
-    // Season: two games, both shown, no tooltip needed.
+    // Season: two games (twice each), both shown, no tooltip needed.
     await page.selectOption('[data-role="board-filter"]', { label: 'Season · Season 1' });
     await page.waitForTimeout(200);
     assert.equal(await tile.textContent(), 'Root & Azul');

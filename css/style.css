@@ -325,7 +325,7 @@ body:not([data-source="files"]) .files-only { display: none !important; }
 .mini td { padding: .4rem .7rem; border-bottom: 1px dashed var(--line-soft); }
 .mini tr:last-child td { border-bottom: 0; }
 
-.rule-note { margin: 1rem 0 1.75rem; font-size: .9rem; color: var(--muted); text-align: center; }
+.rule-note { margin: .8rem 0 1.4rem; font-size: .85rem; color: var(--muted); text-align: center; }
 
 /* ---------- Forms ---------- */
 .form { padding: 1.35rem; display: grid; gap: 1.35rem; }
@@ -1056,6 +1056,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .tabs { flex-wrap: wrap; gap: .3rem; }
   .tab { padding: .35rem .7rem; font-size: .92rem; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .stats .stat:last-child:nth-child(odd) { grid-column: 1 / -1; } /* three tiles: the last one across */
   .stat-value { font-size: 1.6rem; }
   .logo span { width: 2rem; height: 2rem; font-size: 1.3rem; }
   .form { padding: 1rem; }
