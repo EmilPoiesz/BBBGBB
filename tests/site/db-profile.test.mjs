@@ -76,6 +76,7 @@ test('My games library: the board games you own, most played first, and the card
   assert.equal(await page.locator('[data-action="add-game"]').textContent(), '+ Add card game');
   await page.click('[data-action="add-game"]');
   await page.waitForSelector('#game-dialog[open]');
+  assert.equal(await page.evaluate(() => document.activeElement?.name), 'name', 'a new game starts with its name');
   assert.equal(await page.locator('#game-form input[name="kind"][value="cards"]').isChecked(), true, 'a card game');
   await page.fill('#game-form input[name="name"]', 'President');
   await page.click('#game-dialog button[type="submit"]');
@@ -656,9 +657,10 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   const set = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
   assert.ok(set.includes(await accent('.lib-card[data-accent="g-wing"]')), 'Wingspan (no picture): one of the set colours');
 
-  // Edit: From the box (its red) is picked; choose a set colour instead.
+  // Edit: From the box (its red) is picked; choose a set colour instead. (No keyboard popping up: the name isn't focused.)
   await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
   await page.waitForSelector('#game-dialog[open]');
+  assert.notEqual(await page.evaluate(() => document.activeElement?.name), 'name', 'editing: the name isn’t focused');
   await page.waitForFunction(() => document.querySelector('#color-options .color-label')?.textContent === 'From the box');
   assert.equal(await page.locator('#color-options input[value=""]').isChecked(), true);
   await page.click('#color-options label[title="#1f9e89"]');

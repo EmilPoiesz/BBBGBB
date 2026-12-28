@@ -4289,7 +4289,7 @@ function openGameDialog(id = null, kind = 'board', owner = null) {
   renderCopyOptions();
   renderColorOptions();
   $('#game-dialog').showModal();
-  form.elements.name.focus();
+  if (!game) form.elements.name.focus(); // a new game starts with its name; editing one doesn't pop up the keyboard
 }
 
 /** A joined player you play with: you can add them as a co-owner of a copy you own (not give them one of their own). */
