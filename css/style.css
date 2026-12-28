@@ -1159,6 +1159,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 
 /* Your page (profile) */
 .pf-head { justify-content: flex-start; align-items: center; gap: 1rem; flex-wrap: nowrap; }
+.pf-back .back-link { margin-bottom: .6rem; }
 .pf-head > div:not(.pf-tile) { flex: 1; min-width: 0; }
 .pf-head h1 { overflow-wrap: break-word; }
 .pf-head h1.long { font-size: clamp(1.25rem, 5.6vw, 2.2rem); } /* a long name keeps to a line or two beside + New */

@@ -37,6 +37,8 @@ const state = {
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
   tournamentAll: false, // a tournament's page lists every game, not just the latest
+  hash: '',             // the address the page is at (route keeps it), so the next page knows where you came from
+  backFrom: null,       // where a tournament's or a friend's page goes back to: { hash, label }, or null for your page
   addingTo: null,       // the tournament or league whose + Add player is open
   guestAdding: false,   // Record a game: + Add player (someone dropping in) is open
   rankView: {},         // tournament id → the ranking you picked to look at its leaderboard (this visit only)
@@ -1027,6 +1029,7 @@ function renderFriend(root) {
   };
 
   root.innerHTML = `
+    <div class="pf-back">${backToYourPage()}</div>
     <div class="view-head pf-head" style="--accent:${playerColor(them.id)}">
       <div class="lib-thumb pc-tile pf-tile"><div class="lib-fallback">${esc(initials(them.name))}</div></div>
       <div>
@@ -1236,8 +1239,13 @@ function headActionsHTML(record, share) {
   return buttons.length ? `<div class="tp-actions">${buttons.join('')}</div>` : '';
 }
 
+/** The back link at the top of a tournament's (or a friend's) page: where you came from, or your page. */
 const backToYourPage = () =>
-  state.mode === 'db' ? '<a class="back-link" href="#home">‹ Your page</a>' : '<a class="back-link" href="#tournaments">‹ Tournaments</a>';
+  state.mode !== 'db'
+    ? '<a class="back-link" href="#tournaments">‹ Tournaments</a>'
+    : state.backFrom
+      ? `<a class="back-link" href="${esc(state.backFrom.hash)}">‹ ${esc(state.backFrom.label)}</a>`
+      : '<a class="back-link" href="#home">‹ Your page</a>';
 
 /** Its games, latest first: the last few, or all of them. */
 function tournamentGamesHTML(t) {
@@ -5859,6 +5867,7 @@ function render() {
 }
 
 function route() {
+  const from = { view: state.view, param: state.viewParam, hash: state.hash }; // the page you were on, for back links
   const [hash, param = null] = location.hash.slice(1).split('/'); // "#player/p-ada": a view and what it's about
   const renamed = { crew: 'players' }; // old addresses from bookmarks
   const name = renamed[hash] ?? hash;
@@ -5875,6 +5884,16 @@ function route() {
     return;
   }
   state.viewParam = param && decodeURIComponent(param);
+  state.hash = location.hash;
+  // Back links go where you came from: a tournament opened from a friend's page goes back there (also after moving
+  // between a league and its seasons); a friend opened from Not joined yet goes back to it. Otherwise, your page.
+  if (state.view === 'tournament' && from.view !== 'tournament') {
+    state.backFrom = from.view === 'player' && playerById(from.param) ? { hash: from.hash, label: `${playerName(from.param)}’s page` } : null;
+  } else if (state.view === 'player' && from.view !== 'player') {
+    state.backFrom = from.view === 'notjoined' ? { hash: '#notjoined', label: 'Not joined yet' } : null;
+  } else if (state.view !== 'tournament' && state.view !== 'player') {
+    state.backFrom = null;
+  }
   state.friendAll = false; // a friend's page starts with the latest games
   state.addingTo = null;
   state.renaming = null;

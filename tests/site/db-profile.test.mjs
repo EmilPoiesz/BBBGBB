@@ -598,3 +598,33 @@ test('a game in My games history opens to everything about it: everyone’s plac
   assert.equal(await overflow(page), 0);
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });
+
+test('back links go where you came from: a friend’s page back to yours; their tournament back to them', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.waitForSelector('.pf-head');
+  const back = () => page.locator('.back-link').first();
+  // Your page → Cleo (from Not joined yet) → back to Not joined yet; from your page → back to your page.
+  await go(page, '#notjoined');
+  await page.locator('.nj-open', { hasText: 'Cleo' }).click();
+  await page.waitForSelector('.pf-head');
+  assert.equal(await back().textContent(), '‹ Not joined yet');
+  await go(page, '#home');
+  await page.locator('.pf-friend', { hasText: 'Ben' }).click();
+  await page.waitForSelector('.pf-head');
+  assert.equal(await back().textContent(), '‹ Your page');
+  assert.equal(await back().getAttribute('href'), '#home');
+  // Ben's page → Weekend → back to Ben's page; and so it stays while you look around the tournament.
+  await page.locator('.pf-section', { hasText: 'both in' }).locator('.pf-row', { hasText: 'Weekend' }).click();
+  await page.waitForSelector('.tp-head');
+  assert.equal(await back().textContent(), '‹ Ben’s page');
+  await back().click();
+  await page.waitForSelector('.pf-head');
+  assert.equal(await page.evaluate(() => location.hash), '#player/p-ben');
+  // A tournament from your own page goes back to yours.
+  await go(page, '#home');
+  await page.locator('.pf-row', { hasText: 'Weekend' }).click();
+  await page.waitForSelector('.tp-head');
+  assert.equal(await back().textContent(), '‹ Your page');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
