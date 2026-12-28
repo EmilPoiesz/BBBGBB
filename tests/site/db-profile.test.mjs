@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { openPage, go, overflow, toast, recordGame, friendNames } from '../helpers/site.mjs';
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
@@ -26,8 +26,19 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.equal(await page.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
   await page.locator('.pf-done summary').click();
   assert.deepEqual((await rows()).at(-1), 'Old cup Tournament · 1st of 2 · avg 1.00 ›');
+  // Friends: the ones who joined; the ones who haven't are a tap away, on a page of their own.
   const friends = page.locator('.pf-section', { hasText: 'Friends' });
-  assert.match(await friends.innerText(), /Joined\s+B\s+Ben\s+Not joined yet\s+C\s+Cleo\s+D\s+Dev\s+E\s+Eli\s+F\s+Fay/i);
+  assert.deepEqual(await friends.locator('.pf-friend > span:last-child').allTextContents(), ['Ben']);
+  assert.match(await friends.locator('.pf-notjoined').innerText(), /^Not joined yet\s+4 players\s+›$/);
+  await friends.locator('.pf-notjoined').click();
+  await page.waitForSelector('.nj-row');
+  assert.equal(await page.evaluate(() => location.hash), '#notjoined');
+  assert.equal(await page.title(), 'Not joined yet · BBBGBB');
+  const notYet = (await page.locator('.nj-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(notYet, ['C Cleo 2 games together Invite', 'D Dev 1 game together Invite', 'E Eli 1 game together Invite', 'F Fay 1 game together Invite']);
+  assert.equal(await overflow(page), 0);
+  await page.click('.back-link');
+  await page.waitForSelector('.pf-head');
   const games = await page.locator('.pf-game .pf-game-text strong').allTextContents();
   assert.deepEqual(games, ['Pairs Game', 'Skibbo', 'Bomb Busters', 'Azul', 'Azul'], 'the five latest, newest first');
   assert.match(await page.locator('.pf-all').innerText(), /See all 5 games/);
@@ -185,12 +196,16 @@ test('a tournament on your page opens its own page; a friend opens theirs', asyn
   await page.click('.back-link');
   await page.waitForSelector('.pf-head');
   await go(page, '#home');
-  await page.locator('.pf-friend', { hasText: 'Cleo' }).click();
+  await page.locator('.pf-friend', { hasText: 'Ben' }).click();
   await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => location.hash), '#player/p-cleo');
+  assert.equal(await page.evaluate(() => location.hash), '#player/p-ben');
   await page.goBack();
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#home', 'back to your page');
+  await go(page, '#notjoined');
+  await page.locator('.nj-open', { hasText: 'Cleo' }).click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), '#player/p-cleo', 'one who hasn’t joined, from Not joined yet');
 });
 
 test('a friend’s page: their games library, tournaments you’re both in, games together, head to head', async () => {
@@ -299,7 +314,7 @@ test('a player’s lists: themselves, players they added, and joined players the
   await db.as(ben.id, `insert into public.people (id, name) values ('p-zed', 'Zed')`);
   await db.as(ben.id, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-zed')`);
   const page = await as(ben, '?db=test#home');
-  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  const friends = () => friendNames(page);
   assert.deepEqual(await friends(), ['Ada', 'Zed'], 'Ada joined and plays with him; Zed he added; not Cleo, Dev, Eli or Fay (not joined, not his)');
   await go(page, '#record');
   while (await page.locator('[data-role="tournament"]:checked').count()) {
@@ -312,7 +327,7 @@ test('a player’s lists: themselves, players they added, and joined players the
   assert.match(await page.locator('.tp-game').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
 
   const admin = await as(ada, '?db=test#home');
-  const adminFriends = async () => (await admin.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  const adminFriends = () => friendNames(admin);
   const adminPicker = async () => {
     await go(admin, '#tonight');
     const names = (await admin.locator('.tn-who .owner-opt').allInnerTexts()).map((t) => t.trim());
@@ -489,7 +504,7 @@ test('remove a player you added: their games stay, with their name; Remove frien
   await addPlayer(ben.id, 'p-xav', 'Xavier');
   await recordRows(ben.id, 'r-xav', ['p-xav', 'p-ben']);
   const page = await as(ben, '?db=test#home');
-  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  const friends = () => friendNames(page);
   assert.deepEqual(await friends(), ['Ada', 'Xavier']);
 
   // Remove Xavier: the game stays in Ben's history, with Xavier in it; Xavier is on no list any more.
@@ -533,7 +548,7 @@ test('remove a player you added: their games stay, with their name; Remove frien
 test('as admin, Friends is your own friends (and you can ask anyone who joined)', async () => {
   await addPlayer(ben.id, 'p-kim', 'Kim');
   const page = await as(ada, '?db=test#home');
-  const friends = async () => (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim()).sort();
+  const friends = () => friendNames(page);
   assert.deepEqual(await friends(), ['Ben', 'Cleo', 'Dev', 'Eli', 'Fay'], 'not Ben’s Kim');
   await page.click('[data-action="find-friends"]');
   await page.fill('#find-q', 'Be');

@@ -1295,4 +1295,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-game-more .notes { margin-top: .7rem; }
 .pf-game-actions { display: flex; justify-content: flex-end; gap: .35rem; padding-top: .7rem; }
 .pf-together { font-weight: 700; font-size: .9rem; }
+/* Not joined yet: a row per player (tap for their page) with Invite beside it */
+.pf-notjoined { margin-top: .2rem; text-decoration: none; }
+.view-head + .pf-dupe { margin-bottom: .9rem; }
+.nj-row { cursor: default; padding: .5rem .8rem .5rem .5rem; }
+.nj-row:hover { background: inherit; }
+.nj-open { display: flex; align-items: center; gap: .7rem; flex: 1; min-width: 0; padding: .3rem; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.nj-open:hover { background: var(--paper-2); }
+.nj-row .btn { flex: none; }
 .pf-actions { margin: -.25rem 0 .25rem; }

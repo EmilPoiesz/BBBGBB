@@ -13,6 +13,10 @@ test('merging: Ben and Cleo each added Xavier; after a game all three, Ben’s p
   await recordRows(cleo, 'r-c1', ['p-cleo', 'p-ben', 'p-x2']);
 
   const page = await as(ben, '?db=test#home');
+  // Your page says there's a possible duplicate; Not joined yet says which, with Merge.
+  assert.match(await page.locator('.pf-notjoined').innerText(), /1 possible duplicate/);
+  await page.click('.pf-notjoined');
+  await page.waitForSelector('.nj-row');
   const hint = page.locator('.pf-dupe');
   assert.match(await hint.innerText(), /Xavier is here twice\. The same person\?/);
   await hint.locator('[data-action="merge-player"]').click();
@@ -92,7 +96,7 @@ test('the same name twice: asked first, told apart, and merged from your page wh
   assert.deepEqual(await guses.locator('.twin-tag').allTextContents(), ['no games yet', 'no games yet'], 'told apart (both new, so alike)');
   assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Gus'`)).rows[0].n), 2, 'two players, each with their own id');
 
-  await go(page, '#home');
+  await go(page, '#notjoined');
   await page.locator('.pf-dupe', { hasText: 'Gus is here twice' }).locator('[data-action="merge-player"]').click();
   await page.waitForSelector('#merge-dialog[open]');
   await page.click('#merge-form button[type="submit"]');

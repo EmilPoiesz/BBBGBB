@@ -147,3 +147,17 @@ export async function recordGame(page, { tournament, game, places, others = [] }
   }
   await page.waitForTimeout(50);
 }
+
+/** Your friends' names (sorted): the ones who joined, on your page, and the ones who haven't, on Not joined yet. Ends
+ * back on your page. */
+export async function friendNames(page) {
+  await go(page, '#home');
+  await page.waitForSelector('.pf-head');
+  const names = (await page.locator('.pf-friend > span:last-child').allTextContents()).map((t) => t.trim());
+  if (await page.locator('.pf-notjoined').count()) {
+    await go(page, '#notjoined');
+    names.push(...(await page.locator('.nj-name').evaluateAll((els) => els.map((el) => el.firstChild.textContent.trim()))));
+    await go(page, '#home');
+  }
+  return names.sort();
+}

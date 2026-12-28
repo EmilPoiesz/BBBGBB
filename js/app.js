@@ -770,6 +770,41 @@ function standingIn(t, personId) {
 }
 
 /** One of your games: your result, the game, when, what it counted for, and who else played. */
+/** Your friends: the people you play with, added or befriended (by the same rules for everyone: an admin's pickers have
+ * the whole group, Friends doesn't). */
+function myFriends() {
+  const me = myPerson();
+  return state.data.players.filter((p) => p.id !== me && sharesGroup(p.id) && inMyLists(p.id, { everyone: false })).sort(byName);
+}
+
+/** Not joined yet: your friends who haven't joined, each with how many games you played together, and Invite (where you
+ * may). Opened from Friends on your page; players who look like the same person twice are pointed out here. */
+function renderNotJoined(root) {
+  const me = myPerson();
+  if (!me) return renderHome(root);
+  const notYet = myFriends().filter((p) => !isClaimed(p.id));
+  const together = (pid) => state.data.games.filter((g) => gamePlayers(g).includes(pid) && gamePlayers(g).includes(me)).length;
+  const row = (p) => {
+    const n = together(p.id);
+    return `<div class="card pf-row nj-row">
+      <button type="button" class="nj-open" data-action="show-player" data-id="${esc(p.id)}">${avatar(p.id, 'sm')}<span class="pf-row-text"><strong class="nj-name">${esc(p.name)}${twinTag(p.id)}</strong><span class="muted">${
+        n ? `${plural(n, 'game')} together` : 'No games together yet'
+      }</span></span></button>
+      ${canInvite(p.id) ? `<button type="button" class="btn small needs-edit" data-action="invite-player" data-id="${esc(p.id)}">Invite</button>` : ''}
+    </div>`;
+  };
+  root.innerHTML = `
+    <div class="view-head">
+      <div>
+        <a class="back-link" href="#home">‹ Your page</a>
+        <h1>Not joined yet</h1>
+      </div>
+      <button type="button" class="btn needs-edit" data-action="find-friends">+ Add player</button>
+    </div>
+    ${duplicateHintsHTML()}
+    ${notYet.length ? `<div class="pf-list">${notYet.map(row).join('')}</div>` : emptyState('Everyone has joined', 'Players you add show up here until they join.', '#home', 'Go to your page')}`;
+}
+
 /** One of your games, closed: your place (✓ or ✗ for a co-op game), the game, who played, when and what for, like
  * the games on a friend's or a tournament's page. How it went is in the details. */
 function profileGameHTML(game, personId) {
@@ -790,10 +825,11 @@ function renderProfile(root) {
   const tournaments = competitionsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
-  // Your friends, by the same rules for everyone (an admin's lists have the whole group; Friends doesn't).
-  const friends = state.data.players.filter((p) => p.id !== me.id && sharesGroup(p.id) && inMyLists(p.id, { everyone: false }));
+  // Your friends who have joined; the ones who haven't are on a page of their own (Not joined yet).
+  const friends = myFriends();
   const joined = friends.filter((p) => isClaimed(p.id));
   const notYet = friends.filter((p) => !isClaimed(p.id));
+  const dupes = state.mode === 'db' ? duplicateHints().length : 0;
   const shown = games.slice(0, PROFILE_GAMES);
   const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
       <span class="tourney-mark">${t.open ? '<span class="live-dot" aria-hidden="true"></span>' : crown('tb-crown')}</span>
@@ -854,9 +890,14 @@ function renderProfile(root) {
     <section class="pf-section">
       <div class="pf-section-head"><h2>Friends</h2><button type="button" class="link-btn pf-add needs-edit" data-action="find-friends">+ Add player</button></div>
       ${friendRequestsHTML()}
-      ${joined.length ? `<p class="exp-label">Joined</p><div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
-      ${notYet.length ? `<p class="exp-label">Not joined yet</p><div class="pf-friends">${notYet.map(chip).join('')}</div>` : ''}
-      ${state.mode === 'db' ? duplicateHintsHTML() : ''}
+      ${joined.length ? `<div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
+      ${
+        notYet.length
+          ? `<a class="card pf-row pf-notjoined" href="#notjoined"><span class="pf-row-text"><strong>Not joined yet</strong><span class="muted">${esc(
+              [plural(notYet.length, 'player'), dupes ? plural(dupes, 'possible duplicate') : ''].filter(Boolean).join(' · ')
+            )}</span></span><span class="pf-arrow" aria-hidden="true">›</span></a>`
+          : ''
+      }
       ${friends.length ? '' : '<p class="muted">Nobody yet: find your friends with + Add player.</p>'}
     </section>
 
@@ -5422,6 +5463,7 @@ const VIEWS = {
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
   mygames: { title: 'My games history', render: renderMyGames },
+  notjoined: { title: 'Not joined yet', render: renderNotJoined },
   tournament: { title: 'Tournament', render: renderTournament },
   player: { title: 'Player', render: renderFriend },
 };
