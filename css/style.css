@@ -686,8 +686,12 @@ legend { padding: 0 .4rem; }
   font-size: .78rem;
   text-align: center;
 }
-.image-preview:has(img) { padding: 0; border-style: solid; }
-.image-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A picture: the whole box shows, uncut, in a frame of its own shape (a very tall one is capped), as on its card */
+.image-preview:has(img) { aspect-ratio: auto; padding: 0; border-style: solid; }
+.image-preview img { width: 100%; height: auto; max-height: 10rem; object-fit: contain; display: block; }
+/* A wide box: about as big as a tall one, across the top, with its buttons below */
+.image-picker:has(.image-preview.is-wide) { grid-template-columns: minmax(0, 1fr); }
+.image-preview.is-wide { justify-self: start; width: min(100%, 13rem); }
 .image-controls { display: grid; gap: .5rem; justify-items: start; }
 .btn-row.tight { gap: .4rem; }
 .image-credit { margin: .35rem 0 0; font-size: .7rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }

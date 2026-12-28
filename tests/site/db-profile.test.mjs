@@ -696,3 +696,43 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });
+
+test('editing a game: its picture shows whole, at its own shape; a wide one is bigger, above its buttons', async () => {
+  const page = await as(ada, '?db=test#mylibrary');
+  await page.waitForSelector('.lib-card');
+  const pic = (w, h) => page.evaluate(([w, h]) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const x = c.getContext('2d');
+    x.fillStyle = '#2b6cb0';
+    x.fillRect(0, 0, w, h);
+    return c.toDataURL('image/png');
+  }, [w, h]);
+  await db.query(`update public.games set image = $1 where id = 'g-azul'`, [await pic(240, 120)]);
+  await db.query(`update public.games set image = $1 where id = 'g-wing'`, [await pic(100, 170)]);
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  const shape = async (id) => {
+    await page.locator(`.lib-card[data-accent="${id}"] [data-action="edit-game"]`).click();
+    await page.waitForSelector('#game-dialog[open]');
+    await page.waitForFunction(() => document.querySelector('#image-preview img')?.complete);
+    await page.waitForTimeout(100);
+    const got = await page.evaluate(() => {
+      const img = document.querySelector('#image-preview img');
+      const r = img.getBoundingClientRect();
+      return { ratio: +(r.width / r.height).toFixed(2), wide: document.querySelector('#image-preview').classList.contains('is-wide'), width: Math.round(r.width) };
+    });
+    await page.click('#game-dialog [data-action="close-dialog"]');
+    return got;
+  };
+  const wide = await shape('g-azul');
+  assert.equal(wide.ratio, 2, 'the whole wide box: 2 to 1, uncut');
+  assert.equal(wide.wide, true);
+  assert.ok(wide.width > 150, `bigger than a tall one’s column: ${wide.width}px`);
+  const tall = await shape('g-wing');
+  assert.equal(tall.ratio, 0.59, 'the whole tall box, uncut');
+  assert.equal(tall.wide, false);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});

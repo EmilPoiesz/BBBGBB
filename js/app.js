@@ -3943,9 +3943,13 @@ function setDialogImage(src, credit = '') {
   dialogCredit = src ? credit : '';
   $('#image-credit').textContent = dialogCredit;
   const box = $('#image-preview');
-  box.innerHTML = src ? `<img src="${esc(src)}" alt="Picture preview">` : '<span>No picture yet</span>';
+  box.innerHTML = src ? `<img src="${esc(pictureSrc(src))}" alt="Picture preview">` : '<span>No picture yet</span>'; // without white margins, if trimmed
   const img = box.querySelector('img');
-  if (img) img.onerror = () => (box.innerHTML = '<span>Couldn’t load that picture</span>');
+  box.classList.remove('is-wide');
+  if (img) {
+    img.onerror = () => (box.innerHTML = '<span>Couldn’t load that picture</span>');
+    img.onload = () => box.classList.toggle('is-wide', img.naturalWidth >= img.naturalHeight * 1.2); // a wide box: bigger, above its buttons
+  }
   $('[data-action="clear-image"]').disabled = !src;
   if ($('#color-options').innerHTML) showBoxColor();
 }
