@@ -88,8 +88,11 @@ function compareRows(a, b) {
   return b.played - a.played;
 }
 
-/** Leader table for a set of games. Only players who appear in the games are listed. */
-export function computeStandings(games, players) {
+/**
+ * Leader table for a set of games. Only players who appear in the games are listed; with `only` (a Set of ids), only
+ * those are ranked. Everyone's results still count as they were: someone left off doesn't change anyone else's score.
+ */
+export function computeStandings(games, players, only = null) {
   const byId = new Map(players.map((p) => [p.id, p]));
   const rows = new Map();
 
@@ -114,7 +117,7 @@ export function computeStandings(games, players) {
     }
   }
 
-  const list = [...rows.values()].map((row) => ({
+  const list = [...rows.values()].filter((row) => !only || only.has(row.playerId)).map((row) => ({
     ...row,
     wins: row.placeCounts[1] ?? 0,
     avg: row.total / row.played,
@@ -131,12 +134,12 @@ export function computeStandings(games, players) {
  * Standings plus how each player moved since the previous game.
  * movement: positive = climbed, negative = dropped, 0 = same, 'new' = first game, null = n/a.
  */
-export function standingsWithMovement(games, players) {
+export function standingsWithMovement(games, players, only = null) {
   const sorted = sortGames(games);
-  const now = computeStandings(sorted, players);
+  const now = computeStandings(sorted, players, only);
   if (sorted.length < 2) return now.map((row) => ({ ...row, movement: null }));
 
-  const before = computeStandings(sorted.slice(0, -1), players);
+  const before = computeStandings(sorted.slice(0, -1), players, only);
   const previous = new Map(before.map((row) => [row.playerId, row.position]));
   return now.map((row) => ({
     ...row,

@@ -239,8 +239,13 @@ test('a tournament game: + Add player for someone dropping in (yours, or someone
   const rows = async () => (await page.locator('#place-grid .place-row .player-cell').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').replace(/\s+/g, ' ').trim());
   assert.deepEqual(await rows(), ['Ada', 'Ben']);
 
-  // + Add player, at the bottom of the places: one of hers, then someone new.
+  // + Add player, at the bottom of the places: one of hers, then someone new. It says they won't be on the leaderboard.
   await page.click('[data-action="guest-add-open"]');
+  assert.equal(
+    await page.locator('.guest-note').innerText(),
+    'Dropping in: they play this game, but they aren’t on the leaderboard, and everyone else’s places stay as they finished. To have them on the leaderboard, add them to the players on Duo’s page.'
+  );
+  assert.equal(await page.locator('.guest-note a').getAttribute('href'), '#tournament/t-duo');
   await page.click('.tp-add-opt:has-text("Cleo")');
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
   assert.equal(await page.locator('.place-row', { hasText: 'Cleo' }).locator('[data-role="sat-out"]').count(), 0, 'a × instead of Sat out');
@@ -266,5 +271,17 @@ test('a tournament game: + Add player for someone dropping in (yours, or someone
   // The next game starts with her still in, for a game or two; × if she's done.
   await go(page, '#record');
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
+
+  // Duo's leaderboard: not Cleo; Ada and Ben as they finished (2nd and 3rd of 3). The game shows she dropped in.
+  await go(page, '#tournament/t-duo');
+  const board = async () => (await page.locator('.board-section .standings tbody tr').evaluateAll((trs) =>
+    trs.map((tr) => `${tr.querySelector('.pos').textContent} ${tr.querySelector('.player-cell > span:last-child').textContent} ${tr.querySelector('.pts-big').textContent}`)));
+  assert.deepEqual(await board(), ['1 Ada 2.50', '2 Ben 4.00']);
+  assert.match(await page.locator('.game-card .result-list').innerText(), /Cleo dropped in/);
+  // On Duo's page, add her to its players: now she's on the leaderboard, with that game.
+  await page.click('[data-action="players-add-open"]');
+  await page.click('.tp-add-opt:has-text("Cleo")');
+  await page.waitForTimeout(500);
+  assert.deepEqual(await board(), ['1 Cleo 1.00', '2 Ada 2.50', '3 Ben 4.00']);
   assert.deepEqual(page.errors, []);
 });

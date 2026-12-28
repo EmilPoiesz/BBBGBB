@@ -550,9 +550,20 @@ const pageOf = (id) => {
 };
 const sameIds = (a, b) => a.length === b.length && a.every((id) => b.includes(id));
 const gamePlayers = (game) => game.results.map((r) => r.playerId);
+/**
+ * Who a tournament's leaderboard ranks: its players (a season: its league's), and anyone removed since (they keep their
+ * place). Someone who dropped in for a game isn't ranked; their result still counts for everyone else's place.
+ */
+function rankedIn(t) {
+  const ids = new Set(rosterIds(t));
+  for (const g of tournamentGames(t.id)) for (const id of gamePlayers(g)) if (isRemoved(id)) ids.add(id);
+  return ids;
+}
+/** A tournament's (or season's, or league's over every season) leader table. */
+const standingsFor = (t, games = tournamentGames(t.id)) => computeStandings(competitive(games), state.data.players, rankedIn(t));
 /** Who's ahead (running) or who won (finished): names of everyone in 1st place, or '' with no games. */
 function tournamentLeaders(id) {
-  const rows = computeStandings(competitive(tournamentGames(id)), state.data.players);
+  const rows = standingsFor(tournamentById(id));
   return joinNames(rows.filter((r) => r.position === 1).map((r) => r.name));
 }
 function dateSpan(games) {
@@ -752,7 +763,7 @@ const PROFILE_GAMES = 5; // your latest games on your page; "See all" opens My g
 function standingIn(t, personId) {
   if (isLeague(t)) return currentSeason(t) ? `${currentSeason(t).name} · ${standingIn(currentSeason(t), personId)}` : 'Between seasons';
   const games = tournamentGames(t.id);
-  const rows = computeStandings(competitive(games), state.data.players);
+  const rows = standingsFor(t, games);
   const mine = rows.find((r) => r.playerId === personId);
   if (mine) return `${ordinal(mine.position)} of ${rows.length} · avg ${mine.avg.toFixed(2)}`;
   return games.length ? 'No placed games yet' : 'No games yet';
@@ -934,7 +945,7 @@ function renderFriend(root) {
   const completed = shared.filter((t) => !t.open);
   const placeIn = (t, id) => {
     const now = isLeague(t) ? currentSeason(t) : t; // a league: this season's places
-    const row = now && computeStandings(competitive(tournamentGames(now.id)), state.data.players).find((r) => r.playerId === id);
+    const row = now && standingsFor(now).find((r) => r.playerId === id);
     return row ? ordinal(row.position) : '–';
   };
   const tournamentRow = (t) => `<button type="button" class="card pf-row" data-action="show-board" data-board="${esc(t.id)}">
@@ -1274,12 +1285,12 @@ function pastSeasonsHTML(past) {
 function allTimeHTML(league) {
   const titles = new Map();
   for (const x of seasonsOf(league).filter((s) => !s.open)) {
-    for (const r of computeStandings(competitive(tournamentGames(x.id)), state.data.players)) {
+    for (const r of standingsFor(x)) {
       if (r.position === 1) titles.set(r.playerId, (titles.get(r.playerId) ?? 0) + 1);
     }
   }
   const champions = [...titles].sort(([a, m], [b, n]) => n - m || playerName(a).localeCompare(playerName(b)));
-  const rows = computeStandings(competitive(tournamentGames(league.id)), state.data.players);
+  const rows = standingsFor(league);
   return `<section class="pf-section lg-alltime">
       <h2>All-time</h2>
       ${
@@ -1364,7 +1375,7 @@ function renderLeaderboard(root) {
  * how each player did against the season before (`previous`) and who won each game most (`champions`). */
 function boardSectionHTML(t, { previous = null, champions = false } = {}) {
   const games = tournamentGames(t.id);
-  const rows = previous ? standingsAgainst(competitive(games), competitive(tournamentGames(previous.id))) : standingsWithMovement(competitive(games), state.data.players);
+  const rows = previous ? standingsAgainst(t, previous) : standingsWithMovement(competitive(games), state.data.players, rankedIn(t));
   const since = previous ? { since: `since ${previous.name}`, fresh: `Didn’t play in ${previous.name}`, then: previous.name } : undefined;
   const coop = games.filter((g) => g.coop);
   const plainCoop = coop.filter((g) => !isScenarioSession(g) && !isSolo(g));
@@ -1392,7 +1403,7 @@ function boardSectionHTML(t, { previous = null, champions = false } = {}) {
       standingsHTML(rows, since) +
       coopNote +
       `<p class="rule-note">Lowest average wins. Every game is scored from 1 (won) to 4 (last), however many played, so a big game counts the same as a small one.<br>
-        Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games) : ''}`;
+        Level on average? Most wins goes ahead, then most 2nd places, and so on.</p>${statsHTML(games, rows)}${champions ? gameChampionsHTML(games, rankedIn(t)) : ''}`;
   }
   // Finishing comes last on the page, out of the way until the night is over. A league's season ends when it feels
   // right (once it has games), and the next one starts with the next game.
@@ -1503,10 +1514,11 @@ function movementHTML(m, { since = 'since the last game', fresh = 'First game on
   return `<span class="move same" title="No change ${esc(since)}">–</span>`;
 }
 
-/** Standings, with each player's change in place since `earlier` games (the season before) and their average there. */
-function standingsAgainst(games, earlier) {
-  const then = new Map(computeStandings(earlier, state.data.players).map((r) => [r.playerId, r]));
-  return computeStandings(games, state.data.players).map((r) => ({
+/** A season's standings, with each player's change in place since the season before and their average there. */
+function standingsAgainst(t, previous) {
+  const earlier = standingsFor(previous);
+  const then = new Map(earlier.map((r) => [r.playerId, r]));
+  return standingsFor(t).map((r) => ({
     ...r,
     movement: !earlier.length ? null : then.has(r.playerId) ? then.get(r.playerId).position - r.position : 'new',
     was: then.get(r.playerId)?.avg ?? null,
@@ -1516,13 +1528,13 @@ function standingsAgainst(games, earlier) {
 /** What a league's next season will be called. */
 const nextSeasonName = (league) => `Season ${seasonsOf(league).length + 1}`;
 
-/** For each game played in a season: who won it most often, and how many of its games that was. */
-function gameChampionsHTML(games) {
+/** For each game played in a season: who (of those ranked) won it most often, and how many of its games that was. */
+function gameChampionsHTML(games, ranked) {
   const byGame = new Map();
   for (const g of competitive(games)) {
     const entry = byGame.get(g.gameId) ?? { plays: 0, wins: new Map() };
     entry.plays++;
-    for (const r of g.results) if (r.rank === 1) entry.wins.set(r.playerId, (entry.wins.get(r.playerId) ?? 0) + 1);
+    for (const r of g.results) if (r.rank === 1 && ranked.has(r.playerId)) entry.wins.set(r.playerId, (entry.wins.get(r.playerId) ?? 0) + 1);
     byGame.set(g.gameId, entry);
   }
   const rows = [...byGame]
@@ -2053,11 +2065,15 @@ function renderGuestAdd() {
   }
   const inGame = new Set(draftPlayers().map((p) => p.id));
   const others = listedPlayers().filter((p) => !inGame.has(p.id)).sort(byName);
+  // Where its players are changed: the tournament's page (a season's: its league's).
+  const holders = [...new Set(countsFor().map((id) => pageOf(id)))].map(tournamentById).filter(Boolean);
+  const pages = joinNames(holders.map((t) => `<a href="#tournament/${encodeURIComponent(t.id)}">${esc(t.name)}</a>`));
+  const theirs = holders.every(canManageRoster) ? '' : ' (whoever started it, or an admin, adds players)';
   box.innerHTML = `<button type="button" class="btn small" data-action="guest-add-open" aria-expanded="${state.guestAdding}">${state.guestAdding ? 'Done' : '+ Add player'}</button>
     ${
       state.guestAdding
         ? `<div class="card pad tp-add">
-      <p class="muted small">Someone from outside ${esc(joinNames(countsFor().map((id) => tournamentTitle(tournamentById(id)))))} dropping in: they play this game, and they aren’t added to its players.</p>
+      <p class="muted small guest-note">Dropping in: they play this game, but they aren’t on the leaderboard, and everyone else’s places stay as they finished. To have them on the leaderboard, add them to the players on ${pages}’s page${theirs}.</p>
       ${
         others.length
           ? `<div class="owner-options">${others
@@ -2630,7 +2646,9 @@ function renderHistory(root) {
 
 /** `upTo` is the tournament's games up to and including this one, for its number and the leader table after it. */
 function historyCardHTML(game, t, upTo) {
-  const snapshot = computeStandings(competitive(upTo), state.data.players);
+  const ranked = rankedIn(t);
+  const snapshot = computeStandings(competitive(upTo), state.data.players, ranked);
+  const droppedIn = (id) => (ranked.has(id) ? '' : ' <em class="twin-tag">dropped in</em>');
   const results = [...game.results].sort((a, b) => a.rank - b.rank);
   // What else it counted for, choices for the whole game (map, deck…) and expansions used, shown at the top.
   const also = (game.tournaments ?? [])
@@ -2679,7 +2697,7 @@ function historyCardHTML(game, t, upTo) {
           const turn = r.turn ? `<span class="turn-dot" title="Went ${ordinal(r.turn)}" aria-label="went ${ordinal(r.turn)}">${r.turn}</span>` : '';
           const label = [r.team ? `Team ${r.team}` : '', r.role ?? ''].filter(Boolean).join(' · ');
           const shown = game.winnerOnly && r.rank > 1 ? 0 : r.rank; // winner-only: the others didn't win
-          return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}</span>${
+          return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${droppedIn(r.playerId)}</span>${
             label ? `<span class="rl-role">${esc(label)}</span>` : ''
           }</li>`;
         }
@@ -4160,11 +4178,11 @@ async function savePlayerFromDialog() {
     return;
   }
 
-  // Leaving: their games there stay in its standings.
+  // Leaving: they leave its leaderboard; their games there stay as played.
   const notes = [
     ...leaves
       .filter((t) => tournamentGames(t.id).some((g) => gamePlayers(g).includes(id)))
-      .map((t) => `${name}’s games in ${t.name} stay in its standings; new games won’t include them.`),
+      .map((t) => `${name} leaves ${t.name}’s leaderboard; their games there stay as played, and new games won’t include them.`),
   ];
   if (notes.length && !confirm(`${notes.join('\n\n')}\n\nSave anyway?`)) return;
 
@@ -4217,7 +4235,7 @@ async function setMembership(tournamentId, playerId, on, input = null) {
   const theirs = games.filter((g) => gamePlayers(g).includes(playerId)).length;
   let question = '';
   if (!on && theirs) {
-    question = `Take ${p.name} out of ${t.name}? Their ${plural(theirs, 'game')} there ${theirs === 1 ? 'stays' : 'stay'} in its standings; new games won’t include them.`;
+    question = `Take ${p.name} out of ${t.name}? They leave its leaderboard; their ${plural(theirs, 'game')} there ${theirs === 1 ? 'stays' : 'stay'} as played, and new games won’t include them.`;
   } else if (!on && !input) {
     question = `Take ${p.name} out of ${t.name}?`;
   }
