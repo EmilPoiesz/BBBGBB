@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-29.71">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-29.72">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-29.71",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-29.71",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-29.71",
-        "./js/config.js": "./js/config.js?v=2026-12-29.71",
-        "./js/db.js": "./js/db.js?v=2026-12-29.71",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-29.71"
+        "./js/store.js": "./js/store.js?v=2026-12-29.72",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-29.72",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-29.72",
+        "./js/config.js": "./js/config.js?v=2026-12-29.72",
+        "./js/db.js": "./js/db.js?v=2026-12-29.72",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-29.72"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-29.71"></script>
+  <script type="module" src="js/app.js?v=2026-12-29.72"></script>
 </head>
 <body>
   <header class="site-header">
@@ -75,12 +75,14 @@
 
   <dialog id="game-dialog" class="dialog" aria-labelledby="game-dialog-title">
     <form id="game-form" class="form" novalidate>
-      <h2 id="game-dialog-title">Add a game</h2>
+      <h2 id="game-dialog-title" tabindex="-1">Add a game</h2>
       <div class="seg game-kind" role="radiogroup" aria-label="Kind of game">
         <label><input type="radio" name="kind" value="board" checked><span>Board game</span></label>
         <label><input type="radio" name="kind" value="cards"><span>Card game</span></label>
       </div>
       <p class="muted small cards-only">Played with ordinary decks of cards, so nobody needs to own it.</p>
+      <p class="suggest-note" id="suggest-note" hidden></p>
+      <div class="facts-note" id="facts-note" hidden></div>
       <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
       <div class="game-found board-only" id="game-found" aria-live="polite" hidden></div>
       <details class="dialog-section" id="family-section">
@@ -119,25 +121,6 @@
           <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
         </div>
       </div>
-      <div class="field color-field">
-        <span>Colour <em>(its card’s band and edge)</em></span>
-        <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
-      </div>
-      <p class="suggest-note" id="suggest-note" hidden></p>
-      <fieldset class="plain board-only" id="owner-fieldset">
-        <legend>Owned by</legend>
-        <div class="own-copy" id="own-copy" hidden></div>
-        <div class="owner-options" id="owner-options"></div>
-        <div class="copy-options" id="copy-options" hidden></div>
-      </fieldset>
-      <details class="dialog-section board-only" id="exp-section">
-        <summary>Expansions owned <em>(optional)</em><span class="sum-count" data-count="expansions"></span></summary>
-        <ul class="exp-list" id="exp-list"></ul>
-        <div class="inline-add">
-          <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
-          <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
-        </div>
-      </details>
       <details class="dialog-section board-only" id="roles-section">
         <summary>Player roles <em>(factions, characters… for asymmetric games)</em><span class="sum-count" data-count="roles"></span></summary>
         <p class="muted small">What each player picks in this game, like the factions in Root. When you record the game, every player can choose theirs.</p>
@@ -177,7 +160,30 @@
         <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>
         <label class="field"><span>Play time (min)</span><input type="number" name="playTime" min="1" max="1440" step="5" inputmode="numeric"></label>
       </div>
-      <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="Expansions, house rules, missing pieces…"></textarea></label>
+      <div class="copy-part">
+        <p class="part-head board-only" id="copy-head" hidden>This copy <em>(just this box: other people’s copies stay as they are)</em></p>
+        <fieldset class="plain board-only" id="owner-fieldset">
+          <legend>Owned by</legend>
+          <div class="own-copy" id="own-copy" hidden></div>
+          <div class="owner-options" id="owner-options"></div>
+          <div class="copy-options" id="copy-options" hidden></div>
+        </fieldset>
+        <details class="dialog-section board-only" id="exp-section">
+          <summary>Expansions owned <em>(optional)</em><span class="sum-count" data-count="expansions"></span></summary>
+          <ul class="exp-list" id="exp-list"></ul>
+          <div class="inline-add">
+            <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
+            <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
+          </div>
+        </details>
+        <div class="field color-field">
+          <span>Colour <em>(its card’s band and edge)</em></span>
+          <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
+        </div>
+        <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="Expansions, house rules, missing pieces…"></textarea></label>
+      </div>
+      <div class="suggest-note" id="vote-note" aria-live="polite" hidden></div>
+      <label class="field" id="vote-why" hidden><span>Why? <em>(optional, for those who vote)</em></span><textarea name="changeNote" rows="2" maxlength="500" placeholder="It says so on the box…"></textarea></label>
       <p class="form-error" id="game-error" role="alert"></p>
       <div class="dialog-actions">
         <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>

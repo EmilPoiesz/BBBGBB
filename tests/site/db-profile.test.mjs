@@ -153,7 +153,7 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await ben.locator('[data-action="add-game"]').count(), 0);
   assert.equal(await ben.locator('[data-action="suggest-game"]').textContent(), '+ Suggest a game');
   assert.equal(await ben.locator('.lib-card [data-action="edit-game"]').count(), 0, 'his library is his: not even the copy they share is edited here');
-  assert.equal(await ben.locator('.lib-card [data-action="suggest-change"]').count(), 2);
+  assert.deepEqual([await ben.locator('.lib-card [data-action="edit-facts"]').count(), await ben.locator('.lib-card [data-action="suggest-change"]').count()], [1, 1], 'what Azul is: she has it too');
   assert.equal(await overflow(ben), 0);
   // Back to Ben's page from his library, and to your own page from yours.
   assert.equal(await ben.locator('.back-link').textContent(), '‹ Ben’s page');
@@ -481,7 +481,7 @@ test('adding a game someone already added: it shows as you type, and adds a copy
   assert.deepEqual([...page.errors, ...fresh.errors], []);
 });
 
-test('requests: ask to share someone’s copy, they say yes; suggest a change, they mark it done', async () => {
+test('requests: ask to share someone’s copy, they say yes; a change suggested in words (from before votes), they mark it done', async () => {
   await db.value(ben.id, 'select public.own_game($1)', ['g-wing']); // Ben added his own Wingspan, but it's Ada's box too
   const page = await as(ben, '?db=test#mylibrary');
   const wing = page.locator('.lib-card', { hasText: 'Wingspan' });
@@ -512,10 +512,8 @@ test('requests: ask to share someone’s copy, they say yes; suggest a change, t
   const hive = page.locator('.lib-card', { hasText: 'Hive' });
   await hive.waitFor();
   assert.equal(await hive.locator('[data-action="edit-game"]').count(), 0);
-  await page.evaluate(() => (window.prompt = () => 'It’s for 2 players'));
-  await hive.locator('[data-action="suggest-change"]').click();
-  await page.waitForTimeout(300);
-  assert.match(await toast(page), /Sent to the owners of Hive\./);
+  assert.equal(await hive.locator('[data-action="suggest-change"]').count(), 1);
+  await db.value(ben.id, 'select public.suggest_change($1, $2)', ['g-hive', 'It’s for 2 players']); // the site before votes
   await ada2.reload();
   const sug = ada2.locator('.pf-request', { hasText: 'suggests a change' });
   assert.match(await sug.innerText(), /Ben suggests a change to Hive:\s+“It’s for 2 players”/);
@@ -738,7 +736,7 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   await page.waitForTimeout(400);
-  assert.equal((await db.query(`select extra->>'color' c from public.games where id = 'g-azul'`)).rows[0].c, '#1f9e89');
+  assert.equal((await db.query(`select color c from public.copies where game_id = 'g-azul'`)).rows[0].c, '#1f9e89');
   assert.equal(await accent('.lib-card[data-accent="g-azul"]'), '#1f9e89');
   await go(page, '#mygames');
   assert.equal(await accent('.pf-game[data-accent="g-azul"]'), '#1f9e89', 'its rows in My games history too');
@@ -752,7 +750,7 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   await page.waitForTimeout(400);
-  assert.equal((await db.query(`select extra->>'color' c from public.games where id = 'g-azul'`)).rows[0].c, '#123456');
+  assert.equal((await db.query(`select color c from public.copies where game_id = 'g-azul'`)).rows[0].c, '#123456');
   assert.equal(await accent('.lib-card[data-accent="g-azul"]'), '#123456');
 
   // Back to From the box.
@@ -762,7 +760,7 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   await page.waitForTimeout(400);
-  assert.equal((await db.query(`select extra->>'color' c from public.games where id = 'g-azul'`)).rows[0].c, null);
+  assert.equal((await db.query(`select color c from public.copies where game_id = 'g-azul'`)).rows[0].c, null);
   assert.equal(await accent('.lib-card[data-accent="g-azul"]'), boxRed);
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
@@ -809,7 +807,8 @@ test('editing a game: its picture shows whole, at its own shape; a wide one is b
 });
 
 test('editing a game: its lists are kept, folded, each heading saying what’s in it; a problem opens its section', async () => {
-  await db.query(`update public.games set family = 'Woodland', expansions = '{Riverfolk,Underworld}', roles = '{Marquise de Cat,Eyrie,Woodland Alliance}', role_label = 'Faction',
+  await db.query(`update public.copies set expansions = '{Riverfolk,Underworld}' where game_id = 'g-wing' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.query(`update public.games set family = 'Woodland', roles = '{Marquise de Cat,Eyrie,Woodland Alliance}', role_label = 'Faction',
     setup = '[{"label":"Map","options":["Autumn","Winter"]}]'::jsonb where id = 'g-wing'`);
   const page = await as(ada, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
@@ -836,14 +835,14 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   assert.deepEqual(page.errors, []);
 });
 
-test('a friend who has joined: their library is theirs (Suggest a change, no Edit or Remove); Remove in yours takes your copy off', async () => {
+test('a friend who has joined: their library is theirs (only what the game is, no Edit or Remove); Remove in yours takes your copy off', async () => {
   // Ada (an admin) and Ben both own Azul; Ben has Pairs Game alone.
   const page = await as(ada, '?db=test#library/p-ben');
   await page.waitForSelector('.lib-card');
-  for (const game of ['Azul', 'Pairs Game']) {
+  for (const [game, action, label] of [['Azul', 'edit-facts', 'Edit details'], ['Pairs Game', 'suggest-change', 'Suggest a change']]) {
     const card = page.locator('.lib-card', { hasText: game });
     assert.equal(await card.locator('[data-action="edit-game"], [data-action="remove-game"]').count(), 0, `${game}: not Ada’s to change here`);
-    assert.equal(await card.locator('[data-action="suggest-change"]').count(), 1);
+    assert.equal(await card.locator(`[data-action="${action}"]`).textContent(), label, 'what the game is: Azul is hers too');
   }
   // In her own library: Remove takes her copy off; Ben keeps his, and Azul stays on BBBGBB.
   await go(page, '#mylibrary');

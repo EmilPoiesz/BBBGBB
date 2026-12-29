@@ -16,7 +16,7 @@ export const TABLES = {
     scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb',
     expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
-  copies: { id: 'text', game_id: 'text', created_at: 'timestamptz' },
+  copies: { id: 'text', game_id: 'text', expansions: 'text[]', notes: 'text', color: 'text', created_at: 'timestamptz' },
   copy_owners: { copy_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   scenario_groups: { id: 'text', game_id: 'text', name: 'text', players: 'text[]', done: 'int[]', created_at: 'timestamptz' },
   plays: {
@@ -39,7 +39,17 @@ const GAME_COLUMNS = {
   image: 'image', imageCredit: 'image_credit', notes: 'notes',
 };
 const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only' };
-const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'campaigns'];
+const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns'];
+/**
+ * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, expansions, notes, color }]).
+ * Card games are nobody's, so theirs are on the game itself; so are everyone's in a data file from before copies had them.
+ */
+export const PERSONAL = ['expansions', 'notes', 'color'];
+/** A copy's own details, by who owns it: with the most owners in common (someone may have come or gone), or none. */
+export function copyDetailOf(game, owners) {
+  const common = (d) => d.owners.filter((id) => owners.includes(id)).length;
+  return (game?.copyDetails ?? []).filter(common).sort((a, b) => common(b) - common(a))[0] ?? null;
+}
 // Recorded-game fields handled here; anything else is kept in `extra`.
 const PLAY_KNOWN = ['id', 'date', 'gameId', 'tournaments', 'results', 'notes', 'setup', 'expansions', 'winnerOnly',
   'coop', 'scenarios', 'scenario', 'scenarioTo', 'campaign'];
@@ -50,6 +60,7 @@ const BASE_TIME = Date.parse('2000-01-01T00:00:00Z');
 const stamp = (i) => new Date(BASE_TIME + i * 1000).toISOString();
 
 const has = (v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+const blankToNull = (v) => (has(v) && v !== false ? v : null);
 const pick = (obj, skip) => Object.fromEntries(Object.entries(obj).filter(([k, v]) => !skip.includes(k) && v !== undefined));
 
 /** The scenarios of a recorded game as a list; older files stored a range (scenario … scenarioTo). */
@@ -70,6 +81,37 @@ function copiesOf(game, known) {
     copies.push(group ? owners.filter((o) => group.includes(o) && !copies.some((c) => c.includes(o))) : [id]);
   }
   return copies;
+}
+
+/** A data file from before copies had their own details: each board game's notes, expansions and colour, to its copies. */
+export function personalToCopies(doc) {
+  for (const g of doc.library) {
+    const mine = Object.fromEntries(PERSONAL.filter((k) => has(g[k])).map((k) => [k, g[k]]));
+    if (g.kind === 'cards' || !Object.keys(mine).length || !(g.owners ?? []).length) continue;
+    g.copyDetails = copiesOf(g, () => true).map((owners) => ({ owners, ...structuredClone(mine) }));
+    for (const k of PERSONAL) delete g[k];
+  }
+  return doc;
+}
+
+/* What a game is, the same for everyone who has it: its library fields and their columns. When others have it too, you
+   fill in what's missing, and changing what's there takes a vote (the database decides: supabase/migrations, game_votes). */
+const FACTS = { ...GAME_COLUMNS, ...GAME_FLAGS };
+delete FACTS.scenariosDone; // progress, not a detail of the game
+delete FACTS.expansions; // each copy's own
+const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['coop', 'teamSize', 'winnerOnly']];
+/**
+ * What someone changed on a game others have too: { missing } what they fill in, { changes } what goes to a vote, both as
+ * columns ({ max_players: 5 }), and { keep } the library fields to leave as they are until then.
+ * Details that belong together (min and max players) go together.
+ */
+export function splitFacts(was, now, { cards = false } = {}) {
+  const fields = Object.keys(FACTS).filter((k) => cards || k !== 'notes');
+  const changed = fields.filter((k) => !same(blankToNull(was[k]), blankToNull(now[k])));
+  const there = new Set(changed.filter((k) => k in GAME_FLAGS || has(was[k])));
+  for (const set of TOGETHER) if (set.some((k) => there.has(k))) set.filter((k) => changed.includes(k)).forEach((k) => there.add(k));
+  const columns = (keys) => Object.fromEntries(keys.map((k) => [FACTS[k], k in GAME_FLAGS ? now[k] === true : blankToNull(now[k])]));
+  return { missing: columns(changed.filter((k) => !there.has(k))), changes: columns([...there]), keep: [...there] };
 }
 
 /**
@@ -114,7 +156,9 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
     const owners = g.owners ?? [];
     copiesOf(g, knownPerson(`${g.name} owners`)).forEach((copy) => {
       const id = `cp-${g.id}-${++copyCount}`;
-      rows.copies.push({ id, game_id: g.id, created_at: stamp(owners.indexOf(copy[0])) });
+      const own = copyDetailOf(g, copy);
+      const details = Object.fromEntries(PERSONAL.map((k) => [k, has(own?.[k]) ? own[k] : null]));
+      rows.copies.push({ id, game_id: g.id, ...details, created_at: stamp(owners.indexOf(copy[0])) });
       for (const pid of copy) rows.copy_owners.push({ copy_id: id, person_id: pid, created_at: stamp(owners.indexOf(pid)) });
     });
 
@@ -217,6 +261,13 @@ export function documentFromRows(rows) {
     for (const [key, col] of Object.entries(GAME_FLAGS)) if (row[col]) g[key] = true;
     // Owners in the order they were added; copies with two or more owners are shared.
     const gameCopies = (copies.get(row.id) ?? []).map((c) => (owners.get(c.id) ?? []).map((o) => ({ id: o.person_id, at: o.created_at })));
+    set(
+      g,
+      'copyDetails',
+      (copies.get(row.id) ?? [])
+        .map((c, i) => ({ owners: [...gameCopies[i]].sort(byCreatedAt).map((o) => o.id), ...Object.fromEntries(PERSONAL.filter((k) => has(c[k])).map((k) => [k, c[k]])) }))
+        .filter((d) => d.owners.length && Object.keys(d).length > 1)
+    );
     const allOwners = gameCopies.flat().sort(byCreatedAt).map((o) => o.id);
     set(g, 'owners', allOwners);
     const shared = gameCopies.filter((c) => c.length > 1).map((c) => [...c].sort(byCreatedAt).map((o) => o.id));
@@ -292,6 +343,7 @@ export const KEYS = {
   favorites: ['person_id', 'game_id'], // not saved through the document (see db.setFavorite), but backed up
   friendships: ['requester', 'addressee'], // the same: through db.requestFriend and friends, backed up
   hidden_people: ['person_id', 'hidden_id'], // the same: through db.hidePerson, backed up
+  game_change_people: ['change_id', 'person_id'], // the same: through db.proposeChange and the votes on it, backed up
 };
 // Tables the site changes through the document. (Groups and memberships are managed separately.)
 const SAVED = ['people', 'tournaments', 'roster', 'games', 'copies', 'copy_owners', 'scenario_groups', 'plays', 'play_tournaments', 'results'];

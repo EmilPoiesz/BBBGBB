@@ -613,6 +613,9 @@ legend { padding: 0 .4rem; }
 /* Add/edit game dialog: show the fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
 #game-form:not([data-kind="cards"]) .cards-only { display: none; }
+/* Just what a game is (not a copy of it), or one suggested to a friend: no copy to note things on */
+#game-form:not([data-kind="cards"]):is([data-mode="propose"], [data-mode="details"], [data-mode="suggest"]) .copy-part { display: none; }
+#game-form [hidden] { display: none; }
 .game-kind { margin-top: -.25rem; }
 #game-form .cards-only.muted { margin: -.6rem 0 0; }
 .jokers-opt { width: fit-content; min-height: 2.6rem; padding-left: .6rem; }
@@ -1246,6 +1249,14 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
 /* The game dialog for one library: whose copy, who co-owns it; a suggestion's note */
+.facts-note { margin: 0; font-size: .9rem; }
+.facts-note .rq-changes { margin-bottom: 0; }
+#game-dialog-title:focus { outline: none; }
+.copy-part { display: grid; gap: inherit; }
+.part-head { margin: .4rem 0 0; padding-top: .9rem; border-top: 2px dashed var(--ink); font-family: var(--font-display); }
+.part-head em { font-family: var(--font-body, inherit); font-style: normal; font-size: .85rem; color: var(--muted); }
+#vote-note p { margin: 0; }
+#vote-note .rq-changes { margin-bottom: 0; }
 .own-copy { display: grid; gap: .55rem; justify-items: start; }
 .own-copy p { margin: 0; }
 .own-copy-who { display: inline-flex; align-items: center; gap: .5rem; }
@@ -1281,6 +1292,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 /* Requests about games, on your page */
 .pf-requests { display: grid; gap: .5rem; margin-bottom: 1rem; }
 .rq-note { display: block; margin-top: .15rem; color: var(--muted); font-style: italic; }
+.rq-how { display: block; margin-top: .15rem; color: var(--muted); font-size: .85rem; }
+.rq-changes { list-style: none; margin: .25rem 0; padding: 0; display: grid; gap: .15rem; font-size: .92rem; overflow-wrap: anywhere; }
+.rq-pic { display: block; max-width: 6rem; max-height: 6rem; margin-top: .2rem; border: 2px solid var(--ink); border-radius: 8px; }
 .ask-share { font-size: .85rem; margin-left: .2rem; }
 /* Finding friends: search results and requests */
 .find-results { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }

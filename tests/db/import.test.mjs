@@ -4,15 +4,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDatabase, importSql, sortKeys, FIXTURE } from '../helpers/database.mjs';
-import { documentFromRows } from '../../js/dbshape.js';
+import { documentFromRows, personalToCopies } from '../../js/dbshape.js';
 import { normalize } from '../../js/store.js';
 
 const original = normalize(JSON.parse(readFileSync(FIXTURE, 'utf8')));
 
-test('a data file goes into the tables and comes back identical', async () => {
+test('a data file goes into the tables and comes back identical (each copy with its own notes, expansions and colour)', async () => {
   const db = await createDatabase();
   const back = documentFromRows(await db.rows());
-  assert.deepEqual(sortKeys(back), sortKeys(original));
+  assert.deepEqual(sortKeys(back), sortKeys(personalToCopies(structuredClone(original))));
+  assert.deepEqual(back.library.find((g) => g.id === 'g-root').copyDetails, [{ owners: ['p-cleo'], expansions: ['Riverfolk'] }]);
 });
 
 test('the counts match the data file', async () => {

@@ -73,7 +73,7 @@ async function routeSupabase(context, db, { google = false } = {}) {
 /**
  * A phone-sized page on the site. db: answer ?db=test from this database. login: { id, email } to be signed in as
  * (stored the way the site's sign-in library stores it). google: Google sign-in is switched on. Collects page errors in page.errors and confirm() texts
- * in page.dialogs (accepted unless page.answer is false).
+ * in page.dialogs (accepted unless page.answer is false; a text is typed in).
  */
 export async function openPage(browser, site, { db, login, google, path = '?db=test#home', viewport = { width: 345, height: 700 } } = {}) {
   const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true });
@@ -97,7 +97,7 @@ export async function openPage(browser, site, { db, login, google, path = '?db=t
   page.on('console', (m) => m.type() === 'error' && !m.text().includes('Failed to load resource') && page.errors.push(m.text()));
   page.on('dialog', (d) => {
     page.dialogs.push(d.message());
-    page.answer ? d.accept() : d.dismiss();
+    page.answer ? d.accept(typeof page.answer === 'string' ? page.answer : undefined) : d.dismiss();
   });
   await page.goto(site + path);
   await page.waitForSelector('.view-head, .board-section, .empty, .claim');

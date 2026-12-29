@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as db from './db.js';
-import { changesFor, documentFromRows } from './dbshape.js';
+import { changesFor, copyDetailOf, documentFromRows, splitFacts } from './dbshape.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
 import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore, RANKINGS } from './scoring.js';
 
@@ -116,6 +116,15 @@ function canEditGame(game) {
   const owners = ownersOf(game);
   return !dbRows() || !owners.length || owners.some(canManagePerson);
 }
+/** What a game is (its name, players, roles…) is the same for everyone who has it. May you change what's there, just like
+ * that? When nobody else has it. Otherwise you fill in what's missing, and the rest goes to a vote. */
+const gameRow = (game) => dbRows()?.games.find((g) => g.id === game?.id) ?? null;
+const mayChange = (game) => gameRow(game)?.may_change !== false;
+/** Is it a game you have, or may change anyway? Else all you can do is suggest something. */
+const canEditDetails = (game) => canEditGame(game) || mayChange(game);
+/** Votes on changes to games, by what they are to you: 'vote' (you're asked), 'mine', 'settle' (an admin can), 'open'
+ * (going on, for a game you have) and 'news' (how it ended). */
+const votesOf = (...roles) => (dbRows()?.game_changes ?? []).filter((c) => roles.includes(c.role));
 /** A recorded game: whoever recorded it, the group's admins, and whoever started everything it counts for. */
 function canEditPlay(record) {
   if (!canEdit()) return false;
@@ -243,7 +252,8 @@ const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
  * picture), else one of the set colours. Anything else (a family): one of the set colours. */
 function gameColor(id) {
   const g = state.data.library.find((x) => x.id === id);
-  if (g?.color) return g.color;
+  const picked = personalOf(g).color;
+  if (/^#[0-9a-f]{3,8}$/i.test(picked ?? '')) return picked;
   return (g?.image && boxColors.get(pictureKey(g))) || hashColor(id, GAME_COLORS);
 }
 /** style and data-accent for something in a game's colour; the box colour fills in when it's worked out. */
@@ -300,7 +310,17 @@ function tidySharedCopies(game) {
 // Card games are played with ordinary decks of cards, so they have no owners. They live in the library too.
 const isCardGame = (game) => game?.kind === 'cards';
 const boardGames = () => state.data.library.filter((g) => !isCardGame(g));
-const expansionsOf = (game) => game?.expansions ?? [];
+/** What's personal about a game: its notes, expansions and colour. In the shared database they're each copy's own: those
+ * of the library on screen, else yours; for a game you don't have, the first copy's that says something. Card games
+ * (nobody's) and the data file keep them on the game. */
+function personalOf(game, person = shelfOwner()) {
+  if (!game || !dbRows() || isCardGame(game)) return game ?? {};
+  const copy = copiesOf(game).find((c) => c.includes(person));
+  return (copy ? copyDetailOf(game, copy) : game.copyDetails?.[0]) ?? {};
+}
+/** Whose games you're looking at: the library on screen's, else yours. */
+const shelfOwner = () => (['library', 'mylibrary'].includes(state.view) && state.libOwner) || myPerson();
+const expansionsOf = (game) => personalOf(game).expansions ?? [];
 const rolesOf = (game) => game?.roles ?? [];
 const roleLabelOf = (game) => game?.roleLabel || 'Faction';
 const setupOf = (game) => game?.setup ?? []; // [{ label: 'Map', options: ['Autumn', …] }]
@@ -910,6 +930,7 @@ function renderProfile(root) {
           : ''
       }
     </div>
+    ${votesHTML()}
     ${gameRequestsHTML()}
     <button type="button" class="card pf-library" data-action="my-library">
       <span class="pf-library-text">
@@ -2728,24 +2749,37 @@ function bindTurnList(list) {
   });
 }
 
-/** Expansions owned for the chosen game, all ticked unless unticked for this session. */
+/** The expansions to pick from for the game being recorded: your copy's first, then other copies' (it may have been their
+ * box), and any the recorded game being edited already has. Yours start ticked (without a copy: the first one's).
+ * own: how many are yours. */
+function draftExpansions() {
+  const game = gameById(draft.gameId);
+  const start = expansionsOf(game);
+  const others = dbRows() ? (game?.copyDetails ?? []).flatMap((d) => d.expansions ?? []) : [];
+  const before = state.data.games.find((g) => g.id === state.editingRecord?.id);
+  const offered = [...start, ...others, ...((before?.gameId === draft.gameId && before.expansions) || [])].filter((e, i, all) => all.findIndex((x) => sameName(x, e)) === i);
+  const has = !dbRows() || (game && ownersOf(game).includes(myPerson()));
+  return { offered, used: draft.expansions ?? start, own: has ? start.length : 0 };
+}
+/** Expansions for the chosen game, yours ticked unless unticked for this session. */
 function renderExpansionPicker() {
   const box = $('#expansion-picker');
   if (!box) return;
-  const owned = expansionsOf(gameById(draft.gameId));
-  if (!owned.length) {
+  const { offered, used, own } = draftExpansions();
+  if (!offered.length) {
     box.innerHTML = '';
     return;
   }
-  const used = draft.expansions ?? owned;
   box.innerHTML = `<fieldset class="plain exp-pick">
     <legend>Expansions used</legend>
-    <div class="owner-options">${owned
+    <div class="owner-options">${offered
       .map(
         (e) => `<label class="owner-opt"><input type="checkbox" data-role="expansion" value="${esc(e)}" ${used.includes(e) ? 'checked' : ''}><span>${esc(e)}</span></label>`
       )
       .join('')}</div>
-    <p class="muted small">Everything you own is ticked. Untick what you didn’t play with.</p>
+    <p class="muted small">${
+      !own ? 'Tick what you played with.' : own < offered.length ? 'Yours are ticked; the rest are other people’s. Tick what you played with.' : 'Everything you own is ticked. Untick what you didn’t play with.'
+    }</p>
   </fieldset>`;
 }
 
@@ -2912,8 +2946,8 @@ async function saveRecord() {
     const score = draft.coopScore === '' ? null : Number(draft.coopScore);
     record.coop = draftCompletes() ? { won: true } : { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
   }
-  const owned = expansionsOf(gameById(draft.gameId));
-  const used = owned.filter((e) => (draft.expansions ?? owned).includes(e));
+  const picked = draftExpansions();
+  const used = picked.offered.filter((e) => picked.used.includes(e));
   if (used.length) record.expansions = used;
   const setup = {};
   for (const c of setupOf(gameById(draft.gameId))) if (c.options.includes(draft.setup[c.label])) setup[c.label] = draft.setup[c.label];
@@ -4025,7 +4059,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
         </div>
       </header>
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
-      ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
+      ${personalOf(g).notes ? `<p class="lib-notes">${esc(personalOf(g).notes)}</p>` : ''}
       ${scenarioBoxHTML(g)}
       ${inMyLibrary() ? myStatsLineHTML(g, s.games) : gameBoardHTML(s, g) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games) + setupStatsHTML(s.games)}
       ${gameActionsHTML(g)}
@@ -4033,16 +4067,21 @@ function gameCardHTML(g, s, { sub = false } = {}) {
   </article>`;
 }
 
-/** A card's buttons. In the library of someone who has joined (not you): theirs, so only Suggest a change. In yours, or
- * a player's you look after: Edit, and Remove (from that library). */
+/** A card's buttons. In the library of someone who has joined (not you): their copy is theirs, so only what the game is,
+ * the same for everyone: Suggest a change, or Edit details when you have it too. In yours, or a player's you look
+ * after: Edit, and Remove (from that library; a card game, nobody's, goes for good: not one others have played). */
 function gameActionsHTML(g) {
-  const suggest = `<div class="lib-actions needs-edit"><button class="btn small ghost" data-action="suggest-change" data-id="${esc(g.id)}">Suggest a change</button></div>`;
+  const suggest = `<div class="lib-actions needs-edit">${
+    canEditDetails(g)
+      ? `<button class="btn small ghost" data-action="edit-facts" data-id="${esc(g.id)}">Edit details</button>`
+      : `<button class="btn small ghost" data-action="suggest-change" data-id="${esc(g.id)}">Suggest a change</button>`
+  }</div>`;
   const theirs = state.mode === 'db' && state.libOwner && !canManagePerson(state.libOwner);
   if (theirs) return myPerson() && isClaimed(state.libOwner) ? suggest : '';
   if (canEditGame(g)) {
     return `<div class="lib-actions needs-edit">
         <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
-        <button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>
+        ${isCardGame(g) && !mayChange(g) ? '' : `<button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>`}
       </div>`;
   }
   return myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson()) ? suggest : '';
@@ -4176,7 +4215,7 @@ async function learnBoxColors() {
       if (!g.image || boxColors.has(pictureKey(g))) continue;
       const color = await pictureColor(g.image);
       boxColors.set(pictureKey(g), color);
-      if (color && !g.color) document.querySelectorAll(`[data-accent="${CSS.escape(g.id)}"]`).forEach((el) => el.style.setProperty('--accent', color));
+      if (color && !personalOf(g).color) document.querySelectorAll(`[data-accent="${CSS.escape(g.id)}"]`).forEach((el) => el.style.setProperty('--accent', color));
     }
   } finally {
     learningColors = false;
@@ -4238,8 +4277,12 @@ function updateSectionCounts() {
   };
   for (const el of form.querySelectorAll('.sum-count')) el.textContent = texts[el.dataset.count] ?? '';
 }
-$('#game-form').addEventListener('input', () => updateSectionCounts());
-$('#game-form').addEventListener('click', () => setTimeout(updateSectionCounts)); // after adding or removing from a list
+const dialogTouched = () => {
+  updateSectionCounts();
+  updateVoteNote();
+};
+$('#game-form').addEventListener('input', dialogTouched);
+$('#game-form').addEventListener('click', () => setTimeout(dialogTouched)); // after adding or removing from a list
 
 /* ---------- A game's colour: from its box, or picked ---------- */
 let dialogColor = ''; // the colour picked in the game dialog; '' = from the box (or a set colour, without a picture)
@@ -4295,6 +4338,7 @@ function setDialogImage(src, credit = '') {
   }
   $('[data-action="clear-image"]').disabled = !src;
   if ($('#color-options').innerHTML) showBoxColor();
+  if ($('#game-dialog').open) updateVoteNote();
 }
 
 /* ---------- Finding a picture ---------- */
@@ -4581,7 +4625,9 @@ function setDialogKind(kind) {
   if (!state.editingGameId) $('#game-dialog-title').textContent = kind === 'cards' ? 'Add a card game' : 'Add a game';
 }
 
-function openGameDialog(id = null, kind = 'board', owner = null, { suggest = false } = {}) {
+/** suggest: a game for `owner`'s library. facts: just what the game is (not a copy): to edit when you have it too
+ * ('details'), else to suggest a change to those who do ('propose'). */
+function openGameDialog(id = null, kind = 'board', owner = null, { suggest = false, facts = false } = {}) {
   const form = $('#game-form');
   const game = id ? gameById(id) : null;
   // In the shared database the dialog is about one library: a copy there (yours, or a player's you look after, who
@@ -4590,6 +4636,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   dialogMode = 'all';
   dialogOwner = null;
   if (suggest) dialogMode = 'suggest';
+  else if (facts) dialogMode = canEditDetails(game) ? 'details' : 'propose';
   else if (state.mode === 'db') {
     const candidates = [owner, state.libOwner, myPerson()].filter((p) => p && canManagePerson(p));
     dialogOwner = game ? candidates.find((p) => ownersOf(game).includes(p)) ?? ownersOf(game).find(canManagePerson) ?? null : candidates[0] ?? null;
@@ -4605,14 +4652,17 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   state.editingGameId = id;
   form.reset();
   $('#game-error').textContent = '';
-  $('#game-dialog-title').textContent = game ? `Edit ${game.name}` : 'Add a game';
-  for (const key of ['name', 'family', 'minPlayers', 'maxPlayers', 'playTime', 'notes', 'decks']) form.elements[key].value = game?.[key] ?? '';
+  form.dataset.mode = dialogMode;
+  const own = personalOf(game, dialogOwner ?? shelfOwner()); // the copy's notes, expansions and colour
+  $('#game-dialog-title').textContent = !game ? 'Add a game' : dialogMode === 'propose' ? `Suggest a change to ${game.name}` : `Edit ${game.name}`;
+  for (const key of ['name', 'family', 'minPlayers', 'maxPlayers', 'playTime', 'decks']) form.elements[key].value = game?.[key] ?? '';
+  form.elements.notes.value = own.notes ?? '';
   $('#family-list').innerHTML = families().map((f) => `<option value="${esc(f)}"></option>`).join('');
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.coop.checked = isCoopGame(game);
   form.elements.teams.checked = teamSizeOf(game) > 0;
   form.elements.winnerOnly.checked = game?.winnerOnly === true;
-  dialogColor = game?.color ?? '';
+  dialogColor = own.color ?? '';
   form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
   $('#scenario-section').open = false; // every section starts folded; its heading says what's in it
@@ -4622,7 +4672,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
   setDialogImage(image, game?.imageCredit ?? '');
   closePictureSearch();
-  loadList(editorFor('expansion'), expansionsOf(game));
+  loadList(editorFor('expansion'), own.expansions ?? []);
   loadList(editorFor('role'), rolesOf(game));
   $('#setup-list').innerHTML = '';
   for (const c of setupOf(game)) addSetupChoice(c.label, c.options);
@@ -4659,17 +4709,84 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
     $('#copy-options').hidden = true;
     $('#copy-options').innerHTML = '';
   }
-  $('#owner-fieldset').hidden = dialogMode === 'suggest' || dialogMode === 'details';
-  $('#game-form .game-kind').hidden = dialogMode === 'suggest'; // card games are nobody's to suggest
+  $('#owner-fieldset').hidden = !['all', 'library'].includes(dialogMode);
+  // Card games are nobody's to suggest; and a game someone else has stays what it is.
+  $('#game-form .game-kind').hidden =
+    ['suggest', 'propose'].includes(dialogMode) || Boolean(game && dbRows() && (!mayChange(game) || ownersOf(game).some((p) => !canManagePerson(p))));
+  // A card game's colour is on the game, and anyone may pick another: there's nothing to vote on.
+  $('#game-form .color-field').hidden = dialogMode === 'propose';
+  $('#facts-note').innerHTML = game ? factsNoteHTML(game) : '';
+  $('#facts-note').hidden = !$('#facts-note').innerHTML;
+  $('#copy-head').hidden = dialogMode !== 'library';
   $('#suggest-note').hidden = dialogMode !== 'suggest';
   $('#suggest-note').textContent =
     dialogMode === 'suggest' ? `${playerName(owner)} gets it on their page: they add it to their library (or change it first), or say no thanks.` : '';
   if (dialogMode === 'suggest') $('#game-dialog-title').textContent = `Suggest a game for ${playerName(owner)}`;
-  $('#game-save').textContent = dialogMode === 'suggest' ? 'Send suggestion' : 'Save game';
+  $('#game-save').textContent = ['suggest', 'propose'].includes(dialogMode) ? 'Send suggestion' : 'Save game';
   renderColorOptions();
-  updateSectionCounts();
+  dialogTouched();
   $('#game-dialog').showModal();
-  if (!game) form.elements.name.focus(); // a new game starts with its name; editing one doesn't pop up the keyboard
+  (game ? $('#game-dialog-title') : form.elements.name).focus(); // a new game starts with its name; editing one doesn't pop up the keyboard
+}
+
+/** In the dialog, above what the game is, when others have it too: how changing it works, and what's being voted on. */
+function factsNoteHTML(game) {
+  if (!dbRows()) return '';
+  const name = esc(game.name);
+  const [have, them] = isCardGame(game) ? ['play', 'who have played it'] : ['have', 'who have it'];
+  const how = mayChange(game)
+    ? ''
+    : dialogMode === 'propose'
+      ? `What you change here goes to a vote among those ${them}.`
+      : `Others ${have} ${name} too, so these details are the same for all of you. Fill in what’s missing; changing what’s there goes to a vote.`;
+  const open = votesOf('vote', 'mine', 'settle', 'open').filter((c) => c.game === game.id);
+  return how + (open.length ? ` Being voted on now:${open.map((c) => changeListHTML(c.changes, c.was)).join('')}` : '');
+}
+
+/** What a detail of a game is called, by its column. (A picture's credit goes with the picture.) */
+const FACT_NAMES = {
+  name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
+  coop: 'Cooperative', team_size: 'Players per team', winner_only: 'Losers unranked', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
+  role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
+};
+/** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
+function changeListHTML(changes, was) {
+  const text = (col, v) => {
+    if (typeof v === 'boolean') return v ? 'yes' : 'no';
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
+    if (col === 'play_time') return `${v} min`;
+    if (col === 'setup') return v.map((c) => `${c.label} (${(c.options ?? []).join(', ')})`).join('; ');
+    return Array.isArray(v) ? v.join(', ') : String(v);
+  };
+  const row = (col) => {
+    const [from, to] = [was?.[col], changes[col]];
+    if (col === 'image') return to ? `<img class="rq-pic" src="${esc(to)}" alt="the new picture">` : 'none';
+    if (col === 'roles' && from?.length && to?.length) {
+      // A list: what comes and goes.
+      const [plus, minus] = [to.filter((x) => !from.includes(x)), from.filter((x) => !to.includes(x))];
+      if (plus.length || minus.length) return esc([plus.length ? `add ${plus.join(', ')}` : '', minus.length ? `remove ${minus.join(', ')}` : ''].filter(Boolean).join('; '));
+    }
+    return `${esc(text(col, from))} → <strong>${esc(text(col, to))}</strong>`;
+  };
+  const rows = Object.keys(FACT_NAMES).filter((col) => col in (changes ?? {}) && !(col === 'image_credit' && 'image' in changes));
+  return rows.length ? `<ul class="rq-changes">${rows.map((col) => `<li><span class="muted">${FACT_NAMES[col]}:</span> ${row(col)}</li>`).join('')}</ul>` : '';
+}
+
+/** In the dialog: what goes to a vote when you save (the rest is saved straight away), and room to say why. */
+function updateVoteNote() {
+  const game = state.editingGameId ? gameById(state.editingGameId) : null;
+  const changes = (game && ['library', 'details', 'propose'].includes(dialogMode) && forVote(game, readGameDialog().fields)?.changes) || {};
+  const list = changeListHTML(changes, gameRow(game));
+  $('#vote-note').hidden = !list;
+  $('#vote-note').innerHTML = list ? `<p>Goes to a <strong>vote</strong>:</p>${list}` : '';
+  $('#vote-why').hidden = !list;
+}
+/** What you changed on a game others have too (see splitFacts), or null when nobody else does. A game you don't have:
+ * all of it goes to a vote, what was missing too. */
+function forVote(game, fields) {
+  if (!dbRows() || mayChange(game)) return null;
+  const split = splitFacts(game, fields, { cards: isCardGame(game) });
+  return dialogMode === 'propose' ? { ...split, missing: {}, changes: { ...split.missing, ...split.changes } } : split;
 }
 
 /** A joined player you play with: you can add them as a co-owner of a copy you own (not give them one of their own). */
@@ -4727,7 +4844,7 @@ function renderCopyOptions() {
 }
 
 /* ---------- The game dialog for one library: whose copy, and who co-owns it ---------- */
-let dialogMode = 'all'; // 'library' | 'suggest' | 'details' | 'all' (see openGameDialog)
+let dialogMode = 'all'; // 'library' | 'suggest' | 'details' | 'propose' | 'all' (see openGameDialog)
 let dialogOwner = null; // 'library': whose copy the dialog is about
 
 /** Your copy (or theirs), who co-owns it with you (your players straight away; someone who has joined says yes first),
@@ -4774,7 +4891,7 @@ function ownCopyPlan(game) {
   const joinedOn = before.filter((id) => id !== owner && !canManagePerson(id)); // only they take themselves off
   const mine = [owner, ...ticked.filter((id) => canManagePerson(id)), ...joinedOn];
   const all = [...others, mine];
-  return { owners: [...new Set(all.flat())], sharedCopies: all.filter((c) => c.length > 1), invite: ticked.filter((id) => !canManagePerson(id)) };
+  return { mine, owners: [...new Set(all.flat())], sharedCopies: all.filter((c) => c.length > 1), invite: ticked.filter((id) => !canManagePerson(id)) };
 }
 
 /** Ask the friends ticked as co-owners to confirm, now the copy is saved. */
@@ -4799,7 +4916,10 @@ async function removeFromLibrary(gameId, owner = dialogOwner) {
   // Whoever shares it and has joined gets a note (when it's yours you're leaving), and chooses whether to keep it.
   const told = owner === myPerson() && state.mode === 'db' ? rest.filter((id) => isClaimed(id)) : [];
   const kept = rest.filter((id) => !told.includes(id));
+  const noted = !rest.length && dbRows() ? personalOf(g, owner) : {};
+  const lost = [noted.notes ? 'notes' : '', noted.expansions?.length ? 'expansions' : ''].filter(Boolean);
   const after = [
+    lost.length ? `${owner === myPerson() ? 'Your' : `${playerName(owner)}’s`} ${joinNames(lost)} for it go too.` : '',
     told.length ? `${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note and ${told.length === 1 ? 'chooses' : 'choose'} whether to keep it.` : '',
     kept.length ? `${joinNames(kept.map(playerName))} keep${kept.length === 1 ? 's' : ''} the copy.` : '',
   ].filter(Boolean);
@@ -4844,12 +4964,47 @@ async function sendSuggestion(gameId, name) {
   toast(`Suggested ${name} for ${playerName(friend)}’s library.`);
 }
 
-async function saveGameFromDialog() {
+/** Everything in the game dialog, as a library game's fields, with its lists (and what was renamed in them). */
+function readGameDialog() {
   const f = $('#game-form').elements;
   const num = (el) => (el.value === '' ? undefined : Math.max(1, Math.round(Number(el.value))));
-  const name = f.name.value.trim();
-  const minPlayers = num(f.minPlayers);
-  const maxPlayers = num(f.maxPlayers);
+  const expansions = readList(editorFor('expansion'));
+  const roles = readList(editorFor('role'));
+  const setup = readSetup();
+  const typedLink = f.imageUrl.value.trim();
+  const cards = f.kind.value === 'cards';
+  const typedFamily = f.family.value.trim();
+  const family = families().find((x) => x.toLowerCase() === typedFamily.toLowerCase()) ?? typedFamily; // "bohnanza" joins Bohnanza
+  const fields = {
+    name: f.name.value.trim(),
+    family,
+    kind: cards ? 'cards' : undefined,
+    decks: cards ? (num(f.decks) ?? 1) : undefined,
+    jokers: cards && f.jokers.checked ? true : undefined,
+    coop: f.coop.checked ? true : undefined,
+    teamSize: f.teams.checked ? Math.max(2, num(f.teamSize) ?? 2) : undefined,
+    winnerOnly: f.winnerOnly.checked ? true : undefined,
+    color: dialogColor || undefined, // picked; none: the box's own
+    scenarioCount: num(f.scenarioCount),
+    scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',
+    // Only board games have a picture, owners, expansions and roles; card games drop them.
+    image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
+    imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
+    expansions: cards ? [] : expansions.names,
+    roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
+    roles: cards ? [] : roles.names,
+    setup: setup.choices,
+    minPlayers: num(f.minPlayers),
+    maxPlayers: num(f.maxPlayers),
+    playTime: num(f.playTime),
+    notes: f.notes.value.trim(),
+  };
+  return { fields, cards, expansions, roles, setup };
+}
+
+async function saveGameFromDialog() {
+  const { fields, cards, expansions, roles, setup } = readGameDialog();
+  const { name, minPlayers, maxPlayers } = fields;
   const duplicate = state.data.library.some((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== state.editingGameId);
 
   // Suggesting a game that's already on BBBGBB (same name): that one.
@@ -4857,10 +5012,6 @@ async function saveGameFromDialog() {
     const existing = state.data.library.find((g) => sameName(g.name, name) && !isCardGame(g));
     if (existing) return sendSuggestion(existing.id, existing.name);
   }
-
-  const expansions = readList(editorFor('expansion'));
-  const roles = readList(editorFor('role'));
-  const setup = readSetup();
 
   const loneCoOwner = dialogMode !== 'all' ? null : dialogCopies().find((copy) => !copy.some((id) => canManagePerson(id)) && copy.some((id) => canCoOwn(id) && !ownersAtOpen.has(id)));
   const problem = !name
@@ -4885,42 +5036,40 @@ async function saveGameFromDialog() {
     return;
   }
 
-  const typedLink = f.imageUrl.value.trim();
-  const cards = f.kind.value === 'cards';
   const editing = state.editingGameId ? gameById(state.editingGameId) : null;
+  if (dialogMode === 'propose') return proposeChange(editing, fields);
+
   const plan = !cards && dialogMode === 'library' ? ownCopyPlan(editing) : null;
-  const typedFamily = f.family.value.trim();
-  const family = families().find((x) => x.toLowerCase() === typedFamily.toLowerCase()) ?? typedFamily; // "bohnanza" joins Bohnanza
-  const fields = {
-    name,
-    family,
-    kind: cards ? 'cards' : undefined,
-    decks: cards ? (num(f.decks) ?? 1) : undefined,
-    jokers: cards && f.jokers.checked ? true : undefined,
-    coop: f.coop.checked ? true : undefined,
-    teamSize: f.teams.checked ? Math.max(2, num(f.teamSize) ?? 2) : undefined,
-    winnerOnly: f.winnerOnly.checked ? true : undefined,
-    color: dialogColor || undefined, // picked; none: the box's own
-    scenarioCount: num(f.scenarioCount),
-    scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',
-    // Only board games have a picture, owners, expansions and roles; card games drop them.
-    image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
-    imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
-    owners: cards || dialogMode === 'suggest' ? [] : plan ? plan.owners : dialogMode === 'details' ? ownersOf(editing) : dialogOwners(),
-    sharedCopies: cards || dialogMode === 'suggest' ? [] : plan ? plan.sharedCopies : dialogMode === 'details' ? editing?.sharedCopies ?? [] : dialogCopies().filter((c) => c.length > 1),
-    expansions: cards ? [] : expansions.names,
-    roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
-    roles: cards ? [] : roles.names,
-    setup: setup.choices,
-    minPlayers,
-    maxPlayers,
-    playTime: num(f.playTime),
-    notes: f.notes.value.trim(),
-  };
+  fields.owners = cards || dialogMode === 'suggest' ? [] : plan ? plan.owners : dialogMode === 'details' ? ownersOf(editing) : dialogOwners();
+  fields.sharedCopies =
+    cards || dialogMode === 'suggest' ? [] : plan ? plan.sharedCopies : dialogMode === 'details' ? editing?.sharedCopies ?? [] : dialogCopies().filter((c) => c.length > 1);
+
+  // In the shared database a board game's notes, expansions and colour are the copy's own, not everyone's.
+  if (dbRows()) {
+    const { notes, color } = fields;
+    if (cards) fields.copyDetails = [];
+    else {
+      for (const key of ['notes', 'color', 'expansions']) {
+        if (editing && isCardGame(editing)) fields[key] = undefined; // it was a card game's: on the game
+        else delete fields[key];
+      }
+      if (plan) {
+        const others = (editing?.copyDetails ?? []).filter((d) => !d.owners.includes(dialogOwner));
+        fields.copyDetails = [...others, { owners: plan.mine, expansions: expansions.names, notes, color }];
+      }
+    }
+  }
+  // Others have it too: what you changed about the game goes to a vote, what was missing is saved with the rest.
+  const split = editing ? forVote(editing, fields) : null;
+  const voting = split && Object.keys(split.changes).length > 0;
+  if (voting) for (const key of split.keep) fields[key] = editing[key];
+
   const isNew = !state.editingGameId;
   const id = state.editingGameId ?? store.newId('g');
+  const rowsOf = () => JSON.stringify([gameRow({ id }), dbRows()?.copies.filter((c) => c.game_id === id)]);
+  const before = rowsOf();
 
-  const saved = await persist(isNew ? `Add ${name} to the library` : `Update ${name} in the library`, (data) => {
+  const saved = await persist(isNew ? `Add ${name} to the library` : `Update ${editing.name} in the library`, (data) => {
     let game = data.library.find((g) => g.id === id);
     if (!game) {
       game = { id };
@@ -4930,12 +5079,14 @@ async function saveGameFromDialog() {
       if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete game[key];
       else game[key] = value;
     }
-    // Renamed expansions and roles are renamed in past results too. Removed ones stay in history.
+    // Renamed expansions and roles are renamed in past results too, in the recorded games that are yours to change.
+    // Removed ones stay in history.
+    const renames = { roles: !split?.keep.includes('roles'), setup: !split?.keep.includes('setup') };
     for (const record of data.games) {
-      if (record.gameId !== id) continue;
+      if (record.gameId !== id || (dbRows() && !canEditPlay(record))) continue;
       if (record.expansions && expansions.renamed.size) record.expansions = record.expansions.map((e) => expansions.renamed.get(e) ?? e);
-      if (roles.renamed.size) for (const r of record.results) if (r.role && roles.renamed.has(r.role)) r.role = roles.renamed.get(r.role);
-      if (record.setup && (setup.renamedLabels.size || setup.renamedOptions.size)) {
+      if (renames.roles && roles.renamed.size) for (const r of record.results) if (r.role && roles.renamed.has(r.role)) r.role = roles.renamed.get(r.role);
+      if (renames.setup && record.setup && (setup.renamedLabels.size || setup.renamedOptions.size)) {
         const next = {};
         for (const [label, value] of Object.entries(record.setup)) {
           const newLabel = setup.renamedLabels.get(label) ?? label;
@@ -4947,16 +5098,22 @@ async function saveGameFromDialog() {
   });
   if (!saved) return; // the dialog stays open, so nothing typed is lost
   if (dialogMode === 'suggest') return sendSuggestion(id, name); // added to BBBGBB just now: suggest it
-  let asked = '';
+  let done = isNew ? `${name} added to the library.` : `${fields.name} updated.`;
+  if (voting) {
+    const changed = rowsOf() !== before; // something besides what goes to a vote
+    const asked = await startVote(editing, split.changes);
+    if (!asked) return; // the dialog stays open; the rest is saved
+    done = `${changed ? 'Saved. ' : ''}${asked}`;
+  }
   try {
-    if (plan) asked = await inviteCoowners(id, dialogOwner, plan.invite);
+    if (plan) done += await inviteCoowners(id, dialogOwner, plan.invite);
   } catch (err) {
     toast(err.message, 'error');
   }
 
   const backToRecord = state.returnToRecord && draft;
   $('#game-dialog').close();
-  toast(`${isNew ? `${name} added to the library.` : `${name} updated.`}${asked}`);
+  toast(done);
   state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
   if (state.libOwner) {
     state.myKind = state.libKind;
@@ -4973,6 +5130,37 @@ async function saveGameFromDialog() {
   } else {
     render();
   }
+}
+
+/** Put changes to a game to a vote, with why. Returns what to say, or false (and says why) if it couldn't be. */
+async function startVote(game, changes) {
+  const button = $('#game-save');
+  if (button.disabled) return false; // already on its way
+  button.disabled = true;
+  try {
+    const asked = await db.proposeChange(game.id, changes, $('#game-form').elements.changeNote.value.trim() || null);
+    await refreshFromDatabase();
+    return `Your change to ${game.name} goes to a vote: ${asked === 1 ? '1 person is' : `${asked} people are`} asked.`;
+  } catch (err) {
+    toast(err.message, 'error');
+    return false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** Suggest a change to a game you don't have: everything changed in the dialog goes to a vote among those who do. */
+async function proposeChange(game, fields) {
+  const changes = forVote(game, fields)?.changes ?? {};
+  if (!Object.keys(changes).length) {
+    $('#game-error').textContent = 'Change what should be different first.';
+    return;
+  }
+  const asked = await startVote(game, changes);
+  if (!asked) return;
+  $('#game-dialog').close();
+  render();
+  toast(asked);
 }
 
 async function removeGame(id) {
@@ -6142,14 +6330,15 @@ function gameRequestsHTML() {
   const no = (r, label = 'No thanks') => `<button type="button" class="btn small ghost" data-action="request-no" data-id="${r.id}">${label}</button>`;
   const asking = {
     share: (r) => `<strong>${esc(r.name)}</strong> asks to share your copy of <strong>${esc(r.game_name)}</strong>.${note(r)}`,
-    change: (r) => `<strong>${esc(r.name)}</strong> suggests a change to <strong>${esc(r.game_name)}</strong>:${note(r)}`,
+    change: (r) => `<strong>${esc(r.name)}</strong> suggests a change to <strong>${esc(r.game_name)}</strong>:${note(r)}`, // in words, from before votes
     add: (r) => `<strong>${esc(r.name)}</strong> suggests <strong>${esc(r.game_name)}</strong> for your library.${note(r)}`,
     coown: (r) => `<strong>${esc(r.name)}</strong> says you co-own a copy of <strong>${esc(r.game_name)}</strong> with them.`,
     left: (r) => `<strong>${esc(r.name)}</strong> removed <strong>${esc(r.game_name)}</strong> from their games library. You share the box: keep it in yours?`,
   };
   const answers = {
     share: (r) => buttons(yes(r, 'Share it'), no(r)),
-    change: (r) => buttons(`<button type="button" class="btn small primary" data-action="edit-game" data-id="${esc(r.game)}">Edit ${esc(r.game_name)}</button>`, yes(r, 'Done').replace('btn small primary', 'btn small ghost')),
+    change: (r) =>
+      buttons(`<button type="button" class="btn small primary" data-action="edit-game" data-id="${esc(r.game)}">Edit ${esc(r.game_name)}</button>`, yes(r, 'Done').replace('btn small primary', 'btn small ghost')),
     add: (r) => buttons(yes(r, 'Add it'), `<button type="button" class="btn small" data-action="request-change-add" data-id="${r.id}" data-game="${esc(r.game)}">Change &amp; add</button>`, no(r)),
     coown: (r) => buttons(yes(r, 'Yes, we do'), no(r, 'No')),
     left: (r) => buttons(no(r, 'Keep it').replace('btn small ghost', 'btn small primary'), yes(r, 'Remove it').replace('btn small primary', 'btn small ghost danger')),
@@ -6182,12 +6371,6 @@ async function requestAction(kind, el) {
       if (note === null) return;
       await db.askShare(id, owner, note.trim() || null);
       toast(`Asked ${playerName(owner)} to share ${gameName(id)}.`);
-    } else if (kind === 'suggest-change') {
-      const note = prompt(`What should change about ${gameName(id)}? Its owners get it on their page.`, '');
-      if (note === null) return;
-      if (!note.trim()) return toast('Say what should change.', 'error');
-      await db.suggestChange(id, note.trim());
-      toast(`Sent to the owners of ${gameName(id)}.`);
     } else if (kind === 'yes' || kind === 'change-add') {
       const result = await db.answerRequest(Number(id), true);
       toast(
@@ -6205,7 +6388,7 @@ async function requestAction(kind, el) {
       }
     } else if (kind === 'no') {
       const result = await db.answerRequest(Number(id), false);
-      toast(result === 'kept' ? `You keep ${r?.game_name}.` : `Said no thanks to ${r?.name}.`);
+      toast(result === 'kept' ? `You keep ${r?.game_name}.` : `Said no thanks${r?.name ? ` to ${r.name}` : ''}.`);
     } else {
       await db.cancelRequest(Number(id));
       toast('Took it back.');
@@ -6215,6 +6398,92 @@ async function requestAction(kind, el) {
   } catch (err) {
     toast(err.message, 'error');
   }
+}
+
+/* =========================================================================
+   Votes: a change to a game several people have
+   ========================================================================= */
+/** On your page: what you're asked, what an admin can settle, how votes ended, and your own that are still going. */
+function votesHTML() {
+  const list = [...votesOf('vote'), ...votesOf('settle'), ...votesOf('news'), ...votesOf('mine')];
+  if (!list.length) return '';
+  const button = (action, label, c, look = 'ghost') => `<button type="button" class="btn small ${look}" data-action="vote-${action}" data-id="${c.id}">${label}</button>`;
+  const who = (c) => (c.name ? `<strong>${esc(c.name)}</strong>` : 'Someone'); // who has a game is only told to people who play together
+  const by = (c) => fmtDate(c.until.slice(0, 10), 'short');
+  const how = (c) => (c.by_admin ? 'settled by the admin' : c.yes + c.no ? `${c.yes} yes, ${c.no} no` : 'nobody said no');
+  const small = (text) => `<span class="rq-how">${text}</span>`;
+  const settle = (c) => (c.can_decide ? button('live', c.objection ? 'Change it back' : 'Make it live', c) + button('down', 'Turn it down', c) : '');
+  const card = (c) => {
+    const game = `<strong>${esc(c.game_name)}</strong>`;
+    const what = changeListHTML(c.changes, c.was);
+    const why = c.note ? `<span class="rq-note">“${esc(c.note)}”</span>` : '';
+    const ok = button('seen', 'OK', c, 'primary');
+    if (c.role === 'vote') {
+      const says = c.objection ? `${who(c)} objects to a change to ${game}, and wants it back:` : `${who(c)} suggests a change to ${game}, for everyone who has it:`;
+      return [`${says}${what}${why}${small(`If nobody says no by ${by(c)}, it ${c.objection ? 'changes back' : 'goes live'}.`)}`, button('yes', c.objection ? 'Yes, change it back' : 'Yes, change it', c, 'primary') + button('no', c.objection ? 'No, keep it' : 'No', c)];
+    }
+    if (c.role === 'settle') {
+      const says = c.objection ? `${who(c)} objects to a change to ${game}, and wants it back:` : `Not everyone agrees on a change to ${game}:`;
+      return [`${says}${what}${why}${small(`${c.answered} of ${c.asked} answered (${how(c)}). It’s decided by ${by(c)}, or you settle it now, as the admin.`)}`, settle(c)];
+    }
+    if (c.role === 'mine') {
+      return [`Your ${c.objection ? 'objection to a change' : 'change'} to ${game} is being voted on:${what}${why}${small(`${c.answered} of ${c.asked} answered. It’s decided by ${by(c)} at the latest.`)}`, button('back', 'Take it back', c) + settle(c)];
+    }
+    // How it ended.
+    if (c.status === 'live') {
+      const says = c.objection
+        ? c.mine ? `Your objection went through, and ${game} is changed back` : `After an objection, ${game} is changed back`
+        : c.mine ? `Your change to ${game} is live, for everyone who has it` : `${game} has changed, for everyone who has it`;
+      return [`${says} (${how(c)}):${what}${why}${c.objected ? small('Someone objected: it’s being voted on again.') : ''}`, ok + (c.can_object ? button('object', 'Object', c) : '')];
+    }
+    if (c.status === 'rejected') {
+      const says = c.objection ? `${c.mine ? 'Your' : 'An'} objection to a change to ${game} was turned down` : `${c.mine ? 'Your' : 'A'} change to ${game} was turned down`;
+      return [`${says} (${how(c)}):${what}${why}`, ok + (c.can_decide ? button('live', c.objection ? 'Change it back anyway' : 'Make it live anyway', c) : '')];
+    }
+    return [`${game} has changed since you suggested this, so there’s no vote on it any more:${what}`, ok];
+  };
+  return `<section class="pf-requests pf-votes">${list
+    .map((c) => {
+      const [text, actions] = card(c);
+      return `<div class="pf-request" data-vote="${c.role}">${c.name && c.role === 'vote' ? foundAvatar(c) : `<span aria-hidden="true">${c.role === 'news' ? '📣' : '🗳️'}</span>`}<span>${text}</span><span class="btn-row tight">${actions}</span></div>`;
+    })
+    .join('')}</section>`;
+}
+
+let votingNow = false; // one answer at a time
+async function voteAction(kind, id) {
+  const c = (dbRows()?.game_changes ?? []).find((x) => x.id === id);
+  if (!c || votingNow) return;
+  let note = null;
+  if (kind === 'object') {
+    note = prompt(`Object to this change to ${c.game_name}? Others who have it are asked about changing it back. You can do this once. Say why (optional):`, '');
+    if (note === null) return;
+  }
+  const ended = {
+    live: c.objection ? `${c.game_name} is changed back.` : `${c.game_name} is changed, for everyone who has it.`,
+    rejected: `${c.game_name} stays as it is.`,
+    outdated: `${c.game_name} has changed since, so there’s nothing to vote on any more.`,
+    voting: 'Thanks. Others still have to answer.',
+  };
+  votingNow = true;
+  try {
+    if (kind === 'yes' || kind === 'no') toast(ended[await db.voteChange(id, kind === 'yes')]);
+    else if (kind === 'live' || kind === 'down') toast(ended[await db.decideChange(id, kind === 'live')]);
+    else if (kind === 'seen') await db.seenChange(id);
+    else if (kind === 'back') {
+      await db.takeBackChange(id);
+      toast('Took it back.');
+    } else {
+      const asked = await db.objectChange(id, note.trim() || null);
+      toast(`${asked === 1 ? '1 person is' : `${asked} people are`} asked about changing it back.`);
+    }
+  } catch (err) {
+    toast(err.message, 'error'); // say, the vote ended just now: show where it stands
+  } finally {
+    votingNow = false;
+  }
+  await refreshFromDatabase().catch(() => {});
+  render();
 }
 
 /* =========================================================================
@@ -6240,7 +6509,7 @@ function friendRequestsHTML() {
 
 /** An avatar for someone from a search or a request (who may not be among the players you see yet). */
 const foundAvatar = (p) =>
-  `<span class="avatar sm" style="--c:${AVATAR_COLORS[(p.color ?? 0) % AVATAR_COLORS.length]}" aria-hidden="true">${esc(initials(p.name))}</span>`;
+  `<span class="avatar sm" style="--c:${AVATAR_COLORS[(p.color ?? 0) % AVATAR_COLORS.length]}" aria-hidden="true">${esc(initials(p.name ?? '?'))}</span>`;
 
 /** Search results: who has joined, and what you can do. `pick`: in Who played, friends can be put straight in. */
 function foundHTML(list, { pick = false } = {}) {
@@ -6676,14 +6945,27 @@ document.addEventListener('click', async (e) => {
       ownGame(id);
       break;
     case 'ask-share':
-    case 'suggest-change':
       requestAction(el.dataset.action, el);
+      break;
+    case 'suggest-change':
+    case 'edit-facts':
+      state.returnToRecord = false;
+      openGameDialog(id, 'board', null, { facts: true });
       break;
     case 'request-yes':
     case 'request-no':
     case 'request-cancel':
     case 'request-change-add':
       requestAction(el.dataset.action.replace('request-', ''), el);
+      break;
+    case 'vote-yes':
+    case 'vote-no':
+    case 'vote-object':
+    case 'vote-back':
+    case 'vote-seen':
+    case 'vote-live':
+    case 'vote-down':
+      voteAction(el.dataset.action.replace('vote-', ''), Number(id));
       break;
     case 'suggest-game':
       state.returnToRecord = false;

@@ -9,7 +9,7 @@
 // so it can never overwrite real data entered on the new site.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { normalize } from '../js/store.js';
-import { TABLES, rowsFromDocument, sqlLiteral } from '../js/dbshape.js';
+import { TABLES, personalToCopies, rowsFromDocument, sqlLiteral } from '../js/dbshape.js';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -25,7 +25,7 @@ if (!input || !output) {
   process.exit(1);
 }
 
-const doc = normalize(JSON.parse(readFileSync(input, 'utf8')));
+const doc = personalToCopies(normalize(JSON.parse(readFileSync(input, 'utf8')))); // notes, expansions, colours: each copy's own
 const adminIds = adminNames.map((name) => {
   const p = doc.players.find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!p) {

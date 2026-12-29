@@ -117,8 +117,16 @@ function failure(error, doing) {
   return new DbError(`Couldn’t ${doing}: ${error?.message ?? 'unknown error'}`);
 }
 
-/** Every row the caller may see, plus { me: { signed_in, person } }. */
-export async function loadAll({ asPlayer = false } = {}) {
+/** Every row the caller may see, plus { me: { signed_in, person } }. Votes whose week is up are settled on the way. */
+export async function loadAll(options) {
+  const data = await loadOnce(options);
+  if (!data.votes_due) return data;
+  const { error } = await client.rpc('settle_changes');
+  if (!error) return loadOnce(options);
+  console.warn('Votes not settled:', error.message); // the next load tries again
+  return data;
+}
+async function loadOnce({ asPlayer = false } = {}) {
   // An admin's player view: what they'd see without being an admin (falls back if the database hasn't got it yet).
   if (asPlayer) {
     const { data, error } = await client.rpc('load_all_as_player');
@@ -206,9 +214,7 @@ export const ownGame = (game, person = null) => call('own_game', { game, person 
 
 /** Ask `owner` to share their copy of `game` (with a note, or none). */
 export const askShare = (game, owner, note = null) => call('ask_share', { game, owner, note }, 'ask them');
-/** Suggest a change to `game` to its owners who have joined. Returns how many were asked. */
-export const suggestChange = (game, note) => call('suggest_change', { game, note }, 'send it');
-/** Answer a request to you: a share joins them to your copy; a change is done. */
+/** Answer a request to you: a share joins them to your copy; a change (words only, from before votes) is done. */
 export const answerRequest = (request, accept) => call('answer_request', { request, accept }, 'answer it');
 export const cancelRequest = (request) => call('cancel_request', { request }, 'take it back');
 /** Suggest `game` for the library of `person` (who has joined): they add it, change it first, or say no. */
@@ -218,6 +224,20 @@ export const suggestGame = (game, person, note = null) => call('suggest_game', {
 export const leaveCopy = (game, person = null) => call('leave_copy', { game, person }, 'remove it from the library');
 /** Ask `person` (who has joined) to confirm they co-own `copy` (yours, or of a player you look after). */
 export const inviteCoowner = (copy, person) => call('invite_coowner', { copy, person }, 'ask them');
+
+/* ---------- Changing a game others have too: a vote ---------- */
+
+/** Suggest a change to `game`: which details become what ({ max_players: 5 }), and why. Returns how many are asked. */
+export const proposeChange = (game, changes, note = null) => call('propose_change', { game, changes, note }, 'send it');
+/** Yes or no to a change you're asked about. Returns where it stands: 'voting', 'live', 'rejected' or 'outdated'. */
+export const voteChange = (change, yes) => call('vote_change', { change, yes }, 'answer it');
+/** A change that's live isn't right: vote on changing it back. Returns how many are asked. */
+export const objectChange = (change, note = null) => call('object_change', { change, note }, 'object');
+export const takeBackChange = (change) => call('take_back_change', { change }, 'take it back');
+/** Read how a vote ended: off your page. */
+export const seenChange = (change) => call('seen_change', { change }, 'put it away');
+/** An admin settles a vote someone said no to: live, or turned down. */
+export const decideChange = (change, live) => call('decide_change', { change, live }, 'settle it');
 
 /* ---------- Merging players: the same person added twice ---------- */
 

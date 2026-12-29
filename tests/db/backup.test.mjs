@@ -39,16 +39,27 @@ test('restore: every table comes back exactly, versions and change log included'
   await a.link(ada, 'Ada');
   await a.applyChanges(ada, [{ table: 'plays', op: 'update', key: { id: 'r-1' }, row: { notes: 'Edited' }, version: 1 }], 'Edit Azul');
   await a.value(ada, 'select public.set_favorite($1, true)', ['g-wing']);
+  // A vote that's over, and one going on.
+  const ben = await a.login();
+  await a.link(ben, 'Ben');
+  for (const max of [6, 7]) {
+    await a.value(ada, 'select public.propose_change($1, $2)', ['g-azul', JSON.stringify({ max_players: max })]);
+    if (max === 6) await a.value(ben, `select public.vote_change((select max(id) from (select (c ->> 'id')::bigint id from jsonb_array_elements(public.load_all() -> 'game_changes') c) x), true)`);
+  }
   const before = await dump(a);
+  assert.deepEqual([before.game_changes.map((c) => c.status), before.game_change_people.length], [['live', 'voting'], 3]);
   assert.equal(before.plays.find((p) => p.id === 'r-1').version, 2);
   assert.equal(before.favorites.length, 1, 'favorites are in the backup');
 
   const b = await createDatabase({ data: null });
-  await b.query(`insert into auth.users (id, email) values ($1, 'ada@example.test')`, [ada]);
+  await b.query(`insert into auth.users (id, email) values ($1, 'ada@example.test'), ($2, 'ben@example.test')`, [ada, ben]);
   await b.exec(restoreSql(before));
   assert.deepEqual(await dump(b), before);
   await b.query(`insert into public.changes (summary, ops) values ('after the restore', '[]')`);
   assert.equal((await b.query('select max(id)::int m from public.changes')).rows[0].m, before.changes.length + 1, 'the change log carries on');
+  await b.value(ada, 'select public.take_back_change($1)', [before.game_changes[1].id]);
+  await b.value(ada, 'select public.propose_change($1, $2)', ['g-azul', '{"max_players": 8}']);
+  assert.ok((await b.query('select max(id)::int m from public.game_changes')).rows[0].m > before.game_changes[1].id, 'and so do the votes');
 
   await b.exec(restoreSql(before)); // again, over itself: replaces
   assert.equal(Number((await b.query('select count(*) n from public.plays')).rows[0].n), before.plays.length);

@@ -37,17 +37,18 @@ The tables are in [`supabase/migrations/20261225000001_step1_schema.sql`](../sup
 | `groups` | A crew that plays together (friends, family). Groups decide who may record and see what. |
 | `memberships` | Who is in which group, as `admin` or `member`. |
 | `tournaments`, `roster` | Tournaments and leagues inside a group, each with its own players. A league's seasons are tournaments too (`kind` 'season', `league_id` their league), with the league's players and no roster of their own; games count for a season, never for the league itself. |
-| `games` | What a game is and how it's scored: player counts, family, co-op, teams, winner-only, scenarios, roles, setup choices, expansions. |
-| `copies`, `copy_owners` | Physical copies. One copy with two owners is co-owned (a couple); two copies are two boxes. |
+| `games` | What a game is and how it's scored: player counts, family, co-op, teams, winner-only, scenarios, roles, setup choices. The same for everyone who has it. (`expansions`, and `notes` and colour for a board game, are left from before copies had their own.) |
+| `copies`, `copy_owners` | Physical copies, each with its own notes, expansions and colour. One copy with two owners is co-owned (a couple); two copies are two boxes. |
 | `scenario_groups` | Scenario progress groups, e.g. "Orreveien crew" in Bomb Busters. |
 | `plays`, `play_tournaments`, `results` | Recorded games (called "games" in the site's data file), which tournaments they count for, and who played and how. |
 | `favorites` | Games a player has hearted, shown on their games library. The people they play with can see them; only they change them ([favorites](../supabase/migrations/20261228000001_favorites.sql), [shared](../supabase/migrations/20261228000002_favorites_shared.sql)). |
+| `game_changes`, `game_change_people` | Suggested changes to a game several people have, and who was asked, what they said and who still has to read how it ended ("Changing a game several people have", below). |
 
 Three ideas carry the design:
 
 1. **A person is not an account.** Results and copies point at the person, never at a login. Claiming a player just links a login to it; nothing is copied or moved.
 2. **Groups are the permission boundary.** Tournaments, recorded games and memberships belong to a group. "Friends" are simply the people you share a group with.
-3. **A game is not a copy.** The game holds the shared facts; copies say who owns it. A person's library is the copies they own.
+3. **A game is not a copy.** The game holds the shared facts; copies say who owns it, and hold what's personal about it. A person's library is the copies they own.
 
 ### How the site uses the tables
 
@@ -74,7 +75,10 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Rename a player, edit their library | No | Themselves, and unclaimed players in their groups | Same |
 | Put someone on a copy (a shared box) | No | Into a copy of theirs (or of a player they look after): players they look after straight away; someone who has joined says yes to a request first, and then only they take themselves off ([migration](../supabase/migrations/20261231000015_suggest_and_coown.sql)) | Same |
 | Suggest a game for someone's library | No | Anyone they play with who has joined; they add it (or change it first), or say no | Same |
-| Edit a game's details | No | If they own a copy, or look after an unclaimed owner | Same |
+| Edit a copy's notes, expansions and colour | No | Their own copies, and those of players they look after | Same |
+| Fill in a missing detail of a game | No | If they have a copy, or look after an unclaimed owner; any card game | Any game |
+| Change a detail that's already there | No | When nobody else has the game (or, for a card game, has played it); otherwise by a vote of those who do (below) | Same. The admin of the first group, the one everybody joins, can settle a vote someone said no to |
+| Delete a game | No | When nobody else has it | Same |
 | Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
 | End a league's season and start the next, reopen one ended too soon | No | In the leagues they started | Any in the group |
 | Change a tournament's or league's players, its name or how it's ranked | No | The ones they started | Any in the group |
@@ -115,7 +119,7 @@ Each rule is worked out once per load (`app_private.visible_people()` and friend
 
 The database side is [the step 3 migration](../supabase/migrations/20261227000001_step3_invites.sql): `create_invite`, `invite_info` (what the page shows before sign-in), `claim_invite` and `unlink_player`. Invites keep only a fingerprint (sha256) of the code, so not even a copy of the database holds a usable link. A login can be one player only. Claims and unlinks go into the change log.
 
-The site also hides buttons that the rules would refuse: Edit and Delete in History only for whoever recorded a game and admins, Edit on a player for themselves and players without a login, Remove and Unlink for admins, and a game's Edit for whoever looks after one of its owners.
+The site also hides buttons that the rules would refuse: Edit and Delete in History only for whoever recorded a game and admins, Edit on a player for themselves and players without a login, Remove and Unlink for admins, and a game's Edit for whoever looks after one of its owners (in someone else's library: Edit details when you have it too, else Suggest a change).
 
 ## Finding friends
 
@@ -135,8 +139,29 @@ A game someone has already added doesn't need typing in again ([migration](../su
 Your library is yours to change; for someone else's, you ask ([migration](../supabase/migrations/20261231000007_requests.sql)):
 
 - **Ask to share** (`ask_share`): on a copy owned by someone who has joined (and you play with), not one you're on. On their page: "Ben asks to share your copy of Wingspan" with **Share it** / **No thanks**. Yes (`answer_request`) puts you on their copy and removes a copy of the same game that's only yours (the same box).
-- **Suggest a change** (`suggest_change`): on a game you can't edit, free text to each owner who has joined. On their page with **Edit …** and **Done**.
+- **Suggest a change** is a vote now (see below). `suggest_change`, free text to each owner who has joined, is from before that: the site no longer sends it, but still shows what's waiting, with **Edit …** and **Done**.
 - `requests` has no rules of its own: yours (both ways, with names) come through `load_all`; only these functions and `cancel_request` change it. Each request goes into the change log, so it reaches the other person's page live. It's in the nightly backup.
+
+## Changing a game several people have
+
+Everyone who has Azul has a copy of the same `games` row, so what's changed there changes for everyone. Since [the votes migration](../supabase/migrations/20261231000017_game_votes.sql) what's personal is on the copy, and what's shared is nobody's in particular: those who have the game decide together.
+
+- **Personal things are on the copy:** `copies.notes`, `expansions` and `color`. In the site's document they're `copyDetails: [{ owners, notes, expansions, color }]` on a library game (`copyDetailOf` finds a copy's by its owners); `personalOf` in `js/app.js` picks whose to show: the library on screen's, else yours. When two copies turn out to be one box (sharing, co-owning, merging players), `fold_copy` keeps what was noted on both. Card games have no copies, so theirs stay on the game.
+- **Who has a say** (`voters`): everyone who has joined and has the game, and whoever added an owner who hasn't joined. When there's nobody like that (card games): whoever has played it, or added it. It's worked out each time, so there's nothing to hand over when someone leaves. `load_all` says for each game whether you `may_change` it just like that: when nobody else has a say.
+- **What a save may change** is enforced by a trigger on `games` (`keep_facts`): when others have a say, filling in an empty detail is fine, changing or clearing one is refused, for an admin too. It holds for whatever is saved as a signed-in user, so an old copy of the site can't get around it. (Ticked scenarios and a card game's colour are exempt.) The site splits a save the same way (`splitFacts` in `js/dbshape.js`): what was missing is saved, the rest goes to `propose_change`. Details that belong together (min and max players) go together.
+- **A vote** is a row in `game_changes`: the new values (`changes`), what they were (`was`), and why (`note`). `start_vote` draws up to five people with a say, never the one suggesting it: those in a recorded game (or who recorded one) in the last 90 days first, then by chance. They're in `game_change_people`, with their answers. One open vote per detail at a time.
+- **The outcome** (`settle_change`), with *y* yes, *n* no and *r* still to answer: live as soon as *y* ≥ 2(*n* + *r*), so two in three is certain; turned down as soon as *y* + *r* < 2*n*, so it can't be reached any more; after a week, live if *y* ≥ 2*n*, which includes nobody having answered. If the detail isn't what it was when the change was suggested, the vote is off (`outdated`).
+- **No scheduled job:** `load_all` returns `votes_due` when a week is up, and the site then calls `settle_changes` and loads again (`loadAll` in `js/db.js`). So a vote ends when the next player opens the site.
+- **Objecting** (`object_change`): once live, everyone with a say gets a note, and each may object, once, within 30 days. That's a new vote with the old values (`objection_to`), which asks people who weren't asked the first time first, and the original suggester last. If it goes through, the original is `undone`. There's no objecting to that; someone else can suggest the change again.
+- **No trying until it works:** whoever suggested something that was turned down, undone, or taken back after someone had answered can't suggest the same again for 30 days.
+- **The admin** of the first group sees votes that someone said no to, and objections, and can settle them (`decide_change`); also one that was turned down, afterwards. Not in Player view.
+- **Who sees what:** the two tables have no rules of their own; what concerns you comes through `load_all` (`my_changes`). Names are only given to people who see each other: who has a game isn't told to strangers. Nobody is told who voted what, and the count only once it's over (the admin: when it's theirs to settle). In the change log an outcome has nobody's name.
+- **Deleting** a game: only when nobody else has it, or a say in it. The site only offers it for card games; a board game leaves your library through `leave_copy` and stays on BBBGBB.
+- **Renamed roles and setup choices** are renamed in past recorded games too, in the ones the person renaming may change, when the game is only theirs. After a vote, past games keep the old name.
+
+The migration moved the notes, expansions and colours of every board game to each of its copies and left them in the change log ("moved to each copy"). A backup from before it has them on the games: after restoring one, run the last part of the migration ("What's there already") again.
+
+**Apply this migration before publishing the site that goes with it** (the nightly backup reads the new tables too). The site before it works on the new database (it shows no notes or expansions until it's updated); the new site on the old one shows none either, and can't save them.
 
 ## Merging players
 
@@ -210,7 +235,6 @@ The nightly visit also keeps the free Supabase project from pausing. GitHub paus
 
 ## Notes and open points
 
-- **Expansions** stay on the game for now; later they may move to copies (Emil's Root has Underworld, Ida's doesn't).
 - **Adding a co-owner** who has already claimed their player isn't allowed for others: they add themselves. Revisit if that's annoying.
 - **Login emails** from Supabase's built-in sender are limited to a few per hour. Fine for a handful of claims; Google sign-in avoids it, or a free email sender can be plugged in.
 - **Free plan:** two projects; a free project can pause after about a week without use. The nightly backup visits the real project, which should keep it awake; otherwise unpause it from the dashboard. The test project may pause; that's fine.

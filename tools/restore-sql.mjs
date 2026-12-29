@@ -9,6 +9,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ALL_TABLES } from './backup.mjs';
 
+const NUMBERED = ['changes', 'requests', 'game_changes']; // tables whose ids the database hands out
+
 /** SQL that empties every table and fills it from the backup's rows. */
 export function restoreSql(rows, { noLogins = false } = {}) {
   const tag = `bbbgbb_${Math.random().toString(36).slice(2, 10)}`; // dollar quotes that can't appear in the data
@@ -17,7 +19,7 @@ export function restoreSql(rows, { noLogins = false } = {}) {
   const fill = (table) => {
     const list = data[table] ?? [];
     if (!list.length) return `-- ${table}: none`;
-    const identity = table === 'changes' || table === 'requests' ? ' overriding system value' : ''; // ids the database hands out
+    const identity = NUMBERED.includes(table) ? ' overriding system value' : '';
     return `insert into public.${table}${identity} select * from jsonb_populate_recordset(null::public.${table}, $${tag}$${JSON.stringify(list)}$${tag}$::jsonb);`;
   };
   return `-- BBBGBB: restore a full backup. Replaces everything in the database.${noLogins ? '\n-- Players are unlinked from logins (--no-logins).' : ''}
@@ -27,8 +29,7 @@ ${[...ALL_TABLES].reverse().map((t) => `delete from public.${t};`).join('\n')}
 -- Parents before children; inserting doesn't touch versions or times, so every row goes back exactly as it was.
 ${ALL_TABLES.map(fill).join('\n')}
 
-select setval(pg_get_serial_sequence('public.changes', 'id'), coalesce((select max(id) from public.changes), 0) + 1, false);
-select setval(pg_get_serial_sequence('public.requests', 'id'), coalesce((select max(id) from public.requests), 0) + 1, false);
+${NUMBERED.map((t) => `select setval(pg_get_serial_sequence('public.${t}', 'id'), coalesce((select max(id) from public.${t}), 0) + 1, false);`).join('\n')}
 commit;
 
 select (select count(*) from public.people) as players, (select count(*) from public.plays) as recorded_games,
