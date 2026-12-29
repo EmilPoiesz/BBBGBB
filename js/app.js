@@ -3433,14 +3433,14 @@ async function deleteResult(id) {
    ========================================================================= */
 /**
  * Whose recorded games a library's numbers come from: everyone who must have played in a game for it to count. Your
- * own library: the games you played. A friend who has joined: only the games you both played (what they play without
- * you is theirs). A player you look after: the games they played. Everyone's library: every game (an empty list).
+ * own library: the games you played. Anyone else's, joined or not: only the games you both played (what they play
+ * without you is theirs). Everyone's library: every game (an empty list).
  */
 function libraryPeople() {
   const own = state.libOwner;
   if (!own) return [];
   const me = myPerson();
-  return state.mode === 'db' && me && own !== me && isClaimed(own) ? [me, own] : [own];
+  return state.mode === 'db' && me && own !== me ? [me, own] : [own];
 }
 /** Your own library: how you've done is a line on each card, and the rest on the game's statistics page. */
 const inMyLibrary = () => Boolean(state.libOwner) && state.libOwner === myPerson();
@@ -3565,11 +3565,13 @@ function playerRange(g) {
  * how many are done, and every number to look through or tick off by hand. */
 function scenarioBoxHTML(g) {
   if (!g.scenarioCount) return '';
-  // A friend's library: only the groups you're both in (what they play without you is theirs). Yours, or a player's
-  // you look after: every group, to keep track of and tidy up.
+  // A friend's library: only the groups you're both in (what they play without you is theirs). One you look after also
+  // has the groups nobody has played, to tidy up, and a game's numbers before it has any group, to tick off. Yours: all.
   const pair = libraryPair();
-  const groups = pair ? groupsOf(g).filter((group) => pair.every((p) => group.players?.includes(p))) : groupsOf(g);
-  if (pair && !groups.length) return '';
+  const lookAfter = pair && canManagePerson(pair[1]);
+  const all = groupsOf(g);
+  const groups = pair ? all.filter((group) => pair.every((p) => group.players?.includes(p)) || (lookAfter && canRemoveGroup(g, group))) : all;
+  if (pair && !groups.length && (all.length || !lookAfter)) return '';
   const label = scenarioLabel(g);
   const parts = (groups.length ? groups : [null]).map((group) => {
     const { count, done, byGame, tried } = scenarioProgress(g, group?.id);
@@ -3736,9 +3738,9 @@ function lastDate(games) {
 }
 
 /**
- * A game's numbers on its library card (your own library has a line about you instead, see myStatsLineHTML). A player's
- * you look after, or everyone's library: its all-time leaderboard (with co-op and solo records). A friend's: just the games you played together, the two of you head to head on top and everyone in
- * those games folded away under it.
+ * A game's numbers on its library card (your own library has a line about you instead, see myStatsLineHTML). Someone
+ * else's, joined or not: just the games you played together, the two of you head to head on top and everyone in those
+ * games folded away under it. Everyone's library (local test mode): its all-time leaderboard, with co-op and solo records.
  */
 function gameBoardHTML(s, game) {
   const pair = libraryPair();
@@ -3808,22 +3810,21 @@ function roleStatsHTML(game, games) {
   for (const record of competitive(games)) {
     for (const r of record.results) {
       if (!r.role) continue;
-      const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0, points: 0 };
+      const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0 };
       s.played += 1;
-      s.points += resultScore(record, r);
       if (r.rank === 1) s.wins += 1;
       stats.set(r.role, s);
     }
   }
   if (!stats.size) return '';
-  const rows = [...stats.values()].sort((a, b) => a.points / a.played - b.points / b.played || b.played - a.played);
+  const rows = [...stats.values()].sort((a, b) => b.wins - a.wins || b.played - a.played || a.role.localeCompare(b.role));
   const label = roleLabelOf(game);
   return `<details class="role-stats">
     <summary>By ${esc(label.toLowerCase())}</summary>
     <table class="mini">
-      <thead><tr><th>${esc(label)}</th><th class="c-num">Played</th><th class="c-num">Wins</th><th class="c-num">Avg</th></tr></thead>
+      <thead><tr><th>${esc(label)}</th><th class="c-num">Played</th><th class="c-num">Wins</th></tr></thead>
       <tbody>${rows
-        .map((s) => `<tr><td>${esc(s.role)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td><td class="c-num">${(s.points / s.played).toFixed(1)}</td></tr>`)
+        .map((s) => `<tr><td>${esc(s.role)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td></tr>`)
         .join('')}</tbody>
     </table>
   </details>`;
@@ -3836,9 +3837,8 @@ function turnStatsHTML(games) {
   for (const record of competitive(games)) {
     for (const r of record.results) {
       if (!r.turn) continue;
-      const s = stats.get(r.turn) ?? { turn: r.turn, played: 0, wins: 0, total: 0 };
+      const s = stats.get(r.turn) ?? { turn: r.turn, played: 0, wins: 0 };
       s.played += 1;
-      s.total += resultScore(record, r);
       if (r.rank === 1) s.wins += 1;
       stats.set(r.turn, s);
     }
@@ -3848,9 +3848,9 @@ function turnStatsHTML(games) {
   return `<details class="role-stats">
     <summary>By turn order</summary>
     <table class="mini">
-      <thead><tr><th>Went</th><th class="c-num">Played</th><th class="c-num">Wins</th><th class="c-num">Avg</th></tr></thead>
+      <thead><tr><th>Went</th><th class="c-num">Played</th><th class="c-num">Wins</th></tr></thead>
       <tbody>${rows
-        .map((s) => `<tr><td>${ordinal(s.turn)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td><td class="c-num">${(s.total / s.played).toFixed(1)}</td></tr>`)
+        .map((s) => `<tr><td>${ordinal(s.turn)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td></tr>`)
         .join('')}</tbody>
     </table>
   </details>`;

@@ -80,6 +80,7 @@ test('a game’s own statistics: from the list and from your library, back where
   assert.ok(heights.every((h) => h < 1.5), 'names on one line, not broken in the middle');
   // What used to be on the library card: by turn order (one game recorded it).
   assert.deepEqual(await page.locator('.role-stats summary').allTextContents(), ['By turn order']);
+  assert.deepEqual(await page.locator('.role-stats th').allTextContents(), ['Went', 'Played', 'Wins'], 'no average');
   // Its games, newest first: the latest five, then all. Tap one for how it went.
   assert.equal(await page.locator('.pf-game').count(), 5);
   assert.equal(flat(await page.locator('.pf-game summary').first().innerText()), '1 Dev & you 27 Dec ›', 'without its name: that’s on top');

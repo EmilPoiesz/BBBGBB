@@ -39,7 +39,7 @@ Scores, standings and the game library for our board game nights, with friends o
 
 Tap a game for its own page: the same for just that game, with its co-op or solo record, **By turn order**, by role and by setup choice, and the games themselves, to open, edit or delete.
 
-In **My games library** each game you've played has a line, *8 played · 5 won*, that opens its page. **Show my stats**, beside the sorting, switches the lines off (remembered on that device).
+In **My games library** each game you've played has a line, *8 played · 5 won*, that opens its page. **Show my stats**, beside the sorting, switches the lines off (remembered on that device). In anyone else's library, joined or not, a game counts only what you played together: the two of you head to head, and everyone in those games folded under it.
 
 ## Library
 

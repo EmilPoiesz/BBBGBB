@@ -99,7 +99,7 @@ test('My games library: the board games you own, most played first, and the card
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner']);
   await go(page, '#library/p-cleo');
   assert.equal(await page.locator('.lib-kind input[value="cards"]').isChecked(), true, 'the tab stays while you browse');
-  assert.match(await page.locator('#lib-grid').innerText(), /Cleo hasn’t played any card games yet/);
+  assert.match(await page.locator('#lib-grid').innerText(), /No card games with Cleo yet/);
   assert.deepEqual(page.errors, []);
 });
 
@@ -137,7 +137,7 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await page.title(), 'Cleo’s games library · BBBGBB');
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne', 'Root']);
-  assert.match(await page.locator('.lib-kind').innerText(), /Board games\s+2\s+Card games\s+0/, 'her board games; she has played no card games');
+  assert.match(await page.locator('.lib-kind').innerText(), /Board games\s+2\s+Card games\s+0/, 'her board games; no card games played together');
   assert.equal(await page.locator('.lib-card button.fav-btn').count(), 0, 'no hearts of yours to tap on someone else’s library');
   // Cleo has no login, so Ada looks after her library: a new game is Cleo's copy (no asking).
   await page.click('[data-action="add-game"]');
@@ -906,4 +906,41 @@ test('a friend’s library counts only the games you played together: head to he
   assert.match(await bens.locator('.lib-card', { hasText: 'Azul' }).locator('.st-line').innerText(), /^3 played · 1 won/);
   assert.match(await bens.locator('.lib-kind').innerText(), /Card games\s+1/);
   assert.deepEqual([...page.errors, ...bens.errors], []);
+});
+
+test('the library of a player who hasn’t joined counts only the games you played together too, and is still yours to look after', async () => {
+  const page = await as(ada, '?db=test#library/p-cleo');
+  await page.waitForSelector('.lib-card');
+  const card = (game) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) });
+  // Cleo played Root with Dev and Al Cabohne solo, both without Ada.
+  assert.equal(await card('Root').locator('.gb-none').textContent(), 'Not played together yet');
+  assert.equal(await card('Al Cabohne').locator('.gb-none').last().textContent(), 'Not played together yet');
+  assert.equal(await page.locator('.game-board, .role-stats').count(), 0, 'nothing of what she played without Ada');
+  assert.equal(await page.locator('.lib-card [data-action="edit-game"]').count(), 2, 'still Ada’s to edit');
+  // Once they've played it together: head to head, and the roles in that game only.
+  await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-both', 'grp-bbbgbb', 'g-root', '2026-12-26')`);
+  await db.query(`insert into public.results (play_id, person_id, rank, role) values ('r-both', 'p-cleo', 1, 'Alliance'), ('r-both', 'p-ada', 2, 'Eyrie')`);
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  assert.equal(await card('Root').locator('.gb-title').first().textContent(), 'You and Cleo');
+  assert.match(await card('Root').locator('.h2h .gb-foot').textContent(), /^Played together 1× · last on /);
+  await card('Root').locator('.role-stats summary', { hasText: 'By faction' }).click();
+  const roles = card('Root').locator('.role-stats[open] tr');
+  assert.deepEqual(await roles.evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent).join(' '))), ['Faction Played Wins', 'Alliance 1 1', 'Eyrie 1 0']);
+  assert.equal(await page.getByText('All-time leaderboard').count(), 0);
+  // Missions: the groups they're both in. A group that played without Ada isn't here; a game without any group is, to tick off.
+  await go(page, '#library/p-eli');
+  assert.deepEqual(await card('Bomb Busters').locator('.sc-group-name .fact-value').allTextContents(), ['Crew']);
+  await db.query(`insert into public.scenario_groups (id, game_id, name, players) values ('c-eli', 'g-bomb', 'Without Ada', '{p-eli,p-fay}')`);
+  await db.query(`insert into public.plays (id, group_id, game_id, date, coop_won, scenarios, scenario_group_id) values ('r-eli', 'grp-bbbgbb', 'g-bomb', '2026-12-26', true, '{1}', 'c-eli')`);
+  await db.query(`insert into public.results (play_id, person_id) values ('r-eli', 'p-eli'), ('r-eli', 'p-fay')`);
+  await db.query(`insert into public.games (id, name, coop, scenario_count) values ('g-crew', 'The Crew', true, 50)`);
+  await db.query(`insert into public.copies (id, game_id) values ('cp-crew', 'g-crew')`);
+  await db.query(`insert into public.copy_owners (copy_id, person_id) values ('cp-crew', 'p-eli')`);
+  await page.reload();
+  await page.waitForSelector('.lib-card');
+  assert.deepEqual(await card('Bomb Busters').locator('.sc-group-name .fact-value').allTextContents(), ['Crew'], 'not the group without Ada');
+  assert.equal(await card('The Crew').locator('.sc-num[data-n]').count(), 50, 'no group yet: its numbers to tick off');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
 });
