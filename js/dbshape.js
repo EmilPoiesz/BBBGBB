@@ -12,7 +12,7 @@ export const TABLES = {
   roster: { tournament_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   games: {
     id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
-    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', scenario_label: 'text',
+    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', low_wins: 'bool', scenario_label: 'text',
     scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb',
     expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
@@ -21,12 +21,12 @@ export const TABLES = {
   scenario_groups: { id: 'text', game_id: 'text', name: 'text', players: 'text[]', done: 'int[]', created_at: 'timestamptz' },
   plays: {
     id: 'text', group_id: 'text', game_id: 'text', date: 'date', notes: 'text', setup: 'jsonb', expansions: 'text[]',
-    winner_only: 'bool', coop_won: 'bool', coop_score: 'numeric', scenarios: 'int[]', scenario_group_id: 'text',
+    winner_only: 'bool', nobody_won: 'bool', won_by: 'text', coop_won: 'bool', coop_score: 'numeric', scenarios: 'int[]', scenario_group_id: 'text',
     extra: 'jsonb', created_at: 'timestamptz',
   },
   play_tournaments: { play_id: 'text', tournament_id: 'text', created_at: 'timestamptz' },
   results: {
-    play_id: 'text', person_id: 'text', rank: 'int', points: 'int', team: 'text', role: 'text', turn: 'int',
+    play_id: 'text', person_id: 'text', rank: 'int', points: 'int', score: 'numeric', team: 'text', role: 'text', turn: 'int',
     created_at: 'timestamptz',
   },
 };
@@ -34,11 +34,11 @@ export const TABLES = {
 // Library fields that map one-to-one onto a games column; true-or-absent flags; and the rest handled by hand.
 const GAME_COLUMNS = {
   name: 'name', family: 'family', minPlayers: 'min_players', maxPlayers: 'max_players', playTime: 'play_time',
-  decks: 'decks', teamSize: 'team_size', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
+  decks: 'decks', teamSize: 'team_size', sides: 'sides', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
   scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', expansions: 'expansions',
   image: 'image', imageCredit: 'image_credit', notes: 'notes',
 };
-const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only' };
+const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', canLose: 'can_lose', lowWins: 'low_wins' };
 const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns'];
 /**
  * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, expansions, notes, color }]).
@@ -52,7 +52,7 @@ export function copyDetailOf(game, owners) {
 }
 // Recorded-game fields handled here; anything else is kept in `extra`.
 const PLAY_KNOWN = ['id', 'date', 'gameId', 'tournaments', 'results', 'notes', 'setup', 'expansions', 'winnerOnly',
-  'coop', 'scenarios', 'scenario', 'scenarioTo', 'campaign'];
+  'nobodyWon', 'wonBy', 'coop', 'scenarios', 'scenario', 'scenarioTo', 'campaign'];
 
 // Imported rows get made-up creation times a second apart, in the document's order, so reading them back sorted by
 // created_at gives the same order. Anything added later on the site gets the real time, so it sorts after them.
@@ -99,7 +99,7 @@ export function personalToCopies(doc) {
 const FACTS = { ...GAME_COLUMNS, ...GAME_FLAGS };
 delete FACTS.scenariosDone; // progress, not a detail of the game
 delete FACTS.expansions; // each copy's own
-const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['coop', 'teamSize', 'winnerOnly']];
+const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
 /**
  * What someone changed on a game others have too: { missing } what they fill in, { changes } what goes to a vote, both as
  * columns ({ max_players: 5 }), and { keep } the library fields to leave as they are until then.
@@ -185,6 +185,8 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
       setup: r.setup ?? null,
       expansions: r.expansions ?? null,
       winner_only: r.winnerOnly === true,
+      nobody_won: r.nobodyWon === true,
+      won_by: has(r.wonBy) ? r.wonBy : null,
       coop_won: r.coop ? Boolean(r.coop.won) : null,
       coop_score: r.coop?.score ?? null,
       scenarios: scenarioListOf(r),
@@ -198,7 +200,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
     });
     r.results.filter((x) => knownPerson(`Recorded game ${r.id}`)(x.playerId)).forEach((x, j) => {
       rows.results.push({
-        play_id: r.id, person_id: x.playerId, rank: x.rank ?? null, points: x.points ?? null, team: x.team ?? null,
+        play_id: r.id, person_id: x.playerId, rank: x.rank ?? null, points: x.points ?? null, score: x.score ?? null, team: x.team ?? null,
         role: x.role ?? null, turn: x.turn ?? null, created_at: stamp(j),
       });
     });
@@ -295,6 +297,7 @@ export function documentFromRows(rows) {
       results: (results.get(row.id) ?? []).map((x) => {
         const res = { playerId: x.person_id };
         for (const key of ['rank', 'points', 'team', 'role', 'turn']) if (x[key] != null) res[key] = x[key];
+        if (x.score != null) res.score = Number(x.score); // the points they scored (`points` is their place, kept from before)
         return res;
       }),
       ...(row.extra ?? {}),
@@ -303,6 +306,8 @@ export function documentFromRows(rows) {
     if (row.setup) r.setup = row.setup;
     if (row.expansions) r.expansions = row.expansions;
     if (row.winner_only) r.winnerOnly = true;
+    if (row.nobody_won) r.nobodyWon = true;
+    set(r, 'wonBy', row.won_by);
     if (row.coop_won != null) r.coop = { won: row.coop_won, ...(row.coop_score != null && { score: Number(row.coop_score) }) };
     set(r, 'scenarios', row.scenarios);
     set(r, 'campaign', row.scenario_group_id);
@@ -413,8 +418,11 @@ export function diffRows(before, after, tables = SAVED) {
   }
   for (const table of tables) {
     const was = new Map((before[table] ?? []).map((r) => [keyOf(table, r), r]));
-    const columns = Object.keys(TABLES[table]).filter((c) => c !== 'created_at' && !KEYS[table].includes(c));
+    const all = Object.keys(TABLES[table]).filter((c) => c !== 'created_at' && !KEYS[table].includes(c));
+    // A column this database doesn't have yet (its migration still to come): left out, unless there's something to put in it.
+    const there = (before[table] ?? [])[0];
     for (const r of after[table] ?? []) {
+      const columns = all.filter((c) => !there || c in there || blankToNull(r[c]) !== null);
       const old = was.get(keyOf(table, r));
       const key = pickCols(r, KEYS[table]);
       if (!old) {

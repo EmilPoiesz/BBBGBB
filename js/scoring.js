@@ -8,6 +8,8 @@
 //   number of teams, so with 3 pairs the winning pair scores 1, the second 2.5 and the last 4.
 //   Winner-only games (`winnerOnly`): the winner scores 1 and everyone else shares the remaining places evenly,
 //   so they score the average of 2nd to last (4 players: 3, 6 players: 2.8, 2 players: 4).
+//   Games everyone lost (`nobodyWon`) have no places and don't count here, like co-op games.
+//   Points scored in a game (a result's `score`) can decide the places; what counts here is the place.
 //   Lowest average wins. Level? Most wins goes ahead, then most 2nd places, and so on, then more games played.
 
 export const SCALE = 4; // every game counts as if it had this many places
@@ -34,6 +36,38 @@ export function resultScore(game, r) {
   const size = fieldSize(game);
   if (game.winnerOnly && r.rank > 1) return scaledPlace((winners(game) + 1 + size) / 2, size);
   return scaledPlace(r.rank, size);
+}
+
+/**
+ * Places worked out from points: the most first (`low`: the fewest), and the same points share a place. `picked`: places
+ * picked by hand ({ id: place }), for someone who won another way, or a tie that was broken. Those stay, and the others
+ * take the places left, in order of their points. Someone without points or a picked place has no place yet.
+ */
+export function placesFromPoints(ids, points, picked = {}, low = false) {
+  const places = {};
+  const free = ids.map((_, i) => i + 1);
+  for (const id of ids.filter((x) => picked[x]).sort((a, b) => picked[a] - picked[b])) {
+    places[id] = picked[id];
+    const taken = free.findIndex((n) => n >= picked[id]);
+    if (taken >= 0) free.splice(taken, 1);
+  }
+  const rest = ids.filter((id) => !picked[id] && points[id] != null).sort((a, b) => (low ? points[a] - points[b] : points[b] - points[a]));
+  rest.forEach((id, i) => {
+    places[id] = i && points[id] === points[rest[i - 1]] ? places[rest[i - 1]] : free[i];
+  });
+  return places;
+}
+
+/** The other way round, to edit a recorded game: which of its places the points don't explain, so were picked by hand. */
+export function pickedPlaces(ids, points, places, low = false) {
+  const inOrder = ids.filter((id) => places[id]).sort((a, b) => places[a] - places[b]);
+  const picked = Object.fromEntries(inOrder.filter((id) => points[id] == null).map((id) => [id, places[id]]));
+  for (;;) {
+    const now = placesFromPoints(ids, points, picked, low);
+    const off = inOrder.find((id) => now[id] !== places[id]);
+    if (!off) return picked;
+    picked[off] = places[off];
+  }
 }
 
 /** The place itself, kept on each result as `points` (older data used it as the score). */

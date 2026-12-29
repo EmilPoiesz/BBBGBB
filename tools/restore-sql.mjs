@@ -20,7 +20,9 @@ export function restoreSql(rows, { noLogins = false } = {}) {
     const list = data[table] ?? [];
     if (!list.length) return `-- ${table}: none`;
     const identity = NUMBERED.includes(table) ? ' overriding system value' : '';
-    return `insert into public.${table}${identity} select * from jsonb_populate_recordset(null::public.${table}, $${tag}$${JSON.stringify(list)}$${tag}$::jsonb);`;
+    // Only the columns the backup has: ones added since get what a new row gets.
+    const columns = [...new Set(list.flatMap(Object.keys))].map((c) => `"${c}"`).join(', ');
+    return `insert into public.${table} (${columns})${identity} select ${columns} from jsonb_populate_recordset(null::public.${table}, $${tag}$${JSON.stringify(list)}$${tag}$::jsonb);`;
   };
   return `-- BBBGBB: restore a full backup. Replaces everything in the database.${noLogins ? '\n-- Players are unlinked from logins (--no-logins).' : ''}
 begin;

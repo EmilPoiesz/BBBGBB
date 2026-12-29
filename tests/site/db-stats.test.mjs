@@ -98,7 +98,7 @@ test('a game’s own statistics: from the list and from your library, back where
   assert.equal(await page.evaluate(() => location.hash), '#stats/g-azul');
   // From its card in the library: back to the library.
   await go(page, '#mylibrary');
-  await page.locator('.lib-card', { hasText: 'Azul' }).locator('.st-line').click();
+  await page.locator('.lib-card', { hasText: 'Azul' }).locator('a', { hasText: 'My stats' }).click();
   await page.waitForSelector('.st-game');
   assert.equal(await page.locator('.back-link').textContent(), '‹ My games library');
   await page.click('.back-link');
@@ -136,25 +136,27 @@ test('a co-op game and its best score; many people: the five you play with most,
   assert.deepEqual(page.errors, []);
 });
 
-test('Show my stats: a line on each card you’ve played, off when you don’t want it, remembered on this device', async () => {
+test('My stats: a button next to Edit on each game you’ve played, Remove in the corner; no switch', async () => {
+  await db.query(`update public.games set family = 'Tiles' where id in ('g-azul', 'g-wing')`); // the narrowest cards: inside a family's
   const page = await as(ada, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
   const card = (game) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) });
-  assert.match(flat(await card('Azul').locator('.st-line').innerText()), /^2 played · 2 won/);
-  assert.equal(await card('Wingspan').locator('.st-line').count(), 0, 'not played yet');
-  assert.equal(await page.locator('.game-board, .role-stats').count(), 0, 'the rest is on the game’s page');
-  await page.locator('#lib-stats').uncheck();
-  assert.equal(await page.locator('.st-line').count(), 0);
-  await page.reload();
-  await page.waitForSelector('.lib-card');
-  assert.equal(await page.locator('#lib-stats').isChecked(), false);
-  assert.equal(await page.locator('.st-line').count(), 0, 'still off');
-  await page.locator('#lib-stats').check();
-  assert.equal(await page.locator('.st-line').count(), 1);
+  const buttons = (game) => card(game).locator('.lib-actions > *').allTextContents();
+  assert.deepEqual(await buttons('Azul'), ['Edit', 'My stats', 'Remove']);
+  assert.deepEqual(await buttons('Wingspan'), ['Edit', 'Remove'], 'not played yet');
+  assert.equal(await page.locator('#lib-stats, .pf-switch, .game-board, .role-stats').count(), 0, 'the rest is on the game’s page');
+  for (const game of ['Azul', 'Wingspan']) {
+    const [row, edit, remove] = await Promise.all(['.lib-actions', '[data-action="edit-game"]', '[data-action="remove-game"]'].map((sel) => card(game).locator(sel).boundingBox()));
+    assert.ok(Math.abs(remove.x + remove.width - (row.x + row.width)) < 1, `${game}: in the right corner`);
+    assert.equal(remove.y, edit.y, `${game}: on one line`);
+  }
   assert.equal(await overflow(page), 0);
-  // A friend's library is as it was: the two of you, head to head, and no switch.
+  await card('Azul').locator('.lib-actions a').click();
+  await page.waitForSelector('.st-game');
+  assert.equal(await page.evaluate(() => location.hash), '#stats/g-azul');
+  // A friend's library is as it was: the two of you, head to head.
   await go(page, '#library/p-ben');
-  assert.equal(await page.locator('#lib-stats, .st-line').count(), 0);
+  assert.equal(await page.locator('.lib-actions a').count(), 0);
   assert.equal(await card('Azul').locator('.h2h').count(), 1);
   assert.deepEqual(page.errors, []);
 });

@@ -814,10 +814,10 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   await page.waitForSelector('.lib-card');
   await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
   await page.waitForSelector('#game-dialog[open]');
-  const sections = ['#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
+  const sections = ['#rules-section', '#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
   for (const sel of sections) assert.equal(await page.locator(sel).getAttribute('open'), null, `${sel}: folded`);
   const counts = await page.locator('#game-form .sum-count').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.dataset.count, el.textContent])));
-  assert.deepEqual(counts, { family: ' · Woodland', expansions: ' · 2 expansions', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
+  assert.deepEqual(counts, { rules: '', family: ' · Woodland', expansions: ' · 2 expansions', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
   // Adding one keeps the count right.
   await page.click('#exp-section summary');
   await page.fill('#exp-new', 'Marauders');
@@ -832,6 +832,48 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   assert.match(await page.locator('#game-error').textContent(), /Riverfolk/);
   assert.equal(await page.locator('#exp-section').getAttribute('open'), '', 'opened, to fix it');
   assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('editing a game: + opens roles, setup, scenarios, family and expansions; with nothing there you’re adding the first straight away', async () => {
+  const page = await as(ada, '?db=test#mylibrary');
+  await page.waitForSelector('.lib-card');
+  const open = async () => {
+    await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
+    await page.waitForSelector('#game-dialog[open]');
+  };
+  const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.name);
+  await open();
+  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['rules-section', 'roles-section', 'setup-section', 'scenario-section', 'family-section', 'exp-section']);
+  await page.click('#roles-section .plus');
+  assert.equal(await focused(), 'role-new');
+  await page.keyboard.type('Red');
+  await page.keyboard.press('Enter');
+  await page.click('#setup-section .plus');
+  assert.match(await focused(), /setup-label/);
+  await page.keyboard.type('Map');
+  await page.fill('.setup-new', 'Autumn');
+  await page.click('.setup-choice [data-action="add-to-list"]');
+  await page.click('#scenario-section .plus');
+  assert.equal(await focused(), 'scenarioLabel');
+  assert.equal(await overflow(page), 0);
+  await page.click('#scenario-section .plus');
+  assert.equal(await page.locator('#scenario-section').getAttribute('open'), null, '− closes it again');
+  await page.click('#family-section .plus');
+  assert.equal(await focused(), 'family');
+  await page.click('#exp-section .plus');
+  assert.equal(await focused(), 'exp-new');
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  const saved = (await db.query(`select roles, setup, scenario_count from public.games where id = 'g-wing'`)).rows[0];
+  assert.deepEqual(saved, { roles: ['Red'], setup: [{ label: 'Map', options: ['Autumn'] }], scenario_count: null });
+  // With something there: opened to look at, and no keyboard popping up; and an empty choice left behind isn't saved.
+  await open();
+  await page.click('#roles-section .plus');
+  assert.notEqual(await focused(), 'role-new');
+  await page.focus('#setup-section summary');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('.setup-choice').count(), 1);
   assert.deepEqual(page.errors, []);
 });
 
@@ -897,13 +939,18 @@ test('a friend’s library counts only the games you played together: head to he
 
   // In her own library: every game of it she played (Ben’s game without her isn’t one).
   await go(page, '#mylibrary');
-  assert.match(await card('Azul').locator('.st-line').innerText(), /^2 played · 2 won/);
   assert.equal(await page.locator('.game-board').count(), 0, 'about you: no leaderboard');
+  const mine = async (p) => {
+    await p.locator('.lib-card', { hasText: 'Azul' }).locator('a', { hasText: 'My stats' }).click();
+    await p.waitForSelector('.st-game');
+    return (await p.locator('.stat').allInnerTexts()).slice(0, 2).map((t) => t.replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' '));
+  };
+  assert.deepEqual(await mine(page), ['PLAYED 2', 'WON 2']);
   // Ben’s own library: all of his.
   const bens = await as(ben, '?db=test#mylibrary');
   await bens.waitForSelector('.lib-card');
-  assert.match(await bens.locator('.lib-card', { hasText: 'Azul' }).locator('.st-line').innerText(), /^3 played · 1 won/);
   assert.match(await bens.locator('.lib-kind').innerText(), /Card games\s+1/);
+  assert.deepEqual(await mine(bens), ['PLAYED 3', 'WON 1']);
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });
 

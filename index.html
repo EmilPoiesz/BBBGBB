@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-29.72">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-29.73">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-29.72",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-29.72",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-29.72",
-        "./js/config.js": "./js/config.js?v=2026-12-29.72",
-        "./js/db.js": "./js/db.js?v=2026-12-29.72",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-29.72"
+        "./js/store.js": "./js/store.js?v=2026-12-29.73",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-29.73",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-29.73",
+        "./js/config.js": "./js/config.js?v=2026-12-29.73",
+        "./js/db.js": "./js/db.js?v=2026-12-29.73",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-29.73"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-29.72"></script>
+  <script type="module" src="js/app.js?v=2026-12-29.73"></script>
 </head>
 <body>
   <header class="site-header">
@@ -80,15 +80,10 @@
         <label><input type="radio" name="kind" value="board" checked><span>Board game</span></label>
         <label><input type="radio" name="kind" value="cards"><span>Card game</span></label>
       </div>
-      <p class="muted small cards-only">Played with ordinary decks of cards, so nobody needs to own it.</p>
+      <p class="muted small cards-only" id="cards-note">Played with ordinary decks of cards, so nobody needs to own it.</p>
       <p class="suggest-note" id="suggest-note" hidden></p>
-      <div class="facts-note" id="facts-note" hidden></div>
       <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
       <div class="game-found board-only" id="game-found" aria-live="polite" hidden></div>
-      <details class="dialog-section" id="family-section">
-        <summary>Game family <em>(optional)</em><span class="sum-count" data-count="family"></span></summary>
-        <label class="field"><span>Family</span><input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza, for standalone spin-offs"><datalist id="family-list"></datalist></label>
-      </details>
       <div class="form-grid two cards-only">
         <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
         <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
@@ -121,40 +116,64 @@
           <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
         </div>
       </div>
-      <details class="dialog-section board-only" id="roles-section">
-        <summary>Player roles <em>(factions, characters… for asymmetric games)</em><span class="sum-count" data-count="roles"></span></summary>
-        <p class="muted small">What each player picks in this game, like the factions in Root. When you record the game, every player can choose theirs.</p>
-        <label class="field"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
-        <ul class="exp-list" id="role-list"></ul>
-        <div class="inline-add">
-          <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
-          <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
-        </div>
-      </details>
-      <details class="dialog-section" id="setup-section">
-        <summary>Game setup <em>(map, variant… chosen once per game)</em><span class="sum-count" data-count="setup"></span></summary>
-        <p class="muted small">Choices made for the whole game, like the map in Root. When you record the game, you pick what was played.</p>
-        <div id="setup-list" class="setup-list"></div>
-        <button type="button" class="btn small" data-action="add-setup-choice">+ Add a choice</button>
-      </details>
-      <details class="dialog-section" id="scenario-section">
-        <summary>Scenarios <em>(missions, chapters… to work through)</em><span class="sum-count" data-count="scenarios"></span></summary>
-        <p class="muted small">Numbered scenarios you play through, like the missions in Bomb Busters. You note which one you played, and the library card shows how far you’ve come.</p>
-        <div class="form-grid two">
-          <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
-          <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
-        </div>
-      </details>
-      <fieldset class="plain game-rules">
-        <legend>Special rules <em>(optional)</em></legend>
-        <p class="muted small">Leave these unticked for an ordinary game, where everyone gets a place.</p>
-        <label class="owner-opt coop-opt"><input type="checkbox" name="coop"><span>Cooperative <em>everyone plays together against the game</em></span></label>
-        <label class="owner-opt winner-opt"><input type="checkbox" name="winnerOnly"><span>Losers unranked <em>only the winner is noted; the others share the places below</em></span></label>
-        <div class="teams-opt">
-          <label class="owner-opt"><input type="checkbox" name="teams"><span>Played in teams <em>pairs against pairs…</em></span></label>
-          <label class="field team-size"><span>Players per team</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric"></label>
-        </div>
-      </fieldset>
+      <div class="plus-list">
+        <details class="plus-section" id="rules-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Special rules <em>co-op, teams…</em><span class="sum-count" data-count="rules"></span></span></summary>
+          <div class="plus-body">
+            <p>None ticked: everyone gets a place.</p>
+            <label class="tick"><input type="checkbox" name="coop"><span>Cooperative <em>you vs the game</em></span></label>
+            <div class="tick-row">
+              <label class="tick"><input type="checkbox" name="teams"><span>Played in teams <em>pairs, trios…</em></span></label>
+              <label class="team-size"><span>of</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric" aria-label="Players per team"></label>
+            </div>
+            <label class="tick"><input type="checkbox" name="twoSides"><span>Two sides <em>any number on each</em></span></label>
+            <div class="plus-pair side-names">
+              <input name="sideA" maxlength="30" autocomplete="off" placeholder="e.g. Mr. X" aria-label="First side">
+              <input name="sideB" maxlength="30" autocomplete="off" placeholder="e.g. Detectives" aria-label="Second side">
+            </div>
+            <label class="tick"><input type="checkbox" name="winnerOnly"><span>Losers unranked <em>just who won</em></span></label>
+            <label class="tick"><input type="checkbox" name="canLose"><span>Everyone can lose <em>or one wins</em></span></label>
+            <label class="tick"><input type="checkbox" name="lowWins"><span>Lowest points win <em>like golf</em></span></label>
+          </div>
+        </details>
+        <details class="plus-section board-only" id="roles-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
+          <div class="plus-body">
+            <p>What each player picks, like the factions in Root.</p>
+            <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
+            <ul class="exp-list" id="role-list"></ul>
+            <div class="inline-add">
+              <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
+              <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
+            </div>
+          </div>
+        </details>
+        <details class="plus-section" id="setup-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Game setup <em>map, variant…</em><span class="sum-count" data-count="setup"></span></span></summary>
+          <div class="plus-body">
+            <p>Picked once per game, like the map in Root.</p>
+            <div id="setup-list" class="setup-list"></div>
+            <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
+          </div>
+        </details>
+        <details class="plus-section" id="scenario-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Scenarios <em>missions, chapters…</em><span class="sum-count" data-count="scenarios"></span></span></summary>
+          <div class="plus-body">
+            <p>Numbered ones you work through, like the missions in Bomb Busters.</p>
+            <div class="plus-pair">
+              <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
+              <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
+            </div>
+          </div>
+        </details>
+        <details class="plus-section" id="family-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Game family <em>standalone spin-offs</em><span class="sum-count" data-count="family"></span></span></summary>
+          <div class="plus-body">
+            <p>Games in the same family share a card in the library.</p>
+            <input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza" aria-label="Game family"><datalist id="family-list"></datalist>
+          </div>
+        </details>
+      </div>
       <div class="form-grid three">
         <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
         <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>
@@ -168,12 +187,14 @@
           <div class="owner-options" id="owner-options"></div>
           <div class="copy-options" id="copy-options" hidden></div>
         </fieldset>
-        <details class="dialog-section board-only" id="exp-section">
-          <summary>Expansions owned <em>(optional)</em><span class="sum-count" data-count="expansions"></span></summary>
-          <ul class="exp-list" id="exp-list"></ul>
-          <div class="inline-add">
-            <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
-            <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
+        <details class="plus-section board-only" id="exp-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Expansions owned<span class="sum-count" data-count="expansions"></span></span></summary>
+          <div class="plus-body">
+            <ul class="exp-list" id="exp-list"></ul>
+            <div class="inline-add">
+              <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
+              <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
+            </div>
           </div>
         </details>
         <div class="field color-field">

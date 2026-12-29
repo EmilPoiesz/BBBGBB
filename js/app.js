@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as db from './db.js';
 import { changesFor, copyDetailOf, documentFromRows, splitFacts } from './dbshape.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
-import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore, RANKINGS } from './scoring.js';
+import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore, placesFromPoints, pickedPlaces, RANKINGS } from './scoring.js';
 
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
@@ -32,7 +32,6 @@ const state = {
   playerView: localStorage.getItem('bbbgbb:player-view') === '1', // an admin seeing the site as a player does
   libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
-  libStats: localStorage.getItem('bbbgbb:library-stats') !== 'off', // Show my stats: how you've done, on the cards of My games library
   statsSort: 'played',  // how the games on My statistics are sorted
   statsAll: new Set(),  // the lists on a statistics page shown in full: 'people', 'games'
   myKind: 'board',      // a person's games library shows the board games they own or the card games they've played
@@ -364,7 +363,22 @@ function placeBadge(rank) {
 // Cooperative games: everyone plays together against the game, so a recorded co-op game has a team result
 // (`coop: { won, score? }`) and no places. They never count towards the leaderboard averages.
 const isCoopGame = (libraryGame) => libraryGame?.coop === true;
-const competitive = (games) => games.filter((g) => !g.coop);
+// Games against each other, and of those the ones with places. When everyone lost (`nobodyWon`: the game beat them all)
+// there are none, so like co-op games it counts for no leaderboard; in your statistics it's one you played and didn't win.
+const versus = (games) => games.filter((g) => !g.coop);
+const competitive = (games) => versus(games).filter((g) => !g.nobodyWon);
+/** What a team is called: "Team A", or in a game with two sides the side's own name. */
+const teamName = (team) => (/^[A-J]$/.test(team) ? `Team ${team}` : team);
+const sidesOf = (libraryGame) => (libraryGame?.sides?.length === 2 ? libraryGame.sides : null);
+/** A game's special rules besides co-op, for its chips. */
+const ruleChips = (g) =>
+  [
+    teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
+    sidesOf(g) ? esc(sidesOf(g).join(' vs ')) : '',
+    g.winnerOnly ? 'Losers unranked' : '',
+    g.canLose ? 'Everyone can lose' : '',
+    g.lowWins ? 'Lowest points win' : '',
+  ].filter(Boolean);
 // Solo: one player against the game, in a game that can be played alone (min players 1). It's recorded like a
 // co-op game, won or lost with an optional score, so it stays off the leaderboard too.
 const isSolo = (record) => Boolean(record.coop) && record.results.length === 1;
@@ -398,8 +412,9 @@ function coopTally(games) {
   const won = games.filter((g) => g.coop.won).length;
   return `${won} won, ${games.length - won} lost`;
 }
-/** "Emil wins" or "Emil & Inger win". */
+/** "Emil wins", "Emil & Inger win", or "Nobody won". */
 function winLine(game) {
+  if (game.nobodyWon) return 'Nobody won';
   const many = game.results.filter((r) => r.rank === 1).length > 1;
   return `${winnersOf(game)} ${many ? 'win' : 'wins'}`;
 }
@@ -874,7 +889,9 @@ function profileGameHTML(game, personId, { named = true } = {}) {
   const r = game.results.find((x) => x.playerId === personId);
   const result = game.coop
     ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
-    : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
+    : game.nobodyWon
+      ? '<span class="place co-lost" title="Nobody won">✗</span>'
+      : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
   const facts = [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean);
   return `<li class="pf-game" ${accentOf(game.gameId)}><span class="pf-result">${result}</span>
@@ -1211,7 +1228,7 @@ function myTally(games) {
   const me = myPerson();
   const plain = games.filter((g) => g.coop && !isScenarioSession(g));
   const count = (list, won) => ({ played: list.length, won: list.filter(won).length });
-  const vs = count(competitive(games), (g) => wonBy(g, me));
+  const vs = count(versus(games), (g) => wonBy(g, me));
   const coop = count(plain.filter((g) => !isSolo(g)), (g) => g.coop.won);
   const solo = count(plain.filter(isSolo), (g) => g.coop.won);
   return { played: games.length, vs, coop, solo, decided: vs.played + coop.played + solo.played, won: vs.won + coop.won + solo.won };
@@ -1231,7 +1248,7 @@ const showAllHTML = (list, n) => `<button type="button" class="btn ghost st-all"
 function playedWithHTML(games) {
   const me = myPerson();
   const people = new Map();
-  for (const g of competitive(games)) {
+  for (const g of versus(games)) {
     for (const { playerId: id } of g.results) {
       if (id === me) continue;
       const p = people.get(id) ?? { id, name: playerName(id), played: 0, you: 0, they: 0 };
@@ -1254,7 +1271,7 @@ function playedWithHTML(games) {
 /** With 2, with 3, with 4…: how many games, and how many you won. */
 function byPlayerCountHTML(games) {
   const bySize = new Map();
-  for (const g of competitive(games)) bySize.set(g.results.length, [...(bySize.get(g.results.length) ?? []), g]);
+  for (const g of versus(games)) bySize.set(g.results.length, [...(bySize.get(g.results.length) ?? []), g]);
   return statsTableHTML(
     ['Players', 'Played', 'You won'],
     [...bySize].sort(([a], [b]) => a - b).map(([n, list]) => [`<strong>${plural(n, 'player')}</strong>`, list.length, myTally(list).vs.won])
@@ -1263,9 +1280,9 @@ function byPlayerCountHTML(games) {
 
 /** Who you play with and by number of players, side by side when there's room. Only games against others. */
 function versusHTML(games, title) {
-  if (!competitive(games).length) return '';
+  if (!versus(games).length) return '';
   return `<div class="st-cols">${statsSectionHTML(title, playedWithHTML(games))}${statsSectionHTML('By number of players', byPlayerCountHTML(games))}</div>${
-    competitive(games).length < games.length ? '<p class="rule-note">Co-op and solo games aren’t in these two: there you play against the game.</p>' : ''
+    versus(games).length < games.length ? '<p class="rule-note">Co-op and solo games aren’t in these two: there you play against the game.</p>' : ''
   }`;
 }
 
@@ -1338,6 +1355,14 @@ function renderStats(root) {
   fitNameLists(root);
 }
 
+/** Your points in a game, where they were noted: your best (the lowest, in a game where that wins) and your average. */
+function myPointsHTML(lib, games) {
+  const mine = games.map((g) => g.results.find((r) => r.playerId === myPerson())?.score).filter((x) => x != null);
+  if (!mine.length) return '';
+  const average = Math.round((10 * mine.reduce((a, b) => a + b, 0)) / mine.length) / 10;
+  return statTile('Best points', (lib.lowWins ? Math.min : Math.max)(...mine), mine.length > 1 ? `average ${average} in ${plural(mine.length, 'game')}` : '', false);
+}
+
 /** One game's statistics: how you've done, with whom, by number of players, turn order, faction and setup, and the games
  * themselves. */
 function renderGameStats(root, gameId, games) {
@@ -1364,23 +1389,18 @@ function renderGameStats(root, gameId, games) {
       ${statTile('Played', t.played, `last on ${fmtDate(games[0].date)}`, false)}
       ${t.decided ? statTile(t.coop.played && kinds === 1 ? 'Won together' : 'Won', t.won, kinds > 1 ? `with ${againstTheGame(t)}` : '', false) : ''}
       ${missions.length ? statTile(`${esc(scenarioLabel(lib))}s completed`, done.size, lib.scenarioCount ? `of ${lib.scenarioCount}` : '', false) : ''}
+      ${myPointsHTML(lib, games)}
     </section>
     ${versusHTML(games, 'Who I play it with')}
     <div class="st-more">
       ${coopBoardHTML({ coop: games.filter((g) => g.coop) })}
       ${soloBoardHTML({ coop: games.filter((g) => g.coop) })}
+      ${sideStatsHTML(games, myPerson())}
       ${roleStatsHTML(lib, games)}
       ${turnStatsHTML(games)}
       ${setupStatsHTML(games)}
     </div>
     ${statsSectionHTML('Games', `<ol class="pf-games">${shown.map((g) => myGameHTML(g, myPerson(), { named: false })).join('')}</ol>${games.length > shown.length ? showAllHTML('games', games.length) : ''}`)}`;
-}
-
-/** How you've done in a game, on its card in My games library: tap it for its statistics. Off with Show my stats. */
-function myStatsLineHTML(g, games) {
-  if (!state.libStats || !games.length) return '';
-  const t = myTally(games);
-  return `<a class="st-line" href="#stats/${encodeURIComponent(g.id)}"><span><b>${t.played}</b> played${t.decided ? ` · <b>${t.won}</b> won` : ''}</span><span class="pf-arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** The front page for visitors and logins that aren't a player yet. */
@@ -1827,14 +1847,16 @@ function boardSectionHTML(t, { previous = null, champions = false, finish = true
     ...(solo.length ? [`<strong>Solo games:</strong> ${coopTally(solo)}`] : []),
     ...[...completed].map(([id, n]) => `<strong>${esc(gameName(id))}:</strong> ${plural(n, scenarioLabel(gameById(id)).toLowerCase())} completed`),
   ];
+  const lost = games.filter((g) => g.nobodyWon);
+  if (lost.length) coopParts.push(`<strong>Nobody won:</strong> ${plural(lost.length, 'game')}`);
   const coopNote = coopParts.length ? `<p class="coop-note">${coopParts.join(' · ')}</p>` : '';
   let body;
   if (!games.length) {
     const names = joinNames(rosterIds(t).map(playerName));
     body = `<p class="card pad board-empty">No games yet.${names ? ` Playing: ${esc(names)}.` : ''}${canEdit() ? ' <a href="#record">Record the first one</a>' : ''}</p>`;
   } else if (!rows.length) {
-    const kinds = [coop.some((g) => !isSolo(g)) ? 'co-op' : '', coop.some(isSolo) ? 'solo' : ''].filter(Boolean).join(' and ');
-    body = `<p class="card pad board-empty">Only ${kinds} games so far, and they don’t count for the leaderboard.</p>${coopNote}`;
+    const kinds = [coop.some((g) => !isSolo(g)) ? 'co-op games' : '', coop.some(isSolo) ? 'solo games' : '', lost.length ? 'games nobody won' : ''].filter(Boolean);
+    body = `<p class="card pad board-empty">Only ${joinNames(kinds).replace(' & ', ' and ')} so far, and they don’t count for the leaderboard.</p>${coopNote}`;
   } else {
     // Co-op and solo games don't count here; they're in the games below.
     const how = RANKING[ranking];
@@ -2051,7 +2073,13 @@ function newDraft(previous) {
     roles: {}, // playerId → role (faction, character…) for games that have them
     turnsOn: false, // note turn order for this game?
     turnOrder: [], // players in the order they took their turns (first to play first)
-    teamOf: {}, // team games: playerId → team letter (A, B, C…)
+    pointsOn: false, // type everyone's points? Then the places follow from them
+    scores: {}, // playerId (or in a team game the team) → the points typed
+    picked: {}, // points on: playerId (or team) → place picked by hand, whatever the points say
+    winnersPicked: false, // the same for games where only the winner is noted: who won was picked by hand
+    wonBy: '', // how, when it wasn't on points: "4 mermaids"
+    nobodyWon: false, // games that can beat everyone: they did
+    teamOf: {}, // team games: playerId → team letter (A, B, C…), or the side's name in a game with two sides
     teamPlaces: {}, // team games: team letter → place
     winners: [], // winner-only games: who won
     teamWinners: [], // winner-only team games: which team(s) won
@@ -2152,16 +2180,26 @@ function draftWinnerOnly() {
 }
 /** Team games (pairs against pairs…): players per team, or 0 when everyone plays for themselves. */
 const teamSizeOf = (libraryGame) => (libraryGame?.teamSize >= 2 ? libraryGame.teamSize : 0);
+/** Two sides (Mr. X against the detectives): their names, or null. An edited game keeps the sides it was recorded with. */
+function draftSides() {
+  if (draftIsCoop()) return null;
+  const game = gameById(draft.gameId);
+  const editing = state.editingRecord;
+  if (editing && draft.gameId === editing.gameId && (editing.sides || editing.teams)) return editing.sides;
+  return sidesOf(game);
+}
 function draftTeamSize() {
   if (draftIsCoop()) return 0;
+  if (draftSides()) return Infinity; // as many as you like on a side
   const game = gameById(draft.gameId);
   const editing = state.editingRecord;
   if (editing?.teams && draft.gameId === editing.gameId) return teamSizeOf(game) || 2; // an edited team game stays one
   return teamSizeOf(game);
 }
-/** Team letters for the players who played: A, B, C… enough for everyone (6 players in pairs: A–C). */
+/** The teams the players who played can be in: A, B, C… enough for everyone (6 players in pairs: A–C), or the two sides. */
 function teamLetters() {
   const size = draftTeamSize();
+  if (draftSides()) return draftSides();
   return size ? 'ABCDEFGHIJ'.slice(0, Math.ceil(draftPlaying().length / size)).split('') : [];
 }
 /** A co-op game with scenarios: the session records the scenarios completed, with no won/lost to pick. */
@@ -2173,6 +2211,62 @@ function placeCount() {
   const max = gameById(draft.gameId)?.maxPlayers;
   const n = draftPlaying().length;
   return max ? Math.min(n, max) : n;
+}
+
+/** A game that can beat everyone: "Nobody won" can be ticked. (An edited one that nobody won stays so.) */
+const draftCanLose = () => !draftIsCoop() && (gameById(draft.gameId)?.canLose === true || Boolean(state.editingRecord?.nobodyWon && draft.gameId === state.editingRecord.gameId));
+const draftNobodyWon = () => draftCanLose() && draft.nobodyWon;
+/** Points can be typed in any game against each other. (Co-op games have their team score.) */
+const draftPoints = () => draft.pointsOn && !draftIsCoop();
+/** Is only who won noted, not every place? Then the winner is ticked: "losers unranked" games, and games with two sides. */
+const draftPicksWinner = () => draftWinnerOnly() || Boolean(draftSides());
+/** Who the points and places are for: the players, or in a team game the teams with someone in them. */
+function draftIds() {
+  const playing = draftPlaying().map((p) => p.id);
+  return draftTeamSize() ? teamLetters().filter((l) => playing.some((id) => draft.teamOf[id] === l)) : playing;
+}
+/** The points typed so far, as numbers. */
+function draftScores() {
+  const typed = draftIds().filter((id) => draft.scores[id] != null && draft.scores[id] !== '' && Number.isFinite(Number(draft.scores[id])));
+  return Object.fromEntries(typed.map((id) => [id, Number(draft.scores[id])]));
+}
+const lowWins = () => gameById(draft.gameId)?.lowWins === true;
+/** Where everyone finishes on points alone. */
+const placesOnPoints = () => placesFromPoints(draftIds(), draftScores(), {}, lowWins());
+/** Everyone (or every team) that won, as the form stands. */
+function draftWinnerIds() {
+  const teams = Boolean(draftTeamSize());
+  if (draftPicksWinner()) return draftIds().filter((id) => (teams ? draft.teamWinners : draft.winners).includes(id));
+  return draftIds().filter((id) => (teams ? draft.teamPlaces : draft.places)[id] === 1);
+}
+/** With points on, the places (or who won) follow from them, except what's been picked by hand. */
+function applyPoints() {
+  if (!draftPoints() || draftNobodyWon()) return;
+  const ids = draftIds();
+  const teams = Boolean(draftTeamSize());
+  if (draftPicksWinner()) {
+    if (draft.winnersPicked) return;
+    const places = placesOnPoints();
+    const best = Object.keys(places).length === ids.length ? ids.filter((id) => places[id] === 1) : []; // once everyone's are in
+    draft[teams ? 'teamWinners' : 'winners'] = best;
+    return;
+  }
+  for (const [id, r] of Object.entries(draft.picked)) if (!ids.includes(id) || r > ids.length) delete draft.picked[id];
+  draft[teams ? 'teamPlaces' : 'places'] = placesFromPoints(ids, draftScores(), draft.picked, lowWins());
+}
+/** Who won without having the best points (four mermaids, dominance, a coalition), once the form is complete. */
+function wonAnotherWay() {
+  if (!draftPoints() || draftNobodyWon() || !checkPlaces().results) return [];
+  const places = placesOnPoints();
+  return draftWinnerIds().filter((id) => places[id] !== 1);
+}
+/** Have places been picked by hand that the points don't give? */
+function placesDiffer() {
+  if (!draftPoints() || draftNobodyWon() || !Object.keys(draftScores()).length) return false;
+  const places = placesOnPoints();
+  if (draftPicksWinner()) return draft.winnersPicked && draftIds().some((id) => (places[id] === 1) !== draftWinnerIds().includes(id));
+  const now = draftTeamSize() ? draft.teamPlaces : draft.places;
+  return Object.keys(places).some((id) => now[id] !== places[id]);
 }
 
 /** Where the place picker stands: { waiting, problem } while it isn't done, or { results } when it adds up. */
@@ -2198,7 +2292,12 @@ function checkPlaces() {
     if (draft.coopWon == null) return { waiting: true, problem: 'Did you win or lose?' };
     return { results: playing.map((p) => ({ playerId: p.id })) };
   }
+  if (draftNobodyWon()) {
+    const teams = teamLetters();
+    return { results: playing.map((p) => ({ playerId: p.id, ...(teams.includes(draft.teamOf[p.id]) && { team: draft.teamOf[p.id] }) })) };
+  }
   const size = draftTeamSize();
+  const sides = Boolean(draftSides());
   if (size) {
     // Team games: everyone in a team, then each team gets a place that its players share.
     const letters = teamLetters();
@@ -2206,11 +2305,11 @@ function checkPlaces() {
     const crowded = teams.find((l) => playing.filter((p) => draft.teamOf[p.id] === l).length > size);
     if (crowded) return { problem: `Team ${crowded} has more than ${plural(size, 'player')}.` };
     const unassigned = playing.filter((p) => !letters.includes(draft.teamOf[p.id]));
-    if (unassigned.length) return { waiting: true, problem: `Put ${joinNames(unassigned.map((p) => p.name))} in a team.` };
-    if (teams.length < 2) return { problem: 'There need to be at least two teams.' };
-    if (draftWinnerOnly()) {
+    if (unassigned.length) return { waiting: true, problem: sides ? `Pick a side for ${joinNames(unassigned.map((p) => p.name))}.` : `Put ${joinNames(unassigned.map((p) => p.name))} in a team.` };
+    if (teams.length < 2) return { problem: sides ? 'Each side needs someone.' : 'There need to be at least two teams.' };
+    if (draftPicksWinner()) {
       const won = teams.filter((l) => draft.teamWinners.includes(l));
-      if (!won.length) return { waiting: true, problem: 'Tap the team that won.' };
+      if (!won.length) return { waiting: true, problem: `${draftPoints() ? 'Type the points, or tap' : 'Tap'} the ${sides ? 'side' : 'team'} that won.` };
       if (won.length === teams.length) return { problem: 'Not every team can win: untick one.' };
       const results = playing.map((p) => {
         const team = draft.teamOf[p.id];
@@ -2231,7 +2330,7 @@ function checkPlaces() {
   }
   if (draftWinnerOnly()) {
     const won = playing.filter((p) => draft.winners.includes(p.id));
-    if (!won.length) return { waiting: true, problem: 'Tap who won.' };
+    if (!won.length) return { waiting: true, problem: draftPoints() ? 'Type everyone’s points, or tap who won.' : 'Tap who won.' };
     if (won.length === playing.length) return { problem: 'Not everyone can win: untick someone.' };
     const results = playing.map((p) => {
       const rank = won.includes(p) ? 1 : won.length + 1; // the others share the places after the winners
@@ -2240,7 +2339,7 @@ function checkPlaces() {
     return { results: results.sort((a, b) => a.rank - b.rank) };
   }
   const missing = playing.filter((p) => !draft.places[p.id]);
-  if (missing.length) return { waiting: true, problem: `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
+  if (missing.length) return { waiting: true, problem: draftPoints() ? `Type the points of ${joinNames(missing.map((p) => p.name))}, or pick a place.` : `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
   const entries = playing.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
   const problem = placesProblem(entries, playerName);
   return { problem, results: problem ? null : resultsFromPlaces(entries) };
@@ -2284,13 +2383,18 @@ function renderRecord(root) {
       <fieldset>
         <legend id="places-legend">Finishing places</legend>
         <div id="coop-result"></div>
-        <label class="turn-toggle"><input type="checkbox" data-role="turns-on" ${draft.turnsOn ? 'checked' : ''}><span>Turn order <em>note who went 1st, 2nd…</em></span></label>
+        <div class="rec-toggles" id="rec-toggles">
+          <label class="turn-toggle"><input type="checkbox" data-role="points-on" ${draft.pointsOn ? 'checked' : ''}><span>Points <em>they set the places</em></span></label>
+          <label class="turn-toggle"><input type="checkbox" data-role="turns-on" ${draft.turnsOn ? 'checked' : ''}><span>Turn order <em>who went first</em></span></label>
+        </div>
         <div class="turn-box" id="turn-box" hidden>
           <p class="muted small turn-hint">Drag the players into the order they played, first at the top.</p>
           <ol class="turn-list" id="turn-list" aria-label="Turn order"></ol>
         </div>
         <div class="place-grid" id="place-grid"></div>
         <div class="team-places" id="team-places"></div>
+        <div id="nobody-won"></div>
+        <div class="points-note" id="points-note"></div>
         <div class="guest-add" id="guest-add"></div>
       </fieldset>
 
@@ -2320,6 +2424,13 @@ function renderRecord(root) {
     const { name, value } = e.target;
     if (['date', 'gameId', 'notes'].includes(name)) draft[name] = value;
     if (name === 'coop-score') draft.coopScore = value;
+    if (name === 'won-by') draft.wonBy = value;
+    if (e.target.dataset.role === 'points') {
+      draft.scores[e.target.dataset.id] = value;
+      $('#record-error').textContent = '';
+      applyPoints();
+      updatePlaces();
+    }
     if (name === 'campaign-name') draft.campaignName = value;
     if (name === 'gameId') {
       draft.expansions = null; // a different game: tick all of its expansions again
@@ -2334,7 +2445,14 @@ function renderRecord(root) {
       draft.teamPlaces = {};
       draft.winners = [];
       draft.teamWinners = [];
+      draft.pointsOn = usedPoints(value);
+      draft.scores = {};
+      draft.picked = {};
+      draft.winnersPicked = false;
+      draft.wonBy = '';
+      draft.nobodyWon = false;
       $('[data-role="turns-on"]').checked = draft.turnsOn;
+      $('[data-role="points-on"]').checked = draft.pointsOn;
       renderSetupPicker();
   renderScenarioPicker();
       renderExpansionPicker();
@@ -2362,6 +2480,7 @@ function renderRecord(root) {
     if (t.dataset.role === 'team') {
       draft.teamOf[t.dataset.player] = t.value;
       $('#record-error').textContent = '';
+      applyPoints(); // a team more, or fewer
       renderTeamPlaces();
       updatePlaces();
       return;
@@ -2369,13 +2488,14 @@ function renderRecord(root) {
     if (t.dataset.role === 'winner' || t.dataset.role === 'team-winner') {
       const key = t.dataset.role === 'winner' ? 'winners' : 'teamWinners';
       const id = t.dataset.player ?? t.dataset.team;
-      draft[key] = t.checked ? [...new Set([...draft[key], id])] : draft[key].filter((x) => x !== id);
+      draft[key] = !t.checked ? draft[key].filter((x) => x !== id) : draftSides() ? [id] /* one of the two */ : [...new Set([...draft[key], id])];
+      draft.winnersPicked = true;
       $('#record-error').textContent = '';
       updatePlaces();
       return;
     }
     if (t.dataset.role === 'team-place') {
-      draft.teamPlaces[t.dataset.team] = Number(t.value);
+      pickPlace(draft.teamPlaces, t.dataset.team, Number(t.value));
       $('#record-error').textContent = '';
       updatePlaces();
       return;
@@ -2385,6 +2505,22 @@ function renderRecord(root) {
       renderScenarioPicker();
       $('#record-error').textContent = '';
       updatePlaces();
+      return;
+    }
+    if (t.dataset.role === 'points-on') {
+      draft.pointsOn = t.checked;
+      if (t.checked) {
+        draft.picked = { ...(draftTeamSize() ? draft.teamPlaces : draft.places) }; // what's been picked already stays
+        draft.winnersPicked = draftWinnerIds().length > 0;
+      }
+      renderPlaceGrid();
+      if (t.checked) $('#record-form .points-in')?.focus();
+      return;
+    }
+    if (t.dataset.role === 'nobody-won') {
+      draft.nobodyWon = t.checked;
+      $('#record-error').textContent = '';
+      renderPlaceGrid();
       return;
     }
     if (t.dataset.role === 'turns-on') {
@@ -2434,7 +2570,7 @@ function renderRecord(root) {
       return;
     }
     if (t.type !== 'radio') return;
-    draft.places[t.dataset.player] = Number(t.value);
+    pickPlace(draft.places, t.dataset.player, Number(t.value));
     $('#record-error').textContent = '';
     updatePlaces();
   });
@@ -2447,7 +2583,21 @@ function renderRecord(root) {
     e.preventDefault(); // add the player, don't save the game
     addCasualPlayer();
   });
+  form.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-action="follow-points"]')) return;
+    draft.picked = {};
+    draft.winnersPicked = false;
+    applyPoints();
+    updatePlaces();
+  });
   bindTurnList($('#turn-list', root));
+}
+/** Someone's place (or a team's), tapped. With points on it stays, and the others move over. */
+function pickPlace(places, id, place) {
+  places[id] = place;
+  if (!draftPoints()) return;
+  draft.picked[id] = place;
+  applyPoints();
 }
 
 /** The running tournaments and seasons. Ones that share fewer than two players with what's ticked are greyed out. */
@@ -2550,12 +2700,15 @@ function addGuest() {
 function setGuest(id, on) {
   draft.guests = on ? [...new Set([...(draft.guests ?? []), id])] : (draft.guests ?? []).filter((x) => x !== id);
   draft.out = draft.out.filter((x) => x !== id);
-  if (!on) delete draft.places[id];
+  if (!on) for (const list of [draft.places, draft.picked, draft.scores]) delete list[id];
   $('#record-error').textContent = '';
   syncGroup();
   renderScenarioPicker();
   renderPlaceGrid();
 }
+
+/** "1st" on a button; next to the points, on a phone, just "1". */
+const placeText = (r) => `${r}<i class="ord">${ordinal(r).slice(String(r).length)}</i>`;
 
 /** One row per player who could have played: a button per place, and "Sat out" for anyone who didn't play. */
 function renderPlaceGrid() {
@@ -2565,11 +2718,13 @@ function renderPlaceGrid() {
   const count = placeCount();
   // Forget places that no longer exist: the player sat out, or there are fewer places now.
   for (const [pid, r] of Object.entries(draft.places)) if (r > count || draft.out.includes(pid)) delete draft.places[pid];
-  const places = Array.from({ length: count }, (_, i) => i + 1);
+  const lost = draftNobodyWon(); // no places then, only who played (and on which side)
+  const places = Array.from({ length: lost ? 0 : count }, (_, i) => i + 1);
   // Team games: each player picks a team (A, B…) here; the teams are placed below.
   const letters = teamLetters();
   for (const [pid, l] of Object.entries(draft.teamOf)) if (!letters.includes(l) || draft.out.includes(pid)) delete draft.teamOf[pid];
-  const buttons = letters.length || places.length || (draftWinnerOnly() ? 1 : 0);
+  applyPoints();
+  const buttons = letters.length || places.length || (draftWinnerOnly() && !lost ? 1 : 0);
   for (const id of [...draft.winners]) if (draft.out.includes(id)) draft.winners = draft.winners.filter((x) => x !== id);
   // On phones the buttons wrap into even rows of at most 4 (6 players: two rows of 3).
   const cols = buttons ? Math.ceil(buttons / Math.ceil(buttons / 4)) : 1;
@@ -2579,26 +2734,26 @@ function renderPlaceGrid() {
       const out = draft.out.includes(p.id);
       const options = out
         ? ''
-        : !letters.length && draftWinnerOnly()
+        : !letters.length && draftWinnerOnly() && !lost
           ? `<label class="place-opt p1 win-opt"><input type="checkbox" data-role="winner" data-player="${esc(p.id)}" ${draft.winners.includes(p.id) ? 'checked' : ''}><span>Won</span></label>`
           : letters.length
           ? letters
               .map(
-                (l) => `<label class="place-opt team-opt team-${l}"><input type="radio" name="team-${esc(p.id)}" value="${l}" data-role="team" data-player="${esc(p.id)}" ${
+                (l) => `<label class="place-opt team-opt ${teamClass(l)}"><input type="radio" name="team-${esc(p.id)}" value="${esc(l)}" data-role="team" data-player="${esc(p.id)}" ${
                   draft.teamOf[p.id] === l ? 'checked' : ''
-                }><span>${l}</span></label>`
+                }><span${draftSides() ? ' class="side-opt"' : ''}>${esc(l)}</span></label>`
               )
               .join('')
           : places
               .map(
                 (r) => `<label class="place-opt p${r}"><input type="radio" name="place-${esc(p.id)}" value="${r}" data-player="${esc(p.id)}" ${
                   draft.places[p.id] === r ? 'checked' : ''
-                }><span>${ordinal(r)}</span></label>`
+                }><span>${placeText(r)}</span></label>`
               )
               .join('');
       return `<div class="place-row ${out ? 'is-out' : ''}" data-player="${esc(p.id)}">
         <span class="player-cell">${avatar(p.id)}<span>${esc(p.name)}${twinTag(p.id)}${guests.has(p.id) ? ' <em class="twin-tag">dropped in</em>' : ''}</span></span>
-        <div class="place-options" style="--places:${buttons};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s ${letters.length ? 'team' : 'place'}">${options}</div>
+        <div class="place-line">${out || letters.length ? '' : pointsInHTML(p.id, p.name)}<div class="place-options" style="--places:${buttons};--cols:${cols}" role="radiogroup" aria-label="${esc(p.name)}’s ${draftSides() ? 'side' : letters.length ? 'team' : 'place'}">${options}</div></div>
         ${
           guests.has(p.id)
             ? `<button type="button" class="chip-x guest-x" data-action="guest-remove" data-id="${esc(p.id)}" aria-label="Take ${esc(p.name)} out of this game" title="Take out of this game">×</button>`
@@ -2612,15 +2767,26 @@ function renderPlaceGrid() {
     .join('');
   // Co-op games: no places, just who played and how it went.
   const coop = draftIsCoop();
-  $('#places-legend').textContent = draftIsSolo() ? 'Solo game' : coop ? 'Who played' : letters.length ? (draftWinnerOnly() ? 'Teams and the winner' : 'Teams and places') : draftWinnerOnly() ? 'Who won' : 'Finishing places';
+  $('#places-legend').textContent = draftIsSolo() ? 'Solo game' : coop ? 'Who played' : lost ? 'Who played' : draftSides() ? 'Sides and the winner' : letters.length ? (draftWinnerOnly() ? 'Teams and the winner' : 'Teams and places') : draftWinnerOnly() ? 'Who won' : 'Finishing places';
   renderGuestAdd();
-  $('.turn-toggle').hidden = coop;
+  $('#rec-toggles').hidden = coop;
+  $('#nobody-won').innerHTML = draftCanLose()
+    ? `<label class="turn-toggle"><input type="checkbox" data-role="nobody-won" ${lost ? 'checked' : ''}><span>Nobody won <em>it beat you all</em></span></label>`
+    : '';
   renderCoopResult();
   renderTeamPlaces();
   renderRolePickers();
   renderTurnList();
   updatePlaces();
 }
+
+/** A team's colour, by its letter; the two sides have the first two. */
+const teamClass = (team) => `team-${teamName(team) === team ? 'AB'[Math.max(0, (draftSides() ?? []).indexOf(team))] : team}`;
+/** With points on: the box for a player's (or a team's) points. */
+const pointsInHTML = (id, name) =>
+  draftPoints()
+    ? `<input type="number" step="any" class="points-in" data-role="points" data-id="${esc(id)}" value="${esc(draft.scores[id] ?? '')}" placeholder="Points" aria-label="${esc(name)}’s points">`
+    : '';
 
 /** Team games: one row per team with its players, and place buttons for the team. */
 function renderTeamPlaces() {
@@ -2634,30 +2800,40 @@ function renderTeamPlaces() {
   const playing = draftPlaying();
   const teams = letters.map((l) => ({ l, members: playing.filter((p) => draft.teamOf[p.id] === l) })).filter((t) => t.members.length);
   for (const [l, r] of Object.entries(draft.teamPlaces)) if (!teams.some((t) => t.l === l) || r > teams.length) delete draft.teamPlaces[l];
+  const lost = draftNobodyWon();
+  if (lost && !draftPoints()) {
+    box.innerHTML = '';
+    return;
+  }
   const places = teams.map((_, i) => i + 1);
   const cols = places.length ? Math.ceil(places.length / Math.ceil(places.length / 4)) : 1;
-  const winnerOnly = draftWinnerOnly();
+  const winnerOnly = draftPicksWinner();
+  const sides = Boolean(draftSides());
   draft.teamWinners = draft.teamWinners.filter((l) => teams.some((t) => t.l === l));
   box.innerHTML = teams.length
-    ? `<p class="team-places-title">${winnerOnly ? 'Which team won?' : 'Team places'}</p>${teams
+    ? `<p class="team-places-title">${lost ? 'Points' : sides ? 'Which side won?' : winnerOnly ? 'Which team won?' : 'Team places'}</p>${teams
         .map(
-          (t) => `<div class="place-row team-row" data-team="${t.l}">
-            <span class="player-cell"><span class="team-badge team-${t.l}">${t.l}</span><span>${esc(joinNames(t.members.map((p) => p.name)))}</span></span>
-            <div class="place-options" style="--places:${winnerOnly ? 1 : places.length};--cols:${winnerOnly ? 1 : cols}" role="radiogroup" aria-label="Team ${t.l}’s place">${
-              winnerOnly
-                ? `<label class="place-opt p1 win-opt"><input type="checkbox" data-role="team-winner" data-team="${t.l}" ${draft.teamWinners.includes(t.l) ? 'checked' : ''}><span>Won</span></label>`
+          (t) => `<div class="place-row team-row" data-team="${esc(t.l)}">
+            <span class="player-cell">${
+              sides ? `<span class="side-text"><span class="side-name ${teamClass(t.l)}">${esc(t.l)}</span> ` : `<span class="team-badge ${teamClass(t.l)}">${t.l}</span><span>`
+            }${esc(joinNames(t.members.map((p) => p.name)))}</span></span>
+            <div class="place-line">${pointsInHTML(t.l, teamName(t.l))}<div class="place-options" style="--places:${winnerOnly ? 1 : places.length};--cols:${winnerOnly ? 1 : cols}" role="radiogroup" aria-label="${esc(teamName(t.l))}’s place">${
+              lost
+                ? ''
+                : winnerOnly
+                ? `<label class="place-opt p1 win-opt"><input type="checkbox" data-role="team-winner" data-team="${esc(t.l)}" ${draft.teamWinners.includes(t.l) ? 'checked' : ''}><span>Won</span></label>`
                 : places
                     .map(
                       (r) => `<label class="place-opt p${r}"><input type="radio" name="tplace-${t.l}" value="${r}" data-role="team-place" data-team="${t.l}" ${
                         draft.teamPlaces[t.l] === r ? 'checked' : ''
-                      }><span>${ordinal(r)}</span></label>`
+                      }><span>${placeText(r)}</span></label>`
                     )
                     .join('')
-            }</div>
+            }</div></div>
           </div>`
         )
         .join('')}`
-    : '<p class="muted small">Tap A, B… to put everyone in a team, then place the teams here.</p>';
+    : `<p class="muted small">${sides ? 'Pick everyone’s side, then which side won here.' : 'Tap A, B… to put everyone in a team, then place the teams here.'}</p>`;
 }
 
 /** Co-op games: did the group beat the game? Plus an optional team score. Solo games: the same for one player. */
@@ -2878,12 +3054,46 @@ function usedTurnOrder(gameId) {
   return Boolean(last?.results.some((r) => r.turn));
 }
 
-/** Refresh points, tie hints and the status line without re-rendering (keeps focus). */
+/** Were points noted the last time this game was played? Then type them again by default. */
+function usedPoints(gameId) {
+  const last = sortGames(state.data.games.filter((g) => g.gameId === gameId)).at(-1);
+  return Boolean(last && (last.wonBy || last.results.some((r) => r.score != null)));
+}
+/** Under the places, with points on: how someone won if it wasn't on points, and back to what the points say. */
+function renderPointsNote() {
+  const box = $('#points-note');
+  const who = wonAnotherWay();
+  const name = (id) => (draftTeamSize() ? teamName(id) : playerName(id));
+  // Typing in it redraws nothing: it's only drawn again when it's about someone else.
+  const key = JSON.stringify([draft.gameId, who, placesDiffer()]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const before = [...new Set(state.data.games.filter((g) => g.gameId === draft.gameId && g.wonBy).map((g) => g.wonBy))];
+  box.innerHTML = `${
+    who.length
+      ? `<label class="field"><span>How did ${esc(joinNames(who.map(name)))} win? <em>(optional)</em></span><input name="won-by" list="won-by-list" maxlength="60" autocomplete="off" value="${esc(draft.wonBy)}" placeholder="e.g. 4 mermaids"><datalist id="won-by-list">${before
+          .map((w) => `<option value="${esc(w)}"></option>`)
+          .join('')}</datalist></label>`
+      : ''
+  }${placesDiffer() ? '<p class="muted small">Not by points alone. <button type="button" class="link-btn" data-action="follow-points">Go by the points</button></p>' : ''}`;
+}
+
+/** Refresh the picked places, tie hints and the status line without re-rendering (keeps focus). */
 function updatePlaces() {
   const form = $('#record-form');
   if (!form) return;
   const holders = new Map(); // place → playerIds
   for (const [pid, r] of Object.entries(draft.places)) holders.set(r, [...(holders.get(r) ?? []), pid]);
+
+  // What the points decided, and who won, as it stands now.
+  for (const el of form.querySelectorAll('.place-opt input:not([data-role="team"])')) {
+    const { role, player, team, value = el.value } = el.dataset;
+    if (role === 'winner') el.checked = draft.winners.includes(player);
+    else if (role === 'team-winner') el.checked = draft.teamWinners.includes(team);
+    else if (role === 'team-place') el.checked = draft.teamPlaces[team] === Number(value);
+    else el.checked = draft.places[player] === Number(value);
+  }
+  renderPointsNote();
 
   form.querySelectorAll('#place-grid .place-row').forEach((row) => {
     const pid = row.dataset.player;
@@ -2903,12 +3113,17 @@ function updatePlaces() {
     status.className = `place-status ${draft.coopWon ? 'good' : 'wait'}`;
     const alone = results.length === 1;
     status.textContent = draft.coopWon ? (alone ? `${playerName(results[0].playerId)} beat the game!` : 'You won together!') : 'The game wins this time.';
+  } else if (results && draftNobodyWon()) {
+    status.className = 'place-status wait';
+    status.textContent = 'Nobody won this time.';
   } else if (results) {
     const top = results.filter((r) => r.rank === 1);
     const winners = top.map((r) => playerName(r.playerId));
     const teams = [...new Set(top.map((r) => r.team).filter(Boolean))];
     status.className = 'place-status good';
-    status.textContent = teams.length
+    status.textContent = draftSides()
+      ? `The win goes to ${teams[0]}: ${joinNames(winners)}!`
+      : teams.length
       ? `${teams.length > 1 ? `Teams ${joinNames(teams)} share the win` : `Team ${teams[0]} wins`}: ${joinNames(winners)}!`
       : winners.length > 1
         ? `${joinNames(winners)} share the win!`
@@ -2938,10 +3153,13 @@ async function saveRecord() {
     results: check.results.map((r) => {
       const role = draft.roles[r.playerId];
       const turn = draft.turnsOn && !coop ? draft.turnOrder.indexOf(r.playerId) + 1 : 0;
-      return { ...r, ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
+      const score = draftPoints() ? draftScores()[draftTeamSize() ? r.team : r.playerId] : undefined;
+      return { ...r, ...(score !== undefined && { score }), ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
     }),
   };
-  if (!coop && draftWinnerOnly()) record.winnerOnly = true;
+  if (draftNobodyWon()) record.nobodyWon = true;
+  else if (!coop && draftWinnerOnly()) record.winnerOnly = true;
+  if (wonAnotherWay().length && draft.wonBy.trim()) record.wonBy = draft.wonBy.trim();
   if (coop) {
     const score = draft.coopScore === '' ? null : Number(draft.coopScore);
     record.coop = draftCompletes() ? { won: true } : { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
@@ -3040,7 +3258,9 @@ function editResult(id) {
     players,
     coop: Boolean(game.coop) && !isSolo(game), // a solo game turns into a competitive one if more players are added
     solo: isSolo(game),
-    teams: game.results.some((r) => r.team),
+    teams: game.results.some((r) => r.team && teamName(r.team) !== r.team),
+    sides: recordedSides(game),
+    nobodyWon: Boolean(game.nobodyWon),
     winnerOnly: Boolean(game.winnerOnly),
     gameId: game.gameId,
   };
@@ -3054,7 +3274,10 @@ function editResult(id) {
     teamOf: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.playerId, r.team])),
     teamPlaces: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.team, r.rank])),
     winners: game.winnerOnly ? game.results.filter((r) => r.rank === 1).map((r) => r.playerId) : [],
-    teamWinners: game.winnerOnly ? [...new Set(game.results.filter((r) => r.rank === 1 && r.team).map((r) => r.team))] : [],
+    teamWinners: game.winnerOnly || recordedSides(game) ? [...new Set(game.results.filter((r) => r.rank === 1 && r.team).map((r) => r.team))] : [],
+    ...recordedPoints(game),
+    wonBy: game.wonBy ?? '',
+    nobodyWon: Boolean(game.nobodyWon),
     coopWon: game.coop ? game.coop.won : null,
     coopScore: game.coop?.score ?? '',
     expansions: [...(game.expansions ?? [])],
@@ -3071,6 +3294,28 @@ function editResult(id) {
   draft.guests = draftGuestIds(); // played it without being in the tournament: dropped in
   draft.out = draftPlayers().map((p) => p.id).filter((pid) => !players.includes(pid)); // in the tournament, but didn't play
   location.hash = '#record';
+}
+/** The two sides a recorded game was played with, by name, or null: the game's own, when they're still called that. */
+function recordedSides(game) {
+  const names = [...new Set(game.results.map((r) => r.team).filter((t) => t && teamName(t) === t))];
+  const now = sidesOf(gameById(game.gameId));
+  if (!names.length) return null;
+  return now && names.every((n) => now.includes(n)) ? now : names.length === 2 ? names : null;
+}
+/** The points of a recorded game, back in the form, and which of its places they don't explain (picked by hand). */
+function recordedPoints(game) {
+  const teams = game.results.some((r) => r.team);
+  const places = Object.fromEntries(game.results.map((r) => [teams ? r.team : r.playerId, r.rank]));
+  const scores = Object.fromEntries(game.results.filter((r) => r.score != null).map((r) => [teams ? r.team : r.playerId, r.score]));
+  const ids = Object.keys(places);
+  const low = gameById(game.gameId)?.lowWins === true;
+  const best = placesFromPoints(ids, scores, {}, low);
+  return {
+    pointsOn: Boolean(game.wonBy || Object.keys(scores).length),
+    scores,
+    picked: game.winnerOnly || game.nobodyWon ? {} : pickedPlaces(ids, scores, places, low),
+    winnersPicked: ids.some((id) => (places[id] === 1) !== (best[id] === 1)),
+  };
 }
 /** Leave edit mode and bring back the new-game form as it was. */
 function stopEditing() {
@@ -3105,8 +3350,8 @@ function renderHistory(root) {
 }
 
 /**
- * Everyone in a game, best first: their place (turn order, team and role beside it), or for a co-op game how it went
- * and who played. tag(id): words after a name. scores: each place on the 1–4 scale the leaderboards use.
+ * Everyone in a game, best first: their place (turn order, team, role and points beside it) and how it was won if not on
+ * points; or for a co-op game, or one nobody won, how it went and who played. tag(id): words after a name. scores: each place on the 1–4 scale the leaderboards use.
  */
 function resultListHTML(game, { tag = () => '', scores = false } = {}) {
   if (game.coop) {
@@ -3115,18 +3360,25 @@ function resultListHTML(game, { tag = () => '', scores = false } = {}) {
       .map((r) => `<li>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`)
       .join('')}</ul>`;
   }
+  const about = (r) => [r.team ? teamName(r.team) : '', r.role ?? '', r.score != null ? plural(r.score, 'point') : ''].filter(Boolean).join(' · ');
+  if (game.nobodyWon) {
+    return `<p class="coop-outcome lost">Nobody won</p>
+    <ul class="result-list coop-list">${game.results
+      .map((r) => `<li>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${about(r) ? `<span class="rl-role">${esc(about(r))}</span>` : ''}</li>`)
+      .join('')}</ul>`;
+  }
   const results = [...game.results].sort((a, b) => a.rank - b.rank);
   return `<ol class="result-list">${results
     .map((r) => {
       // Turn order: a small numbered circle on the place badge's top-right corner.
       const turn = r.turn ? `<span class="turn-dot" title="Went ${ordinal(r.turn)}" aria-label="went ${ordinal(r.turn)}">${r.turn}</span>` : '';
-      const label = [r.team ? `Team ${r.team}` : '', r.role ?? ''].filter(Boolean).join(' · ');
+      const label = about(r);
       const shown = game.winnerOnly && r.rank > 1 ? 0 : r.rank; // winner-only: the others didn't win
       return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${
         label ? `<span class="rl-role">${esc(label)}</span>` : ''
       }${scores ? `<span class="rl-score" title="Counts as ${resultScore(game, r).toFixed(2)} on the 1–4 scale">${resultScore(game, r).toFixed(2)}</span>` : ''}</li>`;
     })
-    .join('')}</ol>`;
+    .join('')}</ol>${game.wonBy ? `<p class="won-by">Won by: <strong>${esc(game.wonBy)}</strong></p>` : ''}`;
 }
 
 /** `upTo` is the tournament's games up to and including this one, for its number and the leader table after it. */
@@ -3165,7 +3417,7 @@ function historyCardHTML(game, t, upTo) {
     </header>
     ${resultListHTML(game, { tag: droppedIn })}
     ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
-    ${game.coop ? '' : snapshotHTML(snapshot)}
+    ${game.coop || game.nobodyWon ? '' : snapshotHTML(snapshot)}
   </article>`;
 }
 
@@ -3188,7 +3440,7 @@ function snapshotHTML(snapshot) {
 function tournamentGameHTML(game, t, upTo) {
   const ranked = rankedIn(t);
   const tag = (id) => (ranked.has(id) ? '' : ' <em class="twin-tag">dropped in</em>');
-  const snapshot = game.coop ? '' : snapshotHTML(computeStandings(competitive(upTo), state.data.players, ranked));
+  const snapshot = game.coop || game.nobodyWon ? '' : snapshotHTML(computeStandings(competitive(upTo), state.data.players, ranked));
   return `<li class="pf-game pf-expandable tp-game${canEditPlay(game) ? ' pf-editable' : ''}" ${accentOf(game.gameId)}><details>
       <summary><span class="pf-game-text"><strong class="game-title">${esc(gameName(game.gameId))}</strong>
         <span class="pf-together">${esc(whoPlayed(game))}</span>
@@ -3476,7 +3728,7 @@ function libraryPeople() {
   const me = myPerson();
   return state.mode === 'db' && me && own !== me ? [me, own] : [own];
 }
-/** Your own library: how you've done is a line on each card, and the rest on the game's statistics page. */
+/** Your own library: how you've done is behind My stats on each card, on the game's statistics page. */
 const inMyLibrary = () => Boolean(state.libOwner) && state.libOwner === myPerson();
 /** A friend's library: the two of you (you first), whose games together its numbers come from; else null. */
 const libraryPair = () => (libraryPeople().length === 2 ? libraryPeople() : null);
@@ -3557,7 +3809,6 @@ function renderLibrary(root, { owner = null } = {}) {
           .map(([v, label]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${label}</option>`)
           .join('')}
       </select>
-      ${mine ? `<label class="pf-switch"><input type="checkbox" id="lib-stats" ${state.libStats ? 'checked' : ''}><span>Show my stats</span></label>` : ''}
     </div>
     <div class="lib-grid" id="lib-grid"></div>
 `;
@@ -3571,12 +3822,6 @@ function renderLibrary(root, { owner = null } = {}) {
   $('#lib-sort', root).addEventListener('change', (e) => {
     if (state.libOwner) state.mySort = e.target.value;
     else state.libSort = e.target.value;
-    renderLibraryGrid();
-  });
-  $('#lib-stats', root)?.addEventListener('change', (e) => {
-    state.libStats = e.target.checked; // remembered on this device
-    if (state.libStats) localStorage.removeItem('bbbgbb:library-stats');
-    else localStorage.setItem('bbbgbb:library-stats', 'off');
     renderLibraryGrid();
   });
   root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
@@ -3772,14 +4017,15 @@ function lastDate(games) {
 }
 
 /**
- * A game's numbers on its library card (your own library has a line about you instead, see myStatsLineHTML). Someone
+ * A game's numbers on its library card (your own library has My stats instead, see gameActionsHTML). Someone
  * else's, joined or not: just the games you played together, the two of you head to head on top and everyone in those
  * games folded away under it. Everyone's library (local test mode): its all-time leaderboard, with co-op and solo records.
  */
 function gameBoardHTML(s, game) {
   const pair = libraryPair();
   if (!s.plays) return pair ? '<p class="gb-none">Not played together yet</p>' : ''; // not played yet: no leaderboard
-  if (!s.board.length) return coopBoardHTML(s, pair) + soloBoardHTML(s); // only played as a co-op or solo game
+  if (!versus(s.games).length) return coopBoardHTML(s, pair) + soloBoardHTML(s); // only played as a co-op or solo game
+  if (!s.board.length) return `<p class="gb-none">Nobody has won yet · played ${s.plays}×</p>`; // the game beat everyone, every time
   const head = (title) => `<div class="gb-row gb-head"><span class="gb-title">${title}</span><span class="gb-num">Wins</span><span class="gb-num">Avg</span></div>`;
   if (!pair) {
     return coopBoardHTML(s) + soloBoardHTML(s) + `<div class="game-board">
@@ -3797,12 +4043,13 @@ function gameBoardHTML(s, game) {
       <div class="game-board">${head('Leaderboard')}<ol>${boardRowsHTML(s.board)}</ol></div>
     </details>`
       : '';
-  return coopBoardHTML(s, pair) + headToHeadHTML(competitive(s.games), pair) + everyone;
+  return coopBoardHTML(s, pair) + headToHeadHTML(versus(s.games), pair) + everyone;
 }
 
 /**
  * You and a friend in the games of it you played together: how often each of you won, and how often each finished
- * ahead of the other (a tie, like both on the winning team or neither winning a winner-only game, counts for nobody).
+ * ahead of the other (a tie, like both on the winning team, neither winning a winner-only game, or nobody winning at all,
+ * counts for nobody).
  */
 function headToHeadHTML(games, [me, them]) {
   const place = (game, id) => {
@@ -3838,10 +4085,40 @@ function headToHeadHTML(games, [me, them]) {
   </div>`;
 }
 
+/** In a game with two sides: how often each won, and with `me`, how often you won as each. */
+function sideStatsHTML(games, me = null) {
+  const stats = new Map();
+  for (const game of versus(games)) {
+    for (const side of new Set(game.results.map((r) => r.team).filter((t) => t && teamName(t) === t))) {
+      const s = stats.get(side) ?? { side, played: 0, wins: 0, you: 0, youWon: 0 };
+      const theirs = game.results.filter((r) => r.team === side);
+      const won = theirs[0].rank === 1;
+      s.played += 1;
+      if (won) s.wins += 1;
+      if (me && theirs.some((r) => r.playerId === me)) {
+        s.you += 1;
+        if (won) s.youWon += 1;
+      }
+      stats.set(side, s);
+    }
+  }
+  if (!stats.size) return '';
+  const rows = [...stats.values()].sort((a, b) => b.wins - a.wins || a.side.localeCompare(b.side));
+  return `<details class="role-stats">
+    <summary>By side</summary>
+    <table class="mini">
+      <thead><tr><th>Side</th><th class="c-num">Won</th>${me ? '<th class="c-num">You won</th>' : ''}</tr></thead>
+      <tbody>${rows
+        .map((s) => `<tr><td>${esc(s.side)}</td><td class="c-num">${s.wins} of ${s.played}</td>${me ? `<td class="c-num">${s.you ? `${s.youWon} of ${s.you}` : '–'}</td>` : ''}</tr>`)
+        .join('')}</tbody>
+    </table>
+  </details>`;
+}
+
 /** How each faction/character has done in this game, if roles were recorded. */
 function roleStatsHTML(game, games) {
   const stats = new Map();
-  for (const record of competitive(games)) {
+  for (const record of versus(games)) {
     for (const r of record.results) {
       if (!r.role) continue;
       const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0 };
@@ -3868,7 +4145,7 @@ function roleStatsHTML(game, games) {
 /** For games recorded with turn order: how each turn position does. Is going first an advantage? */
 function turnStatsHTML(games) {
   const stats = new Map();
-  for (const record of competitive(games)) {
+  for (const record of versus(games)) {
     for (const r of record.results) {
       if (!r.turn) continue;
       const s = stats.get(r.turn) ?? { turn: r.turn, played: 0, wins: 0 };
@@ -4017,7 +4294,7 @@ function familyCardHTML(family, games, stats) {
         <div class="lib-thumb fam-thumb">${thumbFallback(family)}</div>
         <div class="lib-info">
           <h2 class="fam-name">${esc(family)}</h2>
-          <div class="chips"><span class="chip family">Family</span><span class="chip">${plural(games.length, 'game')}</span>${plays && (state.libStats || !inMyLibrary()) ? `<span class="chip">${plural(plays, 'play')}</span>` : ''}</div>
+          <div class="chips"><span class="chip family">Family</span><span class="chip">${plural(games.length, 'game')}</span>${plays ? `<span class="chip">${plural(plays, 'play')}</span>` : ''}</div>
         </div>
       </header>
       <div class="fam-games">${games.map((g) => gameCardHTML(g, stats.get(g.id), { sub: true })).join('')}</div>
@@ -4043,8 +4320,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
     card ? plural(g.decks ?? 1, 'deck') : '',
     card && g.jokers ? 'Jokers' : '',
     isCoopGame(g) ? 'Co-op' : '',
-    teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
-    g.winnerOnly ? 'Losers unranked' : '',
+    ...ruleChips(g),
   ].filter(Boolean);
   return `<article class="card lib-card${sub ? ' lib-sub' : ''}${isWidePicture(g) ? ' wide-pic' : ''}" ${accentOf(g.id)}>
     <div class="lib-band"></div>
@@ -4061,16 +4337,17 @@ function gameCardHTML(g, s, { sub = false } = {}) {
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
       ${personalOf(g).notes ? `<p class="lib-notes">${esc(personalOf(g).notes)}</p>` : ''}
       ${scenarioBoxHTML(g)}
-      ${inMyLibrary() ? myStatsLineHTML(g, s.games) : gameBoardHTML(s, g) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games) + setupStatsHTML(s.games)}
-      ${gameActionsHTML(g)}
+      ${inMyLibrary() ? '' : gameBoardHTML(s, g) + sideStatsHTML(s.games) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games) + setupStatsHTML(s.games)}
+      ${gameActionsHTML(g, s.games)}
     </div>
   </article>`;
 }
 
 /** A card's buttons. In the library of someone who has joined (not you): their copy is theirs, so only what the game is,
  * the same for everyone: Suggest a change, or Edit details when you have it too. In yours, or a player's you look
- * after: Edit, and Remove (from that library; a card game, nobody's, goes for good: not one others have played). */
-function gameActionsHTML(g) {
+ * after: Edit, My stats (yours, once you've played it: how you've done), and in the corner Remove (from that library; a
+ * card game, nobody's, goes for good: not one others have played). games: the recorded ones. */
+function gameActionsHTML(g, games) {
   const suggest = `<div class="lib-actions needs-edit">${
     canEditDetails(g)
       ? `<button class="btn small ghost" data-action="edit-facts" data-id="${esc(g.id)}">Edit details</button>`
@@ -4081,7 +4358,8 @@ function gameActionsHTML(g) {
   if (canEditGame(g)) {
     return `<div class="lib-actions needs-edit">
         <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
-        ${isCardGame(g) && !mayChange(g) ? '' : `<button class="btn small ghost danger" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>`}
+        ${inMyLibrary() && games.length ? `<a class="btn small ghost" href="#stats/${encodeURIComponent(g.id)}">My stats</a>` : ''}
+        ${isCardGame(g) && !mayChange(g) ? '' : `<button class="btn small ghost danger lib-remove" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>`}
       </div>`;
   }
   return myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson()) ? suggest : '';
@@ -4259,7 +4537,7 @@ document.addEventListener(
   true
 );
 
-/** The folded sections' headings say what's in them: "· Bohnanza", "· 3", "· 8 factions", "· 2 choices", "· 30 missions". */
+/** The folded sections' headings say what's in them: "· teams of 2", "· Bohnanza", "· 3", "· 8 factions", "· 2 choices", "· 30 missions". */
 function updateSectionCounts() {
   const form = $('#game-form');
   const count = (n, word) => (n ? ` · ${n === 1 ? `1 ${word}` : `${n} ${word}s`}` : '');
@@ -4268,7 +4546,16 @@ function updateSectionCounts() {
   const scenarios = Number(form.elements.scenarioCount.value) || 0;
   const scenarioWord = (form.elements.scenarioLabel.value.trim() || 'Scenario').toLowerCase();
   const family = form.elements.family.value.trim();
+  const rules = [
+    form.elements.coop.checked && 'cooperative',
+    form.elements.teams.checked && `teams of ${Number(form.elements.teamSize.value) || 2}`,
+    form.elements.twoSides.checked && 'two sides',
+    form.elements.winnerOnly.checked && 'losers unranked',
+    form.elements.canLose.checked && 'everyone can lose',
+    form.elements.lowWins.checked && 'lowest points win',
+  ].filter(Boolean);
   const texts = {
+    rules: rules.length ? ` · ${rules.join(', ')}` : '',
     family: family ? ` · ${family}` : '',
     expansions: count(readList(editorFor('expansion')).names.length, 'expansion'),
     roles: count(roles, roleWord),
@@ -4277,12 +4564,36 @@ function updateSectionCounts() {
   };
   for (const el of form.querySelectorAll('.sum-count')) el.textContent = texts[el.dataset.count] ?? '';
 }
+// Co-op, in teams or two sides: one of them at most.
+const ONE_OF = ['coop', 'teams', 'twoSides'];
+$('#rules-section').addEventListener('change', (e) => {
+  if (!e.target.checked || !ONE_OF.includes(e.target.name)) return;
+  for (const name of ONE_OF) if (name !== e.target.name) $('#game-form').elements[name].checked = false;
+  if (e.target.name === 'twoSides') $('#game-form').elements.sideA.focus();
+  dialogTouched();
+});
 const dialogTouched = () => {
   updateSectionCounts();
   updateVoteNote();
 };
 $('#game-form').addEventListener('input', dialogTouched);
 $('#game-form').addEventListener('click', () => setTimeout(dialogTouched)); // after adding or removing from a list
+// Roles, setup, scenarios, family and expansions: + opens them, and with nothing there yet you're straight away adding the first.
+const ADD_FIRST = {
+  'roles-section': () => !readList(editorFor('role')).names.length && $('#role-new'),
+  'setup-section': () => !$('#setup-list .setup-choice') && addSetupChoice().querySelector('.setup-label'),
+  'scenario-section': () => !$('#game-form').elements.scenarioCount.value && $('#game-form').elements.scenarioLabel,
+  'family-section': () => !$('#game-form').elements.family.value && $('#game-form').elements.family,
+  'exp-section': () => !readList(editorFor('expansion')).names.length && $('#exp-new'),
+};
+document.querySelectorAll('.plus-section > summary').forEach((el) =>
+  el.addEventListener('click', (e) => {
+    e.preventDefault(); // opened here, not a moment later: a phone only brings up its keyboard within the tap
+    const section = el.parentElement;
+    section.open = !section.open;
+    if (section.open) (ADD_FIRST[section.id]?.() || null)?.focus();
+  })
+);
 
 /* ---------- A game's colour: from its box, or picked ---------- */
 let dialogColor = ''; // the colour picked in the game dialog; '' = from the box (or a set colour, without a picture)
@@ -4517,7 +4828,7 @@ function addSetupChoice(label = '', options = []) {
   div.innerHTML = `
     <div class="setup-head">
       <input class="setup-label" value="${esc(label)}" placeholder="Name it, e.g. Map" maxlength="30" autocomplete="off" aria-label="Setup choice name">
-      <button type="button" class="btn small ghost danger" data-action="remove-setup-choice">Remove</button>
+      <button type="button" class="icon-btn" data-action="remove-setup-choice" aria-label="Remove this choice">✕</button>
     </div>
     <ul class="exp-list setup-options"></ul>
     <div class="inline-add">
@@ -4662,9 +4973,14 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   form.elements.coop.checked = isCoopGame(game);
   form.elements.teams.checked = teamSizeOf(game) > 0;
   form.elements.winnerOnly.checked = game?.winnerOnly === true;
+  form.elements.canLose.checked = game?.canLose === true;
+  form.elements.lowWins.checked = game?.lowWins === true;
+  form.elements.twoSides.checked = Boolean(sidesOf(game));
+  [form.elements.sideA.value, form.elements.sideB.value] = sidesOf(game) ?? ['', ''];
   dialogColor = own.color ?? '';
   form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
+  $('#rules-section').open = false;
   $('#scenario-section').open = false; // every section starts folded; its heading says what's in it
   form.elements.teamSize.value = teamSizeOf(game) || 2;
   setDialogKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
@@ -4715,8 +5031,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
     ['suggest', 'propose'].includes(dialogMode) || Boolean(game && dbRows() && (!mayChange(game) || ownersOf(game).some((p) => !canManagePerson(p))));
   // A card game's colour is on the game, and anyone may pick another: there's nothing to vote on.
   $('#game-form .color-field').hidden = dialogMode === 'propose';
-  $('#facts-note').innerHTML = game ? factsNoteHTML(game) : '';
-  $('#facts-note').hidden = !$('#facts-note').innerHTML;
+  $('#cards-note').hidden = Boolean(game); // editing one starts with its name, not an explanation
   $('#copy-head').hidden = dialogMode !== 'library';
   $('#suggest-note').hidden = dialogMode !== 'suggest';
   $('#suggest-note').textContent =
@@ -4729,24 +5044,10 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   (game ? $('#game-dialog-title') : form.elements.name).focus(); // a new game starts with its name; editing one doesn't pop up the keyboard
 }
 
-/** In the dialog, above what the game is, when others have it too: how changing it works, and what's being voted on. */
-function factsNoteHTML(game) {
-  if (!dbRows()) return '';
-  const name = esc(game.name);
-  const [have, them] = isCardGame(game) ? ['play', 'who have played it'] : ['have', 'who have it'];
-  const how = mayChange(game)
-    ? ''
-    : dialogMode === 'propose'
-      ? `What you change here goes to a vote among those ${them}.`
-      : `Others ${have} ${name} too, so these details are the same for all of you. Fill in what’s missing; changing what’s there goes to a vote.`;
-  const open = votesOf('vote', 'mine', 'settle', 'open').filter((c) => c.game === game.id);
-  return how + (open.length ? ` Being voted on now:${open.map((c) => changeListHTML(c.changes, c.was)).join('')}` : '');
-}
-
 /** What a detail of a game is called, by its column. (A picture's credit goes with the picture.) */
 const FACT_NAMES = {
   name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
-  coop: 'Cooperative', team_size: 'Players per team', winner_only: 'Losers unranked', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
+  coop: 'Cooperative', team_size: 'Players per team', sides: 'Two sides', winner_only: 'Losers unranked', can_lose: 'Everyone can lose', low_wins: 'Lowest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
   role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
 };
 /** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
@@ -4755,6 +5056,7 @@ function changeListHTML(changes, was) {
     if (typeof v === 'boolean') return v ? 'yes' : 'no';
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
     if (col === 'play_time') return `${v} min`;
+    if (col === 'sides') return v.join(' vs ');
     if (col === 'setup') return v.map((c) => `${c.label} (${(c.options ?? []).join(', ')})`).join('; ');
     return Array.isArray(v) ? v.join(', ') : String(v);
   };
@@ -4772,13 +5074,16 @@ function changeListHTML(changes, was) {
   return rows.length ? `<ul class="rq-changes">${rows.map((col) => `<li><span class="muted">${FACT_NAMES[col]}:</span> ${row(col)}</li>`).join('')}</ul>` : '';
 }
 
-/** In the dialog: what goes to a vote when you save (the rest is saved straight away), and room to say why. */
+/** In the dialog: what goes to a vote when you save (the rest is saved straight away), room to say why, and what's being
+ * voted on already. */
 function updateVoteNote() {
   const game = state.editingGameId ? gameById(state.editingGameId) : null;
   const changes = (game && ['library', 'details', 'propose'].includes(dialogMode) && forVote(game, readGameDialog().fields)?.changes) || {};
   const list = changeListHTML(changes, gameRow(game));
-  $('#vote-note').hidden = !list;
-  $('#vote-note').innerHTML = list ? `<p>Goes to a <strong>vote</strong>:</p>${list}` : '';
+  const open = game ? votesOf('vote', 'mine', 'settle', 'open').filter((c) => c.game === game.id) : [];
+  $('#vote-note').hidden = !list && !open.length;
+  $('#vote-note').innerHTML =
+    (open.length ? `<p>Being voted on now:</p>${open.map((c) => changeListHTML(c.changes, c.was)).join('')}` : '') + (list ? `<p>Goes to a <strong>vote</strong>:</p>${list}` : '');
   $('#vote-why').hidden = !list;
 }
 /** What you changed on a game others have too (see splitFacts), or null when nobody else does. A game you don't have:
@@ -4983,7 +5288,10 @@ function readGameDialog() {
     jokers: cards && f.jokers.checked ? true : undefined,
     coop: f.coop.checked ? true : undefined,
     teamSize: f.teams.checked ? Math.max(2, num(f.teamSize) ?? 2) : undefined,
+    sides: f.twoSides.checked ? [f.sideA.value.trim() || 'Side 1', f.sideB.value.trim() || 'Side 2'] : undefined,
     winnerOnly: f.winnerOnly.checked ? true : undefined,
+    canLose: f.canLose.checked ? true : undefined,
+    lowWins: f.lowWins.checked ? true : undefined,
     color: dialogColor || undefined, // picked; none: the box's own
     scenarioCount: num(f.scenarioCount),
     scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',
@@ -5002,6 +5310,7 @@ function readGameDialog() {
   return { fields, cards, expansions, roles, setup };
 }
 
+const SIDES_PROBLEM = 'Give the two sides different names, longer than one letter.'; // A, B… are ordinary teams
 async function saveGameFromDialog() {
   const { fields, cards, expansions, roles, setup } = readGameDialog();
   const { name, minPlayers, maxPlayers } = fields;
@@ -5026,11 +5335,14 @@ async function saveGameFromDialog() {
           ? `The expansion “${expansions.duplicate}” is on the list twice.`
           : roles.duplicate
             ? `“${roles.duplicate}” is on the roles list twice.`
-            : setup.problem;
+            : fields.sides && (sameName(...fields.sides) || fields.sides.some((n) => /^[A-J]$/.test(n)))
+              ? SIDES_PROBLEM
+              : setup.problem;
   $('#game-error').textContent = problem;
   if (problem) {
     // A problem in a folded section: open it, so it can be fixed.
-    if (problem === setup.problem) $('#setup-section').open = true;
+    if (problem === SIDES_PROBLEM) $('#rules-section').open = true;
+    else if (problem === setup.problem) $('#setup-section').open = true;
     else if (expansions.duplicate && problem.includes(expansions.duplicate)) $('#exp-section').open = true;
     else if (roles.duplicate && problem.includes(roles.duplicate)) $('#roles-section').open = true;
     return;
@@ -5079,12 +5391,14 @@ async function saveGameFromDialog() {
       if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete game[key];
       else game[key] = value;
     }
-    // Renamed expansions and roles are renamed in past results too, in the recorded games that are yours to change.
+    // Renamed expansions, roles and sides are renamed in past results too, in the recorded games that are yours to change.
     // Removed ones stay in history.
     const renames = { roles: !split?.keep.includes('roles'), setup: !split?.keep.includes('setup') };
+    const sideNames = new Map((!split?.keep.includes('sides') && sidesOf(editing) && fields.sides ? sidesOf(editing) : []).map((was, i) => [was, fields.sides[i]]));
     for (const record of data.games) {
       if (record.gameId !== id || (dbRows() && !canEditPlay(record))) continue;
       if (record.expansions && expansions.renamed.size) record.expansions = record.expansions.map((e) => expansions.renamed.get(e) ?? e);
+      for (const r of record.results) if (sideNames.has(r.team)) r.team = sideNames.get(r.team);
       if (renames.roles && roles.renamed.size) for (const r of record.results) if (r.role && roles.renamed.has(r.role)) r.role = roles.renamed.get(r.role);
       if (renames.setup && record.setup && (setup.renamedLabels.size || setup.renamedOptions.size)) {
         const next = {};
@@ -6085,8 +6399,7 @@ function tonightCardHTML(x) {
     g.playTime ? `~${g.playTime} min` : '',
     isCoopGame(g) ? 'Co-op' : '',
     canPlaySolo(g) && tonight().coming.length === 1 ? 'Solo' : '',
-    teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
-    g.winnerOnly ? 'Losers unranked' : '',
+    ...ruleChips(g),
   ].filter(Boolean);
   const thumb = card
     ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'

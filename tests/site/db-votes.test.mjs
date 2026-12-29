@@ -29,6 +29,12 @@ const saveDialog = async (page) => {
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   await page.waitForTimeout(200);
 };
+/** What the dialog starts with: everything showing down to the name's label. */
+const topOf = (page) =>
+  page.locator('#game-form > *').evaluateAll((els) => {
+    const shown = els.filter((el) => el.checkVisibility()).map((el) => el.innerText.trim());
+    return shown.slice(0, shown.indexOf('Name') + 1);
+  });
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 
 test('your copy: its notes, expansions and colour are yours, and nobody else’s library changes with them', async () => {
@@ -36,7 +42,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   await card(page).waitFor();
   await edit(page);
   assert.notEqual(await page.evaluate(() => document.activeElement?.name), 'name', 'no keyboard popping up');
-  assert.match(await text(page.locator('#facts-note')), /^Others have Hive too, so these details are the same for all of you\. Fill in what’s missing; changing what’s there goes to a vote\.$/);
+  assert.deepEqual(await topOf(page), ['Edit Hive', 'Name'], 'no text above the fields');
   assert.equal(await page.locator('.game-kind').isVisible(), false, 'it stays a board game');
   await page.fill('#game-form [name="notes"]', 'One ant is missing');
   await page.click('#exp-section summary');
@@ -92,7 +98,8 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   let game = await hive();
   assert.deepEqual([game.play_time, game.max_players, game.roles], [20, 2, ['Queen', 'Ant']]);
   await edit(page);
-  assert.match(await text(page.locator('#facts-note')), /goes to a vote\. Being voted on now: Max players: 2 → 4 Roles: add Spider$/);
+  assert.equal(await text(page.locator('#vote-note')), 'Being voted on now: Max players: 2 → 4 Roles: add Spider');
+  assert.equal(await page.locator('#vote-why').isVisible(), false);
   // The same again: the dialog stays open and says why not.
   await page.fill('#game-form [name="maxPlayers"]', '5');
   await page.click('#game-save');
@@ -193,7 +200,6 @@ test('only yours: no votes, you just change it', async () => {
   const page = await as(ben, '?db=test#mylibrary');
   await card(page).waitFor();
   await edit(page);
-  assert.equal(await page.locator('#facts-note').isVisible(), false);
   await page.fill('#game-form [name="maxPlayers"]', '4');
   await page.waitForTimeout(50);
   assert.equal(await page.locator('#vote-note').isVisible(), false);
@@ -209,7 +215,7 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
   assert.equal(await card(page).locator('[data-action="edit-facts"]').textContent(), 'Edit details', 'she has Hive too');
   await edit(page, 'Pairs Game', 'suggest-change');
   assert.equal(await page.locator('#game-dialog-title').textContent(), 'Suggest a change to Pairs Game');
-  assert.equal(await text(page.locator('#facts-note')), 'What you change here goes to a vote among those who have it.');
+  assert.deepEqual(await topOf(page), ['Suggest a change to Pairs Game', 'Name']);
   for (const sel of ['[name="notes"]', '#exp-section', '#own-copy', '.color-field']) assert.equal(await page.locator(`#game-form ${sel}`).isVisible(), false, `${sel}: his copy’s, not hers to suggest`);
   await page.click('#game-save');
   assert.equal(await text(page.locator('#game-error')), 'Change what should be different first.');
@@ -243,7 +249,7 @@ test('card games: nobody’s, so whoever has played one votes; the colour is any
   await card(page, 'President').waitFor();
   assert.equal(await card(page, 'President').locator('[data-action="remove-game"]').count(), 0);
   await edit(page, 'President');
-  assert.match(await text(page.locator('#facts-note')), /^Others play President too/);
+  assert.deepEqual(await topOf(page), ['Edit President', 'Name'], 'no text above the fields');
   await page.fill('#game-form [name="notes"]', 'Threes are high');
   await page.fill('#game-form [name="maxPlayers"]', '7');
   await page.click('#color-options label[title="#1f9e89"]');

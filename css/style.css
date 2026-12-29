@@ -381,7 +381,17 @@ legend { padding: 0 .4rem; }
   border-radius: 12px;
 }
 .place-row > .player-cell { grid-area: player; }
-.place-row > .place-options { grid-area: options; }
+.place-row > .place-line { grid-area: options; }
+.place-line { display: flex; align-items: center; gap: .45rem; }
+.points-in { width: 5.2rem; min-height: 2.6rem; padding: .3rem .5rem; font-weight: 700; }
+.points-note { display: grid; gap: .5rem; margin-top: .8rem; }
+.points-note:empty { display: none; }
+.points-note p { margin: 0; }
+#nobody-won:not(:empty) { margin-top: .8rem; }
+#nobody-won .turn-toggle { margin: 0; }
+.rec-toggles { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin-bottom: .75rem; }
+.rec-toggles .turn-toggle { margin: 0; }
+.rec-toggles[hidden] { display: none; }
 .place-row > .sat-out, .place-row > .guest-x { grid-area: out; }
 .place-row > .role-slot { grid-area: role; }
 .role-slot select { width: 13rem; min-height: 2.6rem; padding: .35rem .6rem; }
@@ -427,8 +437,9 @@ legend { padding: 0 .4rem; }
 .place-opt { position: relative; cursor: pointer; }
 .place-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .place-opt span {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 3.5rem;
   height: 2.6rem;
   padding: 0 .6rem;
@@ -473,7 +484,7 @@ legend { padding: 0 .4rem; }
 .place-row.is-out { background: transparent; border-style: dashed; }
 .place-row.is-out .player-cell { opacity: .55; }
 .place-row.is-out .sat-out { background: var(--ink); color: var(--paper); }
-.place-row.is-out .place-options, .place-row.is-out .role-slot { display: none; }
+.place-row.is-out .place-line, .place-row.is-out .role-slot { display: none; }
 .place-status { margin: -.5rem 0 0; font-weight: 700; } /* right under what it's about */
 .place-status:empty { display: none; }
 .place-status.wait { color: var(--muted); font-weight: 600; }
@@ -525,6 +536,7 @@ legend { padding: 0 .4rem; }
   line-height: 1;
 }
 .result-list .rl-role { font-size: .78rem; font-weight: 600; color: var(--muted); background: var(--paper-2); border-radius: 6px; padding: .05rem .4rem; }
+.won-by { margin: .6rem 0 0; font-size: .9rem; }
 .notes { margin: .9rem 0 0; font-style: italic; color: var(--muted); }
 .snapshot { margin-top: .9rem; }
 .snapshot summary { cursor: pointer; font-weight: 700; font-size: .9rem; color: var(--blue); width: fit-content; }
@@ -644,7 +656,8 @@ legend { padding: 0 .4rem; }
 .copy-name { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
 .copy-row select { flex: 1 1 12rem; width: auto; min-width: 0; min-height: 2.4rem; padding: .3rem .5rem; font-size: .88rem; }
 .lib-notes { margin: 0; font-size: .88rem; color: var(--muted); }
-.lib-actions { display: flex; gap: .4rem; margin-top: auto; padding-top: .25rem; }
+.lib-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; padding-top: .25rem; }
+.lib-remove { margin-left: auto; } /* in the corner, away from the others */
 
 .game-board { border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; background: #fff; }
 .game-board ol { list-style: none; margin: 0; padding: 0; }
@@ -790,23 +803,46 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .exp-list li { display: flex; align-items: center; gap: .4rem; }
 .exp-list input { min-height: 2.3rem; padding: .3rem .6rem; }
 .exp-pick .owner-opt { padding-left: .6rem; }
-.dialog-section { display: grid; gap: .6rem; }
-.dialog-section summary { cursor: pointer; font-weight: 700; font-size: .92rem; }
-.dialog-section summary em { font-weight: 400; font-style: normal; color: var(--muted); }
-.dialog-section summary .sum-count { color: var(--ink); } /* what's in it, while it's folded */
-.dialog-section:not([open]) { gap: 0; }
-.dialog-section p { margin: 0; }
-.dialog-section .field input { min-height: 2.4rem; padding: .35rem .6rem; max-width: 16rem; }
+/* Things to add in the game dialog: a small + in front of each heading (a − while it's open), and slim fields under it */
+.plus-list { display: grid; gap: .15rem; }
+.plus-section > summary { display: flex; align-items: center; gap: .5rem; min-height: 2rem; list-style: none; cursor: pointer; font-weight: 700; font-size: .9rem; }
+.plus-section > summary::-webkit-details-marker { display: none; }
+.plus-section > summary em { font-weight: 400; font-style: normal; font-size: .82rem; color: var(--muted); }
+.plus-section > summary:has(.sum-count:not(:empty)) em { display: none; } /* it says what's in it instead */
+.plus { flex: none; width: 1.15rem; height: 1.15rem; border: 1.5px solid var(--ink); border-radius: 50%; background:
+  linear-gradient(var(--ink) 0 0) center / .5rem 1.5px no-repeat, linear-gradient(var(--ink) 0 0) center / 1.5px .5rem no-repeat, var(--yellow); }
+.plus-section[open] > summary .plus { background: linear-gradient(var(--ink) 0 0) center / .5rem 1.5px no-repeat, #fff; }
+.plus-body { display: grid; gap: .45rem; padding: 0 0 .7rem 1.65rem; } /* under the heading's text */
+.plus-body > p { margin: 0; font-size: .82rem; color: var(--muted); }
+.plus-section .field > span { font-size: .82rem; }
+.plus-section .field.beside { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem; }
+.plus-section input { min-height: 2.1rem; padding: .2rem .55rem; border-width: 2px; }
+.plus-section .btn.small { min-height: 2.1rem; padding: .15rem .6rem; font-size: .85rem; border-width: 2px; box-shadow: none; }
+.plus-section .icon-btn { width: 1.9rem; height: 1.9rem; }
+.plus-section .link-btn { justify-self: start; }
+.plus-section .exp-list { margin: 0; gap: .3rem; }
+.plus-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+/* Special rules: plain ticks, with the team size at the end of its line once it's ticked */
+.tick { display: flex; align-items: flex-start; gap: .5rem; min-height: 1.6rem; font-size: .9rem; font-weight: 700; cursor: pointer; }
+.tick em { font-style: normal; font-weight: 400; font-size: .82rem; color: var(--muted); }
+.plus-section .tick input { flex: none; min-height: 0; margin: .15rem 0 0; }
+.tick-row { display: flex; align-items: flex-start; gap: .4rem; }
+.tick-row:has(input[name="teams"]:checked) em { display: none; } /* it says "of 2" instead */
+.team-size { display: none; align-items: center; gap: .4rem; margin-top: -.12rem; font-size: .9rem; font-weight: 700; }
+.tick-row:has(input[name="teams"]:checked) .team-size { display: flex; }
+.side-names { display: none; padding-left: 1.65rem; }
+.plus-body:has(input[name="twoSides"]:checked) .side-names { display: grid; }
+.plus-section .team-size input { width: 3.2rem; min-height: 1.6rem; padding: 0 .4rem; }
 .role-stats summary { cursor: pointer; font-weight: 700; font-size: .88rem; color: var(--blue); width: fit-content; }
 .role-stats .mini { margin-top: .5rem; }
 
 /* Game setup choices (e.g. Root's map) */
-.setup-list { display: grid; gap: .75rem; }
+.setup-list { display: grid; gap: .5rem; }
 .setup-list:empty { display: none; }
-.setup-choice { display: grid; gap: .5rem; padding: .65rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 12px; }
-.setup-head { display: flex; gap: .5rem; align-items: center; }
-.setup-head input { min-height: 2.4rem; padding: .35rem .6rem; font-weight: 700; }
-.setup-choice .exp-list { margin: 0; }
+.setup-choice { display: grid; gap: .35rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.setup-head { display: flex; gap: .4rem; align-items: center; }
+.setup-head input { font-weight: 700; }
+.setup-options, .setup-choice .inline-add { padding-left: .9rem; } /* its options, under its name */
 .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .75rem; }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
 .chip.family { background: #fff; border-style: dashed; }
@@ -924,14 +960,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .coop-mark.lost { background: #f6d6d0; }
 .coop-board .coop-line { margin: 0; padding: .65rem; font-size: .92rem; }
 .coop-board + .game-board { margin-top: .6rem; }
-.coop-opt, .winner-opt { width: fit-content; }
-.game-rules { display: grid; gap: .5rem; }
-.game-rules legend em { font-style: normal; font-weight: 400; color: var(--muted); }
-.game-rules > p { margin: -.2rem 0 0; }
-.game-rules .owner-opt { border-radius: 14px; align-items: flex-start; padding: .45rem .8rem .45rem .6rem; }
-.game-rules .owner-opt input { margin-top: .2rem; }
-.game-rules .owner-opt em { display: block; text-transform: none; letter-spacing: 0; font-size: .82rem; font-weight: 400; }
-.winner-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
 .win-opt { width: fit-content; }
 .win-opt span { padding-inline: 1.1rem; }
 .place.unranked { color: var(--muted); border-style: dashed; }
@@ -987,18 +1015,15 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .sc-legend > span { display: inline-flex; align-items: center; gap: .3rem; }
 .sc-hint { margin: .35rem 0 0; }
 .sc-legend .sc-num { display: inline-grid; place-items: center; min-height: 1.4rem; width: 1.6rem; }
-.coop-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
 /* Team games: pick a team per player, then place the teams */
-.teams-opt { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem 1rem; }
-.teams-opt .owner-opt { width: fit-content; }
-.teams-opt em { font-style: normal; font-weight: 400; color: var(--muted); }
-.teams-opt .team-size { display: none; }
-.teams-opt:has(input[name="teams"]:checked) .team-size { display: grid; }
-.team-size input { width: 6rem; min-height: 2.4rem; padding: .35rem .6rem; }
 .team-opt span { font-family: var(--font-display); font-weight: 400; }
+.team-opt span.side-opt { font-family: inherit; font-weight: 700; font-size: .88rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; padding: .2rem .4rem; }
+.ord { font-style: normal; }
 /* Each team its own colour, on the players' buttons and on the team's badge */
 .team-A { --opt: #f9d77e; } .team-B { --opt: #9fd8cb; } .team-C { --opt: #c7b3e6; }
 .team-D { --opt: #f5b5a8; } .team-E { --opt: #b5cdf0; } .team-F { --opt: #c9e3a6; }
+.side-name { padding: .05rem .45rem; border: 2px solid var(--ink); border-radius: 8px; background: var(--opt, var(--paper)); }
+.side-text { overflow-wrap: anywhere; line-height: 1.7; }
 .team-badge[class*="team-"] { background: var(--opt, var(--paper)); }
 .team-places { display: grid; gap: .6rem; margin-top: .9rem; }
 .team-places:empty { display: none; }
@@ -1091,7 +1116,10 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
     grid-template-areas: "player out" "options options" "role role";
     row-gap: 0; /* spacing comes from the items below, so rows without them stay compact */
   }
-  .place-row > .place-options, .place-row > .role-slot { margin-top: .5rem; }
+  .place-row > .place-line:has(input), .place-row > .role-slot { margin-top: .5rem; }
+  .place-line .place-options { flex: 1; min-width: 0; }
+  .points-in { width: 4.6rem; }
+  .points-in + .place-options .ord { display: none; }
   .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
   .role-slot select { width: 100%; }
@@ -1249,13 +1277,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
 /* The game dialog for one library: whose copy, who co-owns it; a suggestion's note */
-.facts-note { margin: 0; font-size: .9rem; }
-.facts-note .rq-changes { margin-bottom: 0; }
 #game-dialog-title:focus { outline: none; }
 .copy-part { display: grid; gap: inherit; }
 .part-head { margin: .4rem 0 0; padding-top: .9rem; border-top: 2px dashed var(--ink); font-family: var(--font-display); }
 .part-head em { font-family: var(--font-body, inherit); font-style: normal; font-size: .85rem; color: var(--muted); }
 #vote-note p { margin: 0; }
+#vote-note .rq-changes + p { margin-top: .5rem; }
 #vote-note .rq-changes { margin-bottom: 0; }
 .own-copy { display: grid; gap: .55rem; justify-items: start; }
 .own-copy p { margin: 0; }
@@ -1394,11 +1421,6 @@ a .st-won { font-family: var(--font-display); font-weight: 400; font-size: 1.25r
 .st-more { display: grid; gap: .7rem; margin-top: 1.4rem; max-width: 34rem; }
 .st-more:not(:has(> *)) { display: none; }
 .st-more .coop-board + .game-board { margin-top: 0; }
-/* My games library: how you've done, on each card */
-.st-line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.75rem; padding: .3rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; color: inherit; font-weight: 600; text-decoration: none; }
-.st-line:hover { background: var(--leader-tint); }
-.st-line b { font-family: var(--font-display); font-weight: 400; font-size: 1.1rem; }
-.st-line .pf-arrow { font-size: 1.4rem; }
 @media (max-width: 560px) {
   .st-row { grid-template-columns: 2.4rem minmax(0, 1fr) 3.3rem 2.3rem; gap: .3rem .6rem; padding-inline: .75rem; }
   .st-table th { white-space: normal; }
