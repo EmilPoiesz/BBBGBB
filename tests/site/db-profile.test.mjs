@@ -898,12 +898,12 @@ test('a friend’s library counts only the games you played together: head to he
 
   // In her own library: every game of it she played (Ben’s game without her isn’t one).
   await go(page, '#mylibrary');
-  assert.match(await card('Azul').locator('.game-board .gb-foot').textContent(), /^Played 2× · /);
-  assert.equal(await card('Azul').locator('.gb-title').textContent(), 'All-time leaderboard');
+  assert.match(await card('Azul').locator('.st-line').innerText(), /^2 played · 2 won/);
+  assert.equal(await page.locator('.game-board').count(), 0, 'about you: no leaderboard');
   // Ben’s own library: all of his.
   const bens = await as(ben, '?db=test#mylibrary');
   await bens.waitForSelector('.lib-card');
-  assert.match(await bens.locator('.lib-card', { hasText: 'Azul' }).locator('.game-board .gb-foot').textContent(), /^Played 3× · /);
+  assert.match(await bens.locator('.lib-card', { hasText: 'Azul' }).locator('.st-line').innerText(), /^3 played · 1 won/);
   assert.match(await bens.locator('.lib-kind').innerText(), /Card games\s+1/);
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });

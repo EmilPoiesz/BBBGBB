@@ -1337,3 +1337,56 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .nj-open:hover { background: var(--paper-2); }
 .nj-row .btn { flex: none; }
 .pf-actions { margin: -.25rem 0 .25rem; }
+
+/* My statistics (and a game's own): tiles, then lists and small tables */
+.pf-stats { border-left: 8px solid var(--teal); margin-top: .6rem; text-decoration: none; }
+.pf-stats strong { font-size: 1.2rem; }
+.st-section { margin-top: 1.8rem; }
+.st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: .7rem; }
+.st-head h2 { font-size: 1.2rem; }
+.st-head select { width: auto; }
+.st-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 0 1.35rem; align-items: start; }
+.st-all { margin-top: .7rem; }
+.st-table th:first-child { width: 100%; } /* the name gets what the numbers leave, so only a very long one breaks */
+.st-table th { white-space: nowrap; }
+.st-table td { overflow-wrap: anywhere; }
+.st-table .player-cell > span:last-child { min-width: 0; }
+/* Every game you've played: its picture, name and bar, then the numbers */
+.st-games { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.st-games li { border-bottom: 2px dashed var(--line-soft); }
+.st-games li:last-child { border-bottom: 0; }
+.st-row { display: grid; grid-template-columns: 2.7rem minmax(0, 1fr) 3.6rem 3rem; align-items: center; gap: .3rem .8rem; padding: .65rem 1rem; color: inherit; text-decoration: none; }
+a.st-row:hover { background: var(--paper-2); }
+.st-games .st-labels { background: var(--paper-2); border-bottom: var(--border); }
+.st-labels .st-row { padding-block: .55rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.st-labels .st-row > :first-child { grid-column: 1 / 3; }
+.st-tile { width: 100%; border-width: 2px; border-radius: 9px; box-shadow: none; }
+.st-tile .lib-fallback { font-size: .95rem; }
+.st-tile .lib-img { max-height: 3.6rem; }
+.st-name { display: grid; gap: .25rem; min-width: 0; }
+.st-name strong { line-height: 1.2; overflow-wrap: anywhere; }
+.st-name small { font-size: .82rem; color: var(--muted); }
+.st-n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+a .st-n { font-size: 1.05rem; }
+a .st-won { font-family: var(--font-display); font-weight: 400; font-size: 1.25rem; }
+/* As long as the games played; the won part filled in */
+.st-bar { display: block; min-width: .9rem; height: .7rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; overflow: hidden; }
+.st-bar i { display: block; height: 100%; background: var(--yellow); }
+.st-bar i:not([style="width:0%"], [style="width:100%"]) { border-right: 2px solid var(--ink); }
+/* One game's page */
+.st-game { justify-content: flex-start; align-items: center; flex-wrap: nowrap; }
+.st-game .lib-info { flex: 1; }
+.st-game h1 { font-size: clamp(1.4rem, 5vw, 2.2rem); overflow-wrap: break-word; }
+.st-more { display: grid; gap: .7rem; margin-top: 1.4rem; max-width: 34rem; }
+.st-more:not(:has(> *)) { display: none; }
+.st-more .coop-board + .game-board { margin-top: 0; }
+/* My games library: how you've done, on each card */
+.st-line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.75rem; padding: .3rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; color: inherit; font-weight: 600; text-decoration: none; }
+.st-line:hover { background: var(--leader-tint); }
+.st-line b { font-family: var(--font-display); font-weight: 400; font-size: 1.1rem; }
+.st-line .pf-arrow { font-size: 1.4rem; }
+@media (max-width: 560px) {
+  .st-row { grid-template-columns: 2.4rem minmax(0, 1fr) 3.3rem 2.3rem; gap: .3rem .6rem; padding-inline: .75rem; }
+  .st-table th { white-space: normal; }
+  .st-table th, .st-table td { padding-inline: .45rem; }
+}

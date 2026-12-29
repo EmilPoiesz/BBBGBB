@@ -32,6 +32,9 @@ const state = {
   playerView: localStorage.getItem('bbbgbb:player-view') === '1', // an admin seeing the site as a player does
   libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
+  libStats: localStorage.getItem('bbbgbb:library-stats') !== 'off', // Show my stats: how you've done, on the cards of My games library
+  statsSort: 'played',  // how the games on My statistics are sorted
+  statsAll: new Set(),  // the lists on a statistics page shown in full: 'people', 'games'
   myKind: 'board',      // a person's games library shows the board games they own or the card games they've played
   addedCards: new Map(), // card games added from a person's games library this visit: game id → that person
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
@@ -845,8 +848,9 @@ function renderNotJoined(root) {
 }
 
 /** One of your games, closed: your place (✓ or ✗ for a co-op game), the game, who played, when and what for, like
- * the games on a friend's or a tournament's page. How it went is in the details. */
-function profileGameHTML(game, personId) {
+ * the games on a friend's or a tournament's page. How it went is in the details. named: false on the game's own
+ * statistics page, which says its name on top. */
+function profileGameHTML(game, personId, { named = true } = {}) {
   const r = game.results.find((x) => x.playerId === personId);
   const result = game.coop
     ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
@@ -854,7 +858,7 @@ function profileGameHTML(game, personId) {
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
   const facts = [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean);
   return `<li class="pf-game" ${accentOf(game.gameId)}><span class="pf-result">${result}</span>
-    <span class="pf-game-text"><strong>${esc(gameName(game.gameId))}</strong><span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
+    <span class="pf-game-text">${named ? `<strong>${esc(gameName(game.gameId))}</strong>` : ''}<span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
 }
 
 function renderProfile(root) {
@@ -915,6 +919,14 @@ function renderProfile(root) {
       </span>
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>
+    <a class="card pf-row pf-stats" href="#stats">
+      <span class="pf-row-text">
+        <span class="exp-label">My statistics</span>
+        <strong>${games.length ? `${games.length} played · ${myTally(games).vs.won} won` : 'No games yet'}</strong>
+        <span class="muted">Every game you’ve played, yours or not</span>
+      </span>
+      <span class="pf-arrow" aria-hidden="true">›</span>
+    </a>
 
     <section class="pf-section">
       ${heading('My tournaments', '', '')}
@@ -1084,8 +1096,8 @@ function renderFriend(root) {
 /** A game of yours in a list. One you may change (you recorded it, or you're an admin) opens on a tap, to show
  * Edit and Delete. */
 /** One of your games in My games history: your place, the game, when and what for. Tap it for everything about it. */
-function myGameHTML(g, personId) {
-  const inner = profileGameHTML(g, personId).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
+function myGameHTML(g, personId, { named = true } = {}) {
+  const inner = profileGameHTML(g, personId, { named }).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
   return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" ${accentOf(g.gameId)}><details>
     <summary>${inner}<span class="pf-more" aria-hidden="true">›</span></summary>
     ${gameDetailsHTML(g, personId)}
@@ -1159,6 +1171,195 @@ function renderMyGames(root) {
         ? `<ol class="pf-games">${games.map((g) => myGameHTML(g, me.id)).join('')}</ol>`
         : emptyState('No games yet', 'Record one with + New.')
     }`;
+}
+
+/* =========================================================================
+   My statistics: every game you've played, yours or not, and a page for each (#stats/g-azul). It's about you, so it
+   doesn't rank the others: how often you played and won, in all, per game, with whom and with how many.
+   ========================================================================= */
+const STATS_ROWS = 5; // the latest games, and the people you play with most; "Show all" for the rest
+
+const wonBy = (game, personId) => game.results.find((r) => r.playerId === personId)?.rank === 1;
+
+/**
+ * How some of your games went. vs: against others, won with 1st place (shared, or your team's, too). coop and solo: won
+ * against the game. Missions are completed, not won or lost, so they only count as played: `decided` is how many games
+ * had a win or a loss, and `won` how many of those you won.
+ */
+function myTally(games) {
+  const me = myPerson();
+  const plain = games.filter((g) => g.coop && !isScenarioSession(g));
+  const count = (list, won) => ({ played: list.length, won: list.filter(won).length });
+  const vs = count(competitive(games), (g) => wonBy(g, me));
+  const coop = count(plain.filter((g) => !isSolo(g)), (g) => g.coop.won);
+  const solo = count(plain.filter(isSolo), (g) => g.coop.won);
+  return { played: games.length, vs, coop, solo, decided: vs.played + coop.played + solo.played, won: vs.won + coop.won + solo.won };
+}
+/** "3 of 4 co-op games, 1 of 2 solo games", or '' without any. */
+const againstTheGame = ({ coop, solo }) =>
+  [coop.played ? `${coop.won} of ${plural(coop.played, 'co-op game')}` : '', solo.played ? `${solo.won} of ${plural(solo.played, 'solo game')}` : ''].filter(Boolean).join(', ');
+
+const statsTableHTML = (heads, rows) => `<div class="card table-card"><table class="standings st-table">
+      <thead><tr>${heads.map((h, i) => `<th${i ? ' class="c-num"' : ''}>${h}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row) => `<tr>${row.map((cell, i) => `<td${i ? ' class="c-num"' : ''}>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+const statsSectionHTML = (title, body, tool = '') => `<section class="st-section"><div class="st-head"><h2>${title}</h2>${tool}</div>${body}</section>`;
+const showAllHTML = (list, n) => `<button type="button" class="btn ghost st-all" data-action="stats-all" data-id="${list}">Show all ${n}</button>`;
+
+/** Everyone you've played against (or in a team with): how many games, how many you won, and how many they won. */
+function playedWithHTML(games) {
+  const me = myPerson();
+  const people = new Map();
+  for (const g of competitive(games)) {
+    for (const { playerId: id } of g.results) {
+      if (id === me) continue;
+      const p = people.get(id) ?? { id, name: playerName(id), played: 0, you: 0, they: 0 };
+      p.played += 1;
+      if (wonBy(g, me)) p.you += 1;
+      if (wonBy(g, id)) p.they += 1;
+      people.set(id, p);
+    }
+  }
+  const all = [...people.values()].sort((a, b) => b.played - a.played || b.you - a.you || byName(a, b));
+  const shown = state.statsAll.has('people') ? all : all.slice(0, STATS_ROWS);
+  return (
+    statsTableHTML(
+      ['Player', 'Played', 'You won', 'They won'],
+      shown.map((p) => [`<span class="player-cell">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></span>`, p.played, p.you, p.they])
+    ) + (all.length > shown.length ? showAllHTML('people', all.length) : '')
+  );
+}
+
+/** With 2, with 3, with 4…: how many games, and how many you won. */
+function byPlayerCountHTML(games) {
+  const bySize = new Map();
+  for (const g of competitive(games)) bySize.set(g.results.length, [...(bySize.get(g.results.length) ?? []), g]);
+  return statsTableHTML(
+    ['Players', 'Played', 'You won'],
+    [...bySize].sort(([a], [b]) => a - b).map(([n, list]) => [`<strong>${plural(n, 'player')}</strong>`, list.length, myTally(list).vs.won])
+  );
+}
+
+/** Who you play with and by number of players, side by side when there's room. Only games against others. */
+function versusHTML(games, title) {
+  if (!competitive(games).length) return '';
+  return `<div class="st-cols">${statsSectionHTML(title, playedWithHTML(games))}${statsSectionHTML('By number of players', byPlayerCountHTML(games))}</div>${
+    competitive(games).length < games.length ? '<p class="rule-note">Co-op and solo games aren’t in these two: there you play against the game.</p>' : ''
+  }`;
+}
+
+const STATS_SORTS = {
+  played: ['Most played', (a, b) => b.played - a.played || b.won - a.won || byName(a, b)],
+  won: ['Most wins', (a, b) => b.won - a.won || b.played - a.played || byName(a, b)],
+  recent: ['Recently played', (a, b) => b.last.localeCompare(a.last) || byName(a, b)],
+  name: ['A–Z', (a, b) => byName(a, b)],
+};
+
+/** Every game you've played: how often, and how many of those you won (the filled part of its bar). */
+function statsGamesHTML(games) {
+  const me = myPerson();
+  const byGame = new Map();
+  for (const g of games) byGame.set(g.gameId, [...(byGame.get(g.gameId) ?? []), g]);
+  const rows = [...byGame].map(([id, list]) => ({ id, name: gameName(id), last: lastDate(list), ...myTally(list) })).sort(STATS_SORTS[state.statsSort][1]);
+  const most = Math.max(...rows.map((r) => r.played));
+  return `<li class="st-labels" aria-hidden="true"><div class="st-row"><span>Game</span><span class="st-n">Played</span><span class="st-n">Won</span></div></li>${rows
+    .map((r) => {
+      const lib = gameById(r.id);
+      const about = [isCoopGame(lib) ? 'Co-op' : '', isCardGame(lib) ? 'Card game' : ownersOf(lib ?? {}).includes(me) ? '' : 'Not in your library'].filter(Boolean).join(' · ');
+      return `<li ${accentOf(r.id)}><a class="st-row" href="#stats/${encodeURIComponent(r.id)}">
+        <span class="lib-thumb st-tile" aria-hidden="true">${lib ? gameThumbHTML(lib) : thumbFallback(r.name)}</span>
+        <span class="st-name"><strong>${esc(r.name)}</strong><span class="st-bar" style="width:${(100 * r.played) / most}%" aria-hidden="true"><i style="width:${(100 * r.won) / r.played}%"></i></span>${
+          about ? `<small>${about}</small>` : ''
+        }</span>
+        <span class="st-n">${r.played}<span class="visually-hidden"> played</span></span>
+        <span class="st-n st-won"${r.decided ? '' : ' title="Completed, not won or lost"'}>${r.decided ? `${r.won}<span class="visually-hidden"> won</span>` : '–'}</span>
+      </a></li>`;
+    })
+    .join('')}`;
+}
+
+function renderStats(root) {
+  const me = myPerson() && playerById(myPerson());
+  if (!me) {
+    root.innerHTML = emptyState('Sign in to see your statistics', 'They count every game you’ve played.', '#home', 'Go to the front page');
+    return;
+  }
+  const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
+  if (state.viewParam) return renderGameStats(root, state.viewParam, games.filter((g) => g.gameId === state.viewParam));
+  const head = `<div class="view-head"><div><a class="back-link" href="#home">‹ Your page</a><h1>My statistics</h1></div></div>`;
+  if (!games.length) {
+    root.innerHTML = head + emptyState('No games yet', 'Your statistics start with the first game you play and record.');
+    return;
+  }
+  const t = myTally(games);
+  const favorite = mostOften(games);
+  const best = mostOften(competitive(games).filter((g) => wonBy(g, me.id)));
+  const others = againstTheGame(t);
+  root.innerHTML = `${head}
+    <section class="stats">
+      ${statTile('Played', t.played, plural(new Set(games.map((g) => g.gameId)).size, 'different game'), false)}
+      ${statTile('Won', t.vs.won, others ? `and ${others}` : '', false)}
+      ${favorite.count > 1 ? statTile('Most played', nameListHTML(favorite.names), plural(favorite.count, 'time')) : '' /* once each: nothing to say yet */}
+      ${best.count ? statTile('Most wins', nameListHTML(best.names), plural(best.count, 'win')) : ''}
+    </section>
+    ${statsSectionHTML(
+      'My games',
+      `<ol class="card st-games">${statsGamesHTML(games)}</ol>`,
+      `<select id="stats-sort" aria-label="Sort my games">${Object.entries(STATS_SORTS)
+        .map(([key, [label]]) => `<option value="${key}" ${state.statsSort === key ? 'selected' : ''}>${label}</option>`)
+        .join('')}</select>`
+    )}
+    ${versusHTML(games, 'Who I play with')}`;
+  $('#stats-sort', root).addEventListener('change', (e) => {
+    state.statsSort = e.target.value;
+    $('.st-games', root).innerHTML = statsGamesHTML(games);
+  });
+  fitNameLists(root);
+}
+
+/** One game's statistics: how you've done, with whom, by number of players, turn order, faction and setup, and the games
+ * themselves. */
+function renderGameStats(root, gameId, games) {
+  const lib = gameById(gameId);
+  const back = state.backFrom ?? { hash: '#stats', label: 'My statistics' };
+  const backLink = `<a class="back-link" href="${esc(back.hash)}">‹ ${esc(back.label)}</a>`;
+  if (!lib || !games.length) {
+    root.innerHTML = `${backLink}${emptyState(lib ? `No games of ${lib.name} yet` : 'No such game', lib ? 'Once you’ve played it and it’s recorded, how you’ve done shows up here.' : 'It may have been removed.', '#stats', 'Go to My statistics')}`;
+    return;
+  }
+  const t = myTally(games);
+  const kinds = [t.vs, t.coop, t.solo].filter((x) => x.played).length;
+  const missions = games.filter(isScenarioSession);
+  const done = new Set(missions.flatMap((g) => (g.coop.won ? scenarioList(g) : scenarioList(g).slice(0, -1)))); // lost: all but the last
+  const chips = [playerRange(lib), isCoopGame(lib) ? 'Co-op' : '', isCardGame(lib) ? 'Card game' : ownersOf(lib).includes(myPerson()) ? 'In your library' : 'Not in your library'].filter(Boolean);
+  const shown = state.statsAll.has('games') ? games : games.slice(0, STATS_ROWS);
+  root.innerHTML = `
+    ${backLink}
+    <div class="view-head st-game" ${accentOf(gameId)}>
+      <div class="lib-thumb">${gameThumbHTML(lib)}</div>
+      <div class="lib-info"><h1>${esc(lib.name)}</h1><div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div></div>
+    </div>
+    <section class="stats">
+      ${statTile('Played', t.played, `last on ${fmtDate(games[0].date)}`, false)}
+      ${t.decided ? statTile(t.coop.played && kinds === 1 ? 'Won together' : 'Won', t.won, kinds > 1 ? `with ${againstTheGame(t)}` : '', false) : ''}
+      ${missions.length ? statTile(`${esc(scenarioLabel(lib))}s completed`, done.size, lib.scenarioCount ? `of ${lib.scenarioCount}` : '', false) : ''}
+    </section>
+    ${versusHTML(games, 'Who I play it with')}
+    <div class="st-more">
+      ${coopBoardHTML({ coop: games.filter((g) => g.coop) })}
+      ${soloBoardHTML({ coop: games.filter((g) => g.coop) })}
+      ${roleStatsHTML(lib, games)}
+      ${turnStatsHTML(games)}
+      ${setupStatsHTML(games)}
+    </div>
+    ${statsSectionHTML('Games', `<ol class="pf-games">${shown.map((g) => myGameHTML(g, myPerson(), { named: false })).join('')}</ol>${games.length > shown.length ? showAllHTML('games', games.length) : ''}`)}`;
+}
+
+/** How you've done in a game, on its card in My games library: tap it for its statistics. Off with Show my stats. */
+function myStatsLineHTML(g, games) {
+  if (!state.libStats || !games.length) return '';
+  const t = myTally(games);
+  return `<a class="st-line" href="#stats/${encodeURIComponent(g.id)}"><span><b>${t.played}</b> played${t.decided ? ` · <b>${t.won}</b> won` : ''}</span><span class="pf-arrow" aria-hidden="true">›</span></a>`;
 }
 
 /** The front page for visitors and logins that aren't a player yet. */
@@ -1641,35 +1842,40 @@ function finishHTML(t) {
         </div>`;
 }
 
+/** A stat tile. small: words rather than a number. */
+const statTile = (label, value, foot, small = true) =>
+  `<div class="card stat"><span class="stat-label">${label}</span><span class="stat-value ${small ? 'sm' : ''}">${value}</span>${
+    foot ? `<span class="stat-foot">${foot}</span>` : ''
+  }</div>`;
+/** A list of names in a tile: up to three, fewer if they don't fit (fitNameLists, once it's on screen). */
+const nameListHTML = (list) => `<span class="name-list" data-names="${esc(JSON.stringify(list))}">${esc(shortList(list))}</span>`;
+
+/** Which game is in a list of recorded games most often: { count, names }. Tied: the most recently played first (they're
+ * the ones a short list shows). */
+function mostOften(games) {
+  const counts = new Map();
+  const last = new Map();
+  for (const g of games) {
+    counts.set(g.gameId, (counts.get(g.gameId) ?? 0) + 1);
+    if (!(last.get(g.gameId) > g.date)) last.set(g.gameId, g.date);
+  }
+  const count = Math.max(0, ...counts.values());
+  const names = [...counts]
+    .filter(([, n]) => n === count)
+    .map(([id]) => id)
+    .sort((a, b) => last.get(b).localeCompare(last.get(a)) || gameName(a).localeCompare(gameName(b)))
+    .map(gameName);
+  return { count, names };
+}
+
 function statsHTML(games, rows) {
   const maxWins = Math.max(...rows.map((r) => r.wins));
   const winLeaders = rows.filter((r) => r.wins === maxWins).map((r) => r.name);
-
-  const plays = new Map();
-  const lastPlayed = new Map();
-  for (const g of games) {
-    plays.set(g.gameId, (plays.get(g.gameId) ?? 0) + 1);
-    if (!(lastPlayed.get(g.gameId) > g.date)) lastPlayed.set(g.gameId, g.date);
-  }
-  const favCount = Math.max(...plays.values());
-  // Tied for most played: the most recently played first (they're the ones a short list shows).
-  const favorites = [...plays]
-    .filter(([, n]) => n === favCount)
-    .map(([id]) => id)
-    .sort((a, b) => lastPlayed.get(b).localeCompare(lastPlayed.get(a)) || gameName(a).localeCompare(gameName(b)))
-    .map(gameName);
-
-  const tile = (label, value, foot, small = true) =>
-    `<div class="card stat"><span class="stat-label">${label}</span><span class="stat-value ${small ? 'sm' : ''}">${value}</span>${
-      foot ? `<span class="stat-foot">${foot}</span>` : ''
-    }</div>`;
-  // A list of names: up to three, fewer if they don't fit the tile (fitNameLists, once it's on screen).
-  const names = (list) => `<span class="name-list" data-names="${esc(JSON.stringify(list))}">${esc(shortList(list))}</span>`;
-
+  const favorite = mostOften(games);
   return `<section class="stats">
-    ${tile('Games played', games.length, plural(new Set(games.map((g) => g.date)).size, 'game night'), false)}
-    ${tile('Most wins', names(winLeaders), plural(maxWins, 'win'))}
-    ${favCount > 1 ? tile('Most played', names(favorites), plural(favCount, 'time')) : '' /* once each: nothing to say yet */}
+    ${statTile('Games played', games.length, plural(new Set(games.map((g) => g.date)).size, 'game night'), false)}
+    ${statTile('Most wins', nameListHTML(winLeaders), plural(maxWins, 'win'))}
+    ${favorite.count > 1 ? statTile('Most played', nameListHTML(favorite.names), plural(favorite.count, 'time')) : '' /* once each: nothing to say yet */}
   </section>`;
 }
 
@@ -3236,6 +3442,8 @@ function libraryPeople() {
   const me = myPerson();
   return state.mode === 'db' && me && own !== me && isClaimed(own) ? [me, own] : [own];
 }
+/** Your own library: how you've done is a line on each card, and the rest on the game's statistics page. */
+const inMyLibrary = () => Boolean(state.libOwner) && state.libOwner === myPerson();
 /** A friend's library: the two of you (you first), whose games together its numbers come from; else null. */
 const libraryPair = () => (libraryPeople().length === 2 ? libraryPeople() : null);
 /** Whether a recorded game counts in the library on screen. */
@@ -3315,6 +3523,7 @@ function renderLibrary(root, { owner = null } = {}) {
           .map(([v, label]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${label}</option>`)
           .join('')}
       </select>
+      ${mine ? `<label class="pf-switch"><input type="checkbox" id="lib-stats" ${state.libStats ? 'checked' : ''}><span>Show my stats</span></label>` : ''}
     </div>
     <div class="lib-grid" id="lib-grid"></div>
 `;
@@ -3328,6 +3537,12 @@ function renderLibrary(root, { owner = null } = {}) {
   $('#lib-sort', root).addEventListener('change', (e) => {
     if (state.libOwner) state.mySort = e.target.value;
     else state.libSort = e.target.value;
+    renderLibraryGrid();
+  });
+  $('#lib-stats', root)?.addEventListener('change', (e) => {
+    state.libStats = e.target.checked; // remembered on this device
+    if (state.libStats) localStorage.removeItem('bbbgbb:library-stats');
+    else localStorage.setItem('bbbgbb:library-stats', 'off');
     renderLibraryGrid();
   });
   root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
@@ -3521,8 +3736,8 @@ function lastDate(games) {
 }
 
 /**
- * A game's numbers on its library card. Yours, or a player's you look after: its all-time leaderboard (with co-op and
- * solo records). A friend's: just the games you played together, the two of you head to head on top and everyone in
+ * A game's numbers on its library card (your own library has a line about you instead, see myStatsLineHTML). A player's
+ * you look after, or everyone's library: its all-time leaderboard (with co-op and solo records). A friend's: just the games you played together, the two of you head to head on top and everyone in
  * those games folded away under it.
  */
 function gameBoardHTML(s, game) {
@@ -3768,12 +3983,19 @@ function familyCardHTML(family, games, stats) {
         <div class="lib-thumb fam-thumb">${thumbFallback(family)}</div>
         <div class="lib-info">
           <h2 class="fam-name">${esc(family)}</h2>
-          <div class="chips"><span class="chip family">Family</span><span class="chip">${plural(games.length, 'game')}</span>${plays ? `<span class="chip">${plural(plays, 'play')}</span>` : ''}</div>
+          <div class="chips"><span class="chip family">Family</span><span class="chip">${plural(games.length, 'game')}</span>${plays && (state.libStats || !inMyLibrary()) ? `<span class="chip">${plural(plays, 'play')}</span>` : ''}</div>
         </div>
       </header>
       <div class="fam-games">${games.map((g) => gameCardHTML(g, stats.get(g.id), { sub: true })).join('')}</div>
     </div>
   </article>`;
+}
+
+/** A game's picture: its box, the suits for a card game, or its initials. */
+function gameThumbHTML(g) {
+  if (isCardGame(g)) return '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>';
+  if (!g.image) return thumbFallback(g.name);
+  return `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`;
 }
 
 /** A game's card: picture, facts, owners, expansions, standings and stats. sub: inside its family's card. */
@@ -3790,17 +4012,12 @@ function gameCardHTML(g, s, { sub = false } = {}) {
     teamSizeOf(g) ? (teamSizeOf(g) === 2 ? 'Pairs' : `Teams of ${teamSizeOf(g)}`) : '',
     g.winnerOnly ? 'Losers unranked' : '',
   ].filter(Boolean);
-  const thumb = card
-    ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
-    : g.image
-      ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`
-      : thumbFallback(g.name);
   return `<article class="card lib-card${sub ? ' lib-sub' : ''}${isWidePicture(g) ? ' wide-pic' : ''}" ${accentOf(g.id)}>
     <div class="lib-band"></div>
     ${heartHTML(g)}
     <div class="lib-body">
       <header class="lib-head">
-        <div class="lib-thumb">${thumb}</div>
+        <div class="lib-thumb">${gameThumbHTML(g)}</div>
         <div class="lib-info">
           ${sub ? `<h3 class="lib-name">${esc(g.name)}</h3>` : `<h2 class="lib-name">${esc(g.name)}</h2>`}
           ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
@@ -3810,10 +4027,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
       ${g.notes ? `<p class="lib-notes">${esc(g.notes)}</p>` : ''}
       ${scenarioBoxHTML(g)}
-      ${gameBoardHTML(s, g)}
-      ${roleStatsHTML(g, s.games)}
-      ${turnStatsHTML(s.games)}
-      ${setupStatsHTML(s.games)}
+      ${inMyLibrary() ? myStatsLineHTML(g, s.games) : gameBoardHTML(s, g) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games) + setupStatsHTML(s.games)}
       ${gameActionsHTML(g)}
     </div>
   </article>`;
@@ -6295,6 +6509,7 @@ const VIEWS = {
   claim: { title: 'Your invite', render: renderClaim },
   tonight: { title: 'Game night', render: renderTonight },
   mygames: { title: 'My games history', render: renderMyGames },
+  stats: { title: 'My statistics', render: renderStats },
   notjoined: { title: 'Not joined yet', render: renderNotJoined },
   tournament: { title: 'Tournament', render: renderTournament },
   player: { title: 'Player', render: renderFriend },
@@ -6342,9 +6557,13 @@ function route() {
     state.backFrom = from.view === 'player' && playerById(from.param) ? { hash: from.hash, label: `${playerName(from.param)}’s page` } : null;
   } else if (state.view === 'player' && from.view !== 'player') {
     state.backFrom = from.view === 'notjoined' ? { hash: '#notjoined', label: 'Not joined yet' } : null;
+  } else if (state.view === 'stats' && state.viewParam) {
+    // A game's statistics, opened from its card in your library: back there. Else My statistics.
+    if (from.view !== 'stats' || from.param !== state.viewParam) state.backFrom = from.view === 'mylibrary' ? { hash: '#mylibrary', label: 'My games library' } : null;
   } else if (state.view !== 'tournament' && state.view !== 'player') {
     state.backFrom = null;
   }
+  state.statsAll.clear();
   state.friendAll = false; // a friend's page starts with the latest games
   state.addingTo = null;
   state.renaming = null;
@@ -6355,7 +6574,7 @@ function route() {
   if (state.view !== 'tournaments') state.startFromHome = false;
   const about = state.viewParam && playerById(state.viewParam) ? playerName(state.viewParam) : null;
   const tourney = state.view === 'tournament' ? tournamentById(state.viewParam && pageOf(state.viewParam)) : null;
-  const title = tourney ? tournamentTitle(tourney) : state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : VIEWS[state.view].title;
+  const title = tourney ? tournamentTitle(tourney) : state.view === 'player' && about ? about : state.view === 'library' && about ? `${about}’s games library` : state.view === 'stats' && gameById(state.viewParam) ? gameName(state.viewParam) : VIEWS[state.view].title;
   document.title = `${title} · BBBGBB`;
   document.querySelectorAll('.tab').forEach((tab) => {
     if (tab.dataset.view === state.view) tab.setAttribute('aria-current', 'page');
@@ -6415,6 +6634,10 @@ document.addEventListener('click', async (e) => {
       break;
     case 'show-player':
       location.hash = id === myPerson() ? '#home' : `#player/${encodeURIComponent(id)}`;
+      break;
+    case 'stats-all':
+      state.statsAll.add(id);
+      render();
       break;
     case 'friend-all':
       state.friendAll = true;
