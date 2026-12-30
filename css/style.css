@@ -692,6 +692,7 @@ legend { padding: 0 .4rem; }
 .gb-pos { font-family: var(--font-display); text-align: center; line-height: 1; }
 .gb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-num { text-align: right; font-variant-numeric: tabular-nums; }
+.gb-team .avatar-stack { grid-column: 1 / 3; } /* the two of you: where the others have a place and one face */
 .crown-sm { width: 22px; height: auto; display: block; margin: 0 auto; }
 .gb-foot { margin: 0; padding: .4rem .65rem; font-size: .78rem; color: var(--muted); background: var(--paper-2); border-top: 2px solid var(--ink); }
 /* A friend's library: the games you played together, everyone in them folded under the head to head */
@@ -1419,6 +1420,8 @@ summary.pl-line::-webkit-details-marker { display: none; }
 .st-table th { white-space: nowrap; }
 .st-table td { overflow-wrap: anywhere; }
 .st-table .player-cell > span:last-child { min-width: 0; }
+.st-of { white-space: nowrap; }
+.st-of small { color: var(--muted); }
 /* Every game you've played: its picture, name and bar, then the numbers */
 .st-games { list-style: none; margin: 0; padding: 0; overflow: hidden; }
 .st-games li { border-bottom: 2px dashed var(--line-soft); }

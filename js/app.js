@@ -1365,26 +1365,51 @@ const statsTableHTML = (heads, rows) => `<div class="card table-card"><table cla
 const statsSectionHTML = (title, body, tool = '') => `<section class="st-section"><div class="st-head"><h2>${title}</h2>${tool}</div>${body}</section>`;
 const showAllHTML = (list, n) => `<button type="button" class="btn ghost st-all" data-action="stats-all" data-id="${list}">Show all ${n}</button>`;
 
-/** Everyone you've played against (or in a team with): how many games, how many you won, and how many they won. */
+/** Were these two in the same team, or on the same side? */
+function teammates(game, a, b) {
+  const team = (id) => game.results.find((r) => r.playerId === id)?.team;
+  return Boolean(team(a)) && team(a) === team(b);
+}
+
+/** Everyone you've played with: how many games, how many you won, and how many they won. Once some were in teams: how many
+ * you won together, in one team, and how many against each other ("2 of 3"); how many they won only if it isn't just the
+ * rest of those (with two teams, one of you always wins). */
 function playedWithHTML(games) {
   const me = myPerson();
   const people = new Map();
+  let othersWin = false;
   for (const g of versus(games)) {
     for (const { playerId: id } of g.results) {
       if (id === me) continue;
-      const p = people.get(id) ?? { id, name: playerName(id), played: 0, you: 0, they: 0 };
+      const p = people.get(id) ?? { id, name: playerName(id), played: 0, you: 0, together: 0, weWon: 0, they: 0 };
+      const [won, theyWon] = [wonBy(g, me), wonBy(g, id)];
       p.played += 1;
-      if (wonBy(g, me)) p.you += 1;
-      if (wonBy(g, id)) p.they += 1;
+      if (won) p.you += 1;
+      if (teammates(g, me, id)) {
+        p.together += 1;
+        if (won) p.weWon += 1;
+      } else {
+        if (theyWon) p.they += 1;
+        if (won === theyWon) othersWin = true;
+      }
       people.set(id, p);
     }
   }
+  if (!people.size) return '';
   const all = [...people.values()].sort((a, b) => b.played - a.played || b.you - a.you || byName(a, b));
   const shown = state.statsAll.has('people') ? all : all.slice(0, STATS_ROWS);
+  const outOf = (won, played) => (played ? `<span class="st-of">${won} <small>of ${played}</small></span>` : '–');
+  const columns = all.some((p) => p.together)
+    ? [
+        ['Won together', (p) => outOf(p.weWon, p.together)],
+        ['Won against', (p) => outOf(p.you - p.weWon, p.played - p.together)],
+        ...(othersWin ? [['They won', (p) => (p.played > p.together ? p.they : '–')]] : []),
+      ]
+    : [['Played', (p) => p.played], ['You won', (p) => p.you], ['They won', (p) => p.they]];
   return (
     statsTableHTML(
-      ['Player', 'Played', 'You won', 'They won'],
-      shown.map((p) => [`<span class="player-cell">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></span>`, p.played, p.you, p.they])
+      ['Player', ...columns.map(([heading]) => heading)],
+      shown.map((p) => [`<span class="player-cell">${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}</span></span>`, ...columns.map(([, cell]) => cell(p))])
     ) + (all.length > shown.length ? showAllHTML('people', all.length) : '')
   );
 }
@@ -1393,18 +1418,22 @@ function playedWithHTML(games) {
 function byPlayerCountHTML(games) {
   const bySize = new Map();
   for (const g of versus(games)) bySize.set(g.results.length, [...(bySize.get(g.results.length) ?? []), g]);
+  if (bySize.size < 2) return ''; // always as many of you: one row, saying what the page's top already says
   return statsTableHTML(
     ['Players', 'Played', 'You won'],
     [...bySize].sort(([a], [b]) => a - b).map(([n, list]) => [`<strong>${plural(n, 'player')}</strong>`, list.length, myTally(list).vs.won])
   );
 }
 
-/** Who you play with and by number of players, side by side when there's room. Only games against others. */
+/** Who you play with and by number of players (once it's varied), side by side when there's room. Only games against others. */
 function versusHTML(games, title) {
   if (!versus(games).length) return '';
-  return `<div class="st-cols">${statsSectionHTML(title, playedWithHTML(games))}${statsSectionHTML('By number of players', byPlayerCountHTML(games))}</div>${
-    versus(games).length < games.length ? '<p class="rule-note">Co-op and solo games aren’t in these two: there you play against the game.</p>' : ''
-  }`;
+  const tables = [
+    [title, playedWithHTML(games)],
+    ['By number of players', byPlayerCountHTML(games)],
+  ].filter(([, table]) => table);
+  if (!tables.length) return '';
+  return `<div class="st-cols">${tables.map(([heading, table]) => statsSectionHTML(heading, table)).join('')}</div>${versus(games).length < games.length ? '<p class="rule-note">Co-op and solo games aren’t in these: there you play against the game.</p>' : ''}`;
 }
 
 const STATS_SORTS = {
@@ -4182,9 +4211,9 @@ function gameBoardHTML(s, game) {
 }
 
 /**
- * You and a friend in the games of it you played together: how often each of you won, and how often each finished
- * ahead of the other (a tie, like both on the winning team, neither winning a winner-only game, or nobody winning at all,
- * counts for nobody).
+ * You and a friend in the games of it you played together. Against each other: how often each of you won, and how often
+ * each finished ahead of the other (a tie, like neither winning a winner-only game, or nobody winning at all, counts for
+ * nobody). In one team: how often you won together, on a line of its own.
  */
 function headToHeadHTML(games, [me, them]) {
   const place = (game, id) => {
@@ -4193,7 +4222,9 @@ function headToHeadHTML(games, [me, them]) {
   };
   const rows = [me, them].map((id) => ({ id, name: id === me ? 'You' : playerName(id), wins: 0, ahead: 0 }));
   let ties = 0;
-  for (const game of games) {
+  const asTeam = games.filter((g) => teammates(g, me, them));
+  const against = games.filter((g) => !asTeam.includes(g));
+  for (const game of against) {
     const [a, b] = [place(game, me), place(game, them)];
     if (a === 1) rows[0].wins += 1;
     if (b === 1) rows[1].wins += 1;
@@ -4203,9 +4234,15 @@ function headToHeadHTML(games, [me, them]) {
   }
   rows.sort((x, y) => y.ahead - x.ahead || y.wins - x.wins);
   const leads = rows[0].ahead > rows[1].ahead || rows[0].wins > rows[1].wins; // else level: no crown
+  const teamRow = `<li class="gb-row gb-team">
+          <span class="avatar-stack">${avatar(me, 'sm')}${avatar(them, 'sm')}</span>
+          <span class="gb-name">As a team</span>
+          <span class="gb-num">${asTeam.filter((g) => wonBy(g, me)).length}</span>
+          <span class="gb-num">${against.length ? '–' : ''}</span>
+        </li>`;
   return `<div class="game-board h2h">
-    <div class="gb-row gb-head"><span class="gb-title">You and ${esc(playerName(them))}</span><span class="gb-num">Wins</span><span class="gb-num" title="Games where they finished ahead of the other">Ahead</span></div>
-    <ol>${rows
+    <div class="gb-row gb-head"><span class="gb-title">You and ${esc(playerName(them))}</span><span class="gb-num">Wins</span><span class="gb-num" title="Games where they finished ahead of the other">${against.length ? 'Ahead' : ''}</span></div>
+    <ol>${(against.length ? rows : [])
       .map(
         (r, i) => `<li class="gb-row ${i === 0 && leads ? 'top' : ''}">
           <span class="gb-pos">${i === 0 && leads ? crown('crown-sm') : leads ? 2 : 1}</span>
@@ -4215,8 +4252,8 @@ function headToHeadHTML(games, [me, them]) {
           <span class="gb-num">${r.ahead}</span>
         </li>`
       )
-      .join('')}</ol>
-    <p class="gb-foot">Played together ${games.length}×${ties ? ` · ${plural(ties, 'tie')}` : ''} · last on ${fmtDate(lastDate(games))}</p>
+      .join('')}${asTeam.length ? teamRow : ''}</ol>
+    <p class="gb-foot">Played together ${games.length}×${asTeam.length && against.length ? ` (${asTeam.length} as a team)` : ''}${ties ? ` · ${plural(ties, 'tie')}` : ''} · last on ${fmtDate(lastDate(games))}</p>
   </div>`;
 }
 

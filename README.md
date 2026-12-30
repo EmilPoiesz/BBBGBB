@@ -38,11 +38,11 @@ Scores, standings and the game library for our board game nights, with friends o
 
 ## My statistics
 
-**My statistics**, on your page, is about you rather than a ranking of everyone: every game you've played, whether or not you own it, in a tournament or not. On top: how many you played and won (co-op and solo games counted beside it, since those are won against the game), your most played game and the one you've won most. Under it, every game with how often you played it and won it (its bar is as long as the games played, the won part filled in; **Most played**, **Most wins**, **Recently played** or **A–Z**), who you play with (games together, how many you won, how many they won: with three or more at the table someone else can win, so the two needn't add up) and how you do by number of players. 1st place is a win, shared or with your team too. Missions are completed, not won or lost, so they only count as played (–).
+**My statistics**, on your page, is about you rather than a ranking of everyone: every game you've played, whether or not you own it, in a tournament or not. On top: how many you played and won (co-op and solo games counted beside it, since those are won against the game), your most played game and the one you've won most. Under it, every game with how often you played it and won it (its bar is as long as the games played, the won part filled in; **Most played**, **Most wins**, **Recently played** or **A–Z**), who you play with (games together, how many you won, how many they won: with three or more at the table someone else can win, so the two needn't add up; once some were in teams, how many you won together and how many against each other) and how you do by number of players (once that has varied: a game only for four doesn't need it). 1st place is a win, shared or with your team too. Missions are completed, not won or lost, so they only count as played (–).
 
 Tap a game for its own page: the same for just that game, with its co-op or solo record, **By turn order**, by role and by setup choice, and the games themselves, to open, edit or delete.
 
-In **My games library** each game you've played has a **My stats** button, next to **Edit**, that opens its page. In anyone else's library, joined or not, a game counts only what you played together: the two of you head to head, and everyone in those games folded under it.
+In **My games library** each game you've played has a **My stats** button, next to **Edit**, that opens its page. In anyone else's library, joined or not, a game counts only what you played together: the two of you head to head (games you were in one team have a line of their own), and everyone in those games folded under it.
 
 ## Library
 

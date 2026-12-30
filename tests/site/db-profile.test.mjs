@@ -980,11 +980,11 @@ test('a friend’s library counts only the games you played together: head to he
   await azul.locator('.gb-more summary').click();
   assert.deepEqual(await rows(azul.locator('.gb-more')), ['Ada 2 1.0', '2 Ben 0 3.3', '3 Cleo 0 4.0'], 'Ben’s win without her isn’t here');
   assert.equal(await page.getByText('All-time leaderboard').count(), 0);
-  // Pairs Game: Ada and Ben were on the winning team: level, a tie, nobody crowned.
+  // Pairs Game: Ada and Ben won it as a team: one line for the two of them, not a win each and a tie.
   const pairs = card('Pairs Game');
-  assert.deepEqual(await rows(pairs.locator('.h2h')), ['1 You 1 0', '1 Ben 1 0']);
+  assert.deepEqual(await rows(pairs.locator('.h2h')), ['As a team 1']);
   assert.equal(await pairs.locator('.h2h .crown-sm').count(), 0);
-  assert.match(await pairs.locator('.h2h .gb-foot').textContent(), /^Played together 1× · 1 tie · last on /);
+  assert.match(await pairs.locator('.h2h .gb-foot').textContent(), /^Played together 1× · last on /);
   // The card game Ben played without Ada isn't in his card games here.
   assert.match(await page.locator('.lib-kind').innerText(), /Card games\s+0/);
   assert.equal(await overflow(page), 0);

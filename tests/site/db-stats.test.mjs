@@ -55,9 +55,10 @@ test('My statistics: every game you’ve played, yours or not; how often you won
   await page.selectOption('#stats-sort', 'name');
   assert.deepEqual((await games(page)).map((g) => g.split(' | ')[0]), ['Amerikaner', 'Azul', 'Bomb Busters', 'Pairs Game', 'Skibbo', 'Wingspan']);
   // With whom: played, you won, they won. In a team that won, both did. Solo games and missions aren't here.
-  assert.deepEqual(await table(page, 'Who I play with'), ['Ben 4 3 1', 'Cleo 3 2 0', 'Dev 2 1 1', 'Fay 1 0 1']);
+  // Won together, won against, they won. Pairs Game, won in a team with Ben, isn't a game against Ben.
+  assert.deepEqual(await table(page, 'Who I play with'), ['Ben 1 of 1 2 of 3 0', 'Cleo – 2 of 3 0', 'Dev – 1 of 2 1', 'Fay – 0 of 1 1']);
   assert.deepEqual(await table(page, 'By number of players'), ['2 players 1 1', '3 players 3 1', '4 players 1 1']);
-  assert.match(await page.locator('.rule-note').textContent(), /Co-op and solo games aren’t in these two/);
+  assert.match(await page.locator('.rule-note').textContent(), /Co-op and solo games aren’t in these:/);
   assert.equal(await page.getByText('%').count(), 0);
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
@@ -74,7 +75,7 @@ test('a game’s own statistics: from the list and from your library, back where
   assert.equal(await page.locator('.back-link').textContent(), '‹ My statistics');
   assert.deepEqual(await page.locator('.st-game .chip').allTextContents(), ['2–4 players', 'In your library']);
   assert.deepEqual(await tiles(page), ['PLAYED 7 last on 27 Dec 2026', 'WON 5']);
-  assert.deepEqual(await table(page, 'Who I play it with'), ['Dev 5 3 0', 'Ben 4 2 2', 'Cleo 3 1 0']);
+  assert.deepEqual(await table(page, 'Who I play it with'), ['Dev 5 3 0', 'Ben 4 2 2', 'Cleo 3 1 0'], 'never in teams: played, you won, they won');
   assert.deepEqual(await table(page, 'By number of players'), ['2 players 4 4', '3 players 1 1', '4 players 2 0']);
   const heights = await page.locator('.st-table .player-cell > span:last-child').evaluateAll((els) => els.map((el) => el.getClientRects()[0].height / parseFloat(getComputedStyle(el).lineHeight)));
   assert.ok(heights.every((h) => h < 1.5), 'names on one line, not broken in the middle');
@@ -172,4 +173,32 @@ test('no statistics yet, and none without a login', async () => {
   const local = await openPage(browser, server.url, { path: '?db=off&test=tests/fixtures/sample.json#stats' });
   assert.match(await local.locator('.empty').innerText(), /Sign in to see your statistics/);
   assert.deepEqual([...page.errors, ...visitor.errors, ...local.errors], []);
+});
+
+test('Team games: won together and won against each other are counted apart, on the statistics and in a friend’s library', async () => {
+  const play = async (id, date, results) => {
+    await db.query(`insert into public.plays (id, group_id, game_id, date) values ($1, 'grp-bbbgbb', 'g-pairs', $2)`, [id, date]);
+    for (const [person, rank, team] of results) await db.query(`insert into public.results (play_id, person_id, rank, team) values ($1, $2, $3, $4)`, [id, person, rank, team]);
+  };
+  // With the one already there (won with Ben): against Ben and won, with Ben and lost, with Ben and won.
+  await play('r-t1', '2026-12-26', [['p-ada', 1, 'A'], ['p-cleo', 1, 'A'], ['p-ben', 2, 'B'], ['p-dev', 2, 'B']]);
+  await play('r-t2', '2026-12-27', [['p-ada', 2, 'A'], ['p-ben', 2, 'A'], ['p-cleo', 1, 'B'], ['p-dev', 1, 'B']]);
+  await play('r-t3', '2026-12-28', [['p-ada', 1, 'A'], ['p-ben', 1, 'A'], ['p-cleo', 2, 'B'], ['p-dev', 2, 'B']]);
+  const page = await as(ada, '?db=test#stats/g-pairs');
+  await page.waitForSelector('.st-cols');
+  assert.deepEqual(await page.locator('.st-table th').allTextContents(), ['Player', 'Won together', 'Won against'], 'two teams: what they won is just the rest');
+  assert.deepEqual(await table(page, 'Who I play it with'), ['Ben 2 of 3 1 of 1', 'Cleo 1 of 1 2 of 3', 'Dev – 3 of 4']);
+  assert.equal(await page.getByText('By number of players').count(), 0, 'always with four: nothing to compare');
+  assert.equal(await overflow(page), 0);
+  await go(page, '#library/p-ben');
+  const box = page.locator('.lib-card', { hasText: 'Pairs Game' }).locator('.h2h');
+  await box.waitFor();
+  const rows = await box.locator('li').evaluateAll((lis) => lis.map((li) => [...li.querySelectorAll('.gb-name, .gb-num')].map((x) => x.textContent.trim()).join(' ')));
+  assert.deepEqual(rows, ['You 1 1', 'Ben 0 0', 'As a team 2 –']);
+  assert.match(await box.locator('.gb-foot').textContent(), /^Played together 4× \(3 as a team\) · last on /);
+  const name = box.locator('.gb-team .gb-name');
+  assert.ok(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), '“As a team” isn’t cut off on a phone');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+  if (process.env.SHOT) await page.locator('.lib-card', { hasText: 'Pairs Game' }).screenshot({ path: process.env.SHOT });
 });
