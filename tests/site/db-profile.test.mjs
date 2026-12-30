@@ -869,13 +869,13 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   const sections = ['#rules-section', '#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
   for (const sel of sections) assert.equal(await page.locator(sel).getAttribute('open'), null, `${sel}: folded`);
   const counts = await page.locator('#game-form .sum-count').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.dataset.count, el.textContent])));
-  assert.deepEqual(counts, { rules: '', family: ' · Woodland', expansions: ' · 2 expansions', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
+  assert.deepEqual(counts, { rules: '', family: ' · Woodland', expansions: ' · 2', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
   // Adding one keeps the count right.
   await page.click('#exp-section summary');
   await page.fill('#exp-new', 'Marauders');
   await page.click('[data-action="add-to-list"][data-list="expansion"]');
   await page.waitForTimeout(50);
-  assert.equal(await page.locator('#exp-section .sum-count').textContent(), ' · 3 expansions');
+  assert.equal(await page.locator('#exp-section .sum-count').textContent(), ' · 3');
   // A problem inside a folded section opens it.
   await page.fill('#exp-new', 'Riverfolk'); // typed again…
   await page.click('#exp-section summary'); // …and folded away
@@ -896,7 +896,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   };
   const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.name);
   await open();
-  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['rules-section', 'roles-section', 'setup-section', 'scenario-section', 'family-section', 'exp-section']);
+  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['rules-section', 'roles-section', 'setup-section', 'exp-section', 'scenario-section', 'family-section']);
   await page.click('#roles-section .plus');
   assert.equal(await focused(), 'role-new');
   await page.keyboard.type('Red');

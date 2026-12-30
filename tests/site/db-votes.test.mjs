@@ -53,7 +53,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   assert.equal(await toast(page), 'Hive updated.');
   assert.deepEqual(await copyOf('p-ben'), { notes: 'One ant is missing', expansions: ['Mosquito'], color: '#1f9e89' });
   assert.deepEqual(await copyOf(z), { notes: null, expansions: null, color: null });
-  assert.match(await text(card(page)), /Expansions Mosquito One ant is missing/i);
+  assert.match(await text(card(page)), /Expansions Mo Mosquito One ant is missing/i);
 
   // In Zoe's library: her copy, without his notes. She sees his in his library.
   const hers = await as(zoe, '?db=test#mylibrary');
@@ -216,7 +216,7 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
   await edit(page, 'Pairs Game', 'suggest-change');
   assert.equal(await page.locator('#game-dialog-title').textContent(), 'Suggest a change to Pairs Game');
   assert.deepEqual(await topOf(page), ['Suggest a change to Pairs Game', 'Name']);
-  for (const sel of ['[name="notes"]', '#exp-section', '#own-copy', '.color-field']) assert.equal(await page.locator(`#game-form ${sel}`).isVisible(), false, `${sel}: his copy’s, not hers to suggest`);
+  for (const sel of ['[name="notes"]', '#own-boxes', '#own-copy', '.color-field']) assert.equal(await page.locator(`#game-form ${sel}`).isVisible(), false, `${sel}: his copy’s, not hers to suggest`);
   await page.click('#game-save');
   assert.equal(await text(page.locator('#game-error')), 'Change what should be different first.');
   await page.fill('#game-form [name="playTime"]', '45'); // missing, but it isn't her game: a vote too
@@ -328,14 +328,16 @@ test('a card game someone already added: “I know it” puts it in your games, 
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 
-test('Record a game: your expansions start ticked, others’ can be ticked, and editing keeps what was recorded', async () => {
+test('Record a game: expansions that add nothing to pick start unticked; someone else’s can be put on the table, and editing keeps what was recorded', async () => {
   await db.query(`update public.copies c set expansions = '{Mosquito}' from public.copy_owners o where o.copy_id = c.id and c.game_id = 'g-hive' and o.person_id = 'p-ben'`);
   await db.query(`update public.copies c set expansions = '{Mosquito,Ladybug}' from public.copy_owners o where o.copy_id = c.id and c.game_id = 'g-hive' and o.person_id = $1`, [z]);
   const page = await as(ben, '?db=test#record');
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-form [name="gameId"]', 'g-hive');
   const ticks = () => page.locator('[data-role="expansion"]').evaluateAll((els) => els.map((el) => [el.value, el.checked]));
-  assert.deepEqual(await ticks(), [['Mosquito', true], ['Ladybug', false]]);
+  assert.deepEqual(await ticks(), [['Mosquito', false]], 'Zoe isn’t playing, so hers isn’t there');
+  await page.click('[data-action="box-on-table"][data-id="Ladybug"]');
+  assert.deepEqual((await ticks()).sort(), [['Ladybug', true], ['Mosquito', false]]);
   // One recorded with an expansion nobody has any more: it's still there to edit.
   await db.as(ben.id, `insert into public.plays (id, group_id, game_id, date, expansions) values ('r-hive', 'grp-bbbgbb', 'g-hive', '2026-12-28', '{Pillbug}')`);
   await db.as(ben.id, `insert into public.results (play_id, person_id, rank) values ('r-hive', 'p-ben', 1), ('r-hive', $1, 2)`, [z]);
@@ -346,7 +348,7 @@ test('Record a game: your expansions start ticked, others’ can be ticked, and 
   await row.locator('summary').first().click();
   await row.locator('[data-action="edit-result"]').click();
   await page.waitForSelector('[data-role="expansion"]');
-  assert.deepEqual(await ticks(), [['Mosquito', false], ['Ladybug', false], ['Pillbug', true]]);
+  assert.deepEqual((await ticks()).sort(), [['Ladybug', false], ['Mosquito', false], ['Pillbug', true]], 'Zoe played: hers is there');
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 

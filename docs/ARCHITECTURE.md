@@ -37,8 +37,8 @@ The tables are in [`supabase/migrations/20261225000001_step1_schema.sql`](../sup
 | `groups` | A crew that plays together (friends, family). Groups decide who may record and see what. |
 | `memberships` | Who is in which group, as `admin` or `member`. |
 | `tournaments`, `roster` | Tournaments and leagues inside a group, each with its own players. A league's seasons are tournaments too (`kind` 'season', `league_id` their league), with the league's players and no roster of their own; games count for a season, never for the league itself. |
-| `games` | What a game is and how it's scored: player counts, family, co-op, teams or two named sides, winner-only, whether everyone can lose or the lowest points win, scenarios, roles, setup choices. The same for everyone who has it. (`expansions`, and `notes` and colour for a board game, are left from before copies had their own.) |
-| `copies`, `copy_owners` | Physical copies, each with its own notes, expansions and colour. One copy with two owners is co-owned (a couple); two copies are two boxes. |
+| `games` | What a game is and how it's scored: player counts, family, co-op, teams or two named sides, winner-only, whether everyone can lose or the lowest points win, scenarios, roles, setup choices, and its expansions with what each adds (`boxes`). The same for everyone who has it. (`expansions`, and `notes` and colour for a board game, are left from before copies had their own.) |
+| `copies`, `copy_owners` | Physical copies, each with its own notes, colour and which expansions are in the box. One copy with two owners is co-owned (a couple); two copies are two boxes. |
 | `scenario_groups` | Scenario progress groups, e.g. "Orreveien crew" in Bomb Busters. |
 | `plays`, `play_tournaments`, `results` | Recorded games (called "games" in the site's data file), which tournaments they count for, and who played and how. In `results`, `rank` is the place and `score` the points someone scored (`points` is the place again, kept from before); `team` is a letter, or the side's name in a game with two sides. `plays.won_by` says how a game was won when it wasn't on points; `nobody_won` games have no places ([migration](../supabase/migrations/20261231000018_points_and_sides.sql)). |
 | `favorites` | Games a player has hearted, shown on their games library. The people they play with can see them; only they change them ([favorites](../supabase/migrations/20261228000001_favorites.sql), [shared](../supabase/migrations/20261228000002_favorites_shared.sql)). |
@@ -162,6 +162,18 @@ Everyone who has Azul has a copy of the same `games` row, so what's changed ther
 The migration moved the notes, expansions and colours of every board game to each of its copies and left them in the change log ("moved to each copy"). A backup from before it has them on the games: after restoring one, run the last part of the migration ("What's there already") again.
 
 **Apply this migration before publishing the site that goes with it** (the nightly backup reads the new tables too). The site before it works on the new database (it shows no notes or expansions until it's updated); the new site on the old one shows none either, and can't save them.
+
+## Expansions
+
+A game knows its expansions, the same for everyone who has it ([migration](../supabase/migrations/20261231000021_expansion_boxes.sql)): `games.boxes`, `[{ id, name, image, credit, roles, setup, players }]`. Only the id and name are always there (`boxes_ok` checks the rest).
+
+- **What one adds** is by name: `roles: ["Lizard Cult"]`, `setup: { "Map": ["Lake"] }`. Those are also on the game's own lists (`games.roles`, `games.setup`), so everything that reads the lists still works; what's in no expansion comes with the game. `players`: for up to how many it is with it.
+- **Which ones you own** is on your copy (`copies.expansions`), by name. A trigger (`rename_on_copies`) follows when one is renamed or taken off the game's list. `boxesOf` in `js/app.js` also counts one that's only noted on a copy.
+- **Voting:** adding only fills in what's missing: another expansion, a picture, what else is in the box, with the new roles and options that brings (`only_adds` in the database, `onlyAdds` in `js/dbshape.js`). Anything else takes a vote, together with the roles and setup it touches.
+- **Recording** offers what the game itself has and what the expansions *at the table* add: on a copy of someone playing (or yours), or put there by hand. If nobody playing has the game, all of them (`draftBoxes`).
+- **Which ones a game was played with** (`playedBoxes`) follows from the roles and setup picked. An expansion that adds nothing to pick counts when it was ticked (`plays.expansions`); so does one whose roles or map weren't noted. It's worked out when shown, so older games follow once someone says what an expansion adds; their rows stay as they were.
+
+What people had noted on their copies became each game's list. The site before this one works on the new database (an expansion added there is picked up by name); **apply the migration before publishing the site that goes with it**, which can't save expansions without it.
 
 ## Card games
 

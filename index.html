@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-30.80">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-30.81">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-30.80",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.80",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.80",
-        "./js/config.js": "./js/config.js?v=2026-12-30.80",
-        "./js/db.js": "./js/db.js?v=2026-12-30.80",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.80"
+        "./js/store.js": "./js/store.js?v=2026-12-30.81",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.81",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.81",
+        "./js/config.js": "./js/config.js?v=2026-12-30.81",
+        "./js/db.js": "./js/db.js?v=2026-12-30.81",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.81"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-30.80"></script>
+  <script type="module" src="js/app.js?v=2026-12-30.81"></script>
 </head>
 <body>
   <header class="site-header">
@@ -106,6 +106,7 @@
             <input type="url" name="imageUrl" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
           </div>
         </div>
+        <div id="picture-home">
         <div class="picture-search" id="picture-search" hidden>
           <div class="ps-bar">
             <input type="search" id="picture-query" placeholder="Game name" autocomplete="off" aria-label="Search for a picture">
@@ -114,6 +115,7 @@
           <p class="ps-status" id="picture-status" aria-live="polite"></p>
           <div id="picture-results"></div>
           <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
+        </div>
         </div>
       </div>
       <div class="plus-list">
@@ -156,6 +158,16 @@
             <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
           </div>
         </details>
+        <details class="plus-section board-only" id="exp-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Expansions <em>and what each adds</em><span class="sum-count" data-count="expansions"></span></span></summary>
+          <div class="plus-body">
+            <div id="box-list"></div>
+            <div class="inline-add">
+              <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
+              <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
+            </div>
+          </div>
+        </details>
         <details class="plus-section" id="scenario-section">
           <summary><span class="plus" aria-hidden="true"></span><span>Scenarios <em>missions, chapters…</em><span class="sum-count" data-count="scenarios"></span></span></summary>
           <div class="plus-body">
@@ -187,21 +199,15 @@
           <div class="owner-options" id="owner-options"></div>
           <div class="copy-options" id="copy-options" hidden></div>
         </fieldset>
-        <details class="plus-section board-only" id="exp-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Expansions owned<span class="sum-count" data-count="expansions"></span></span></summary>
-          <div class="plus-body">
-            <ul class="exp-list" id="exp-list"></ul>
-            <div class="inline-add">
-              <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
-              <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
-            </div>
-          </div>
-        </details>
+        <fieldset class="plain board-only" id="own-boxes" hidden>
+          <legend>Expansions in this box</legend>
+          <div class="owner-options" id="own-box-options"></div>
+        </fieldset>
         <div class="field color-field">
           <span>Colour <em>(its card’s band and edge)</em></span>
           <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
         </div>
-        <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="Expansions, house rules, missing pieces…"></textarea></label>
+        <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="House rules, missing pieces…"></textarea></label>
       </div>
       <div class="suggest-note" id="vote-note" aria-live="polite" hidden></div>
       <label class="field" id="vote-why" hidden><span>Why? <em>(optional, for those who vote)</em></span><textarea name="changeNote" rows="2" maxlength="500" placeholder="It says so on the box…"></textarea></label>

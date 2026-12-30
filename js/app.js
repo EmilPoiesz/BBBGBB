@@ -7,6 +7,7 @@ import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProb
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
 const IMAGE_MAX_PX = 320; // pictures are shrunk so their longest side is at most this (plenty for the thumbnails)
+const BOX_MAX_PX = 200; // …and an expansion's, which is shown smaller
 
 const state = {
   mode: 'readonly',  // 'db' (the shared database), 'github' (scorekeeper), 'local' (testing on localhost) or 'readonly' (visitors)
@@ -347,6 +348,45 @@ function personalOf(game, person = shelfOwner()) {
 const shelfOwner = () => (['library', 'mylibrary'].includes(state.view) && state.libOwner) || myPerson();
 const expansionsOf = (game) => personalOf(game).expansions ?? [];
 const rolesOf = (game) => game?.roles ?? [];
+/* Expansions. A game knows them, the same for everyone who has it (`boxes`: [{ id, name, image, credit, roles, setup,
+   players }]), with what each adds: roles and setup options by name, and for how many players it is then. What's in no
+   expansion comes with the game itself. Which ones you own is on your copy (expansionsOf), by name. */
+/** A game's expansions. One that's only noted on a copy (or in an old data file) is there too, as just a name. */
+function boxesOf(game) {
+  if (!game || isCardGame(game)) return [];
+  const boxes = [...(game.boxes ?? [])];
+  for (const name of [...(game.expansions ?? []), ...(game.copyDetails ?? []).flatMap((d) => d.expansions ?? [])]) {
+    if (!boxes.some((b) => sameName(b.name, name))) boxes.push({ id: `n${[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7).toString(36)}`, name });
+  }
+  return boxes;
+}
+const boxNamed = (names, box) => names.some((n) => sameName(n, box.name));
+/** Does it add something to pick when you record a game? Then what you pick says whether it was used. */
+const addsChoices = (box) => Boolean(box.roles?.length || Object.values(box.setup ?? {}).some((o) => o.length));
+const optionBox = (game, label, option) => boxesOf(game).find((b) => b.setup?.[label]?.includes(option));
+const roleBox = (game, role) => boxesOf(game).find((b) => b.roles?.includes(role));
+/** The expansions a recorded game was played with: the ones its roles and setup come from, and the ones ticked that add
+ * nothing to pick (or where what they add wasn't noted, so all we know is that they were ticked). */
+function playedBoxes(record) {
+  const boxes = boxesOf(sharedGame(record.gameId));
+  const ticked = record.expansions ?? [];
+  const setup = record.setup ?? {};
+  const roles = record.results.map((x) => x.role).filter(Boolean);
+  const used = (b) => {
+    if (roles.some((x) => b.roles?.includes(x)) || Object.entries(setup).some(([label, v]) => b.setup?.[label]?.includes(v))) return true;
+    const known = addsChoices(b) && (!b.roles?.length || roles.length) && Object.keys(b.setup ?? {}).every((label) => label in setup);
+    return !known && boxNamed(ticked, b);
+  };
+  return [...boxes.filter(used).map((b) => b.name), ...ticked.filter((name) => !boxes.some((b) => sameName(b.name, name)))];
+}
+/** For how many players a game is at most, with these expansions (names). */
+const mostPlayers = (game, names) =>
+  game?.maxPlayers ? Math.max(game.maxPlayers, ...boxesOf(game).filter((b) => b.players && boxNamed(names, b)).map((b) => b.players)) : undefined;
+/** An expansion's picture, or its initials, as a small box. */
+const boxThumbHTML = (b) =>
+  `<span class="box-thumb" style="--accent:${hashColor(b.name.toLowerCase(), GAME_COLORS)}">${
+    b.image ? `<img class="box-img" src="${esc(b.image)}" alt="" data-name="${esc(b.name)}" loading="lazy"${b.credit ? ` title="${esc(b.credit)}"` : ''}>` : thumbFallback(b.name)
+  }</span>`;
 const roleLabelOf = (game) => game?.roleLabel || 'Faction';
 const setupOf = (game) => game?.setup ?? []; // [{ label: 'Map', options: ['Autumn', …] }]
 function setupChips(setup) {
@@ -1213,7 +1253,7 @@ function gameDetailsHTML(game, { tag = () => '', extra = '', on = null } = {}) {
     scenarioList(game).length && !(isScenarioSession(game) && game.coop.won)
       ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), scenarioList(game)))}</span>`
       : '';
-  const choices = scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
+  const choices = scenario + setupChips(game.setup) + expansionChips(playedBoxes(game));
   const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const facts = [
     counted.length ? fact('For', joinNames(counted)) : '',
@@ -2222,7 +2262,8 @@ function newDraft(previous) {
     casual: previous?.casual ?? (myPerson() ? [myPerson()] : []), // no tournament: who played, picked by hand
     guests: previous?.guests ?? [], // a tournament game: players from outside it who dropped in (+ Add player)
     places: {}, // playerId → place (1, 2, 3…)
-    expansions: null, // expansions used; null = all the expansions owned for the chosen game
+    expansions: [], // expansions ticked: the ones that add nothing to pick (the rest follow from the roles and setup)
+    boxes: [], // expansions nobody here has, but that are on the table (names): what they add can be picked too
     roles: {}, // playerId → role (faction, character…) for games that have them
     turnsOn: false, // note turn order for this game?
     turnOrder: [], // players in the order they took their turns (first to play first)
@@ -2357,11 +2398,13 @@ function teamLetters() {
 }
 /** A co-op game with scenarios: the session records the scenarios completed, with no won/lost to pick. */
 const draftCompletes = () => draftIsCoop() && (gameById(draft.gameId)?.scenarioCount ?? 0) > 0;
+/** For how many players the game is at most, with the expansions in play (one you'd tick: once it's ticked). */
+const draftMost = () => mostPlayers(sharedGame(draft.gameId), draftBoxes().here.filter((b) => addsChoices(b) || boxNamed(draft.expansions, b)).map((b) => b.name));
 /** How many places to offer: one per player who played, but never more than the game is for. Co-op games have
  * none, and in team games the teams are placed instead (renderTeamPlaces). */
 function placeCount() {
   if (draftIsCoop() || draftTeamSize() || draftWinnerOnly()) return 0;
-  const max = gameById(draft.gameId)?.maxPlayers;
+  const max = draftMost();
   const n = draftPlaying().length;
   return max ? Math.min(n, max) : n;
 }
@@ -2433,8 +2476,10 @@ function checkPlaces() {
     const solo = playing.length === 1 && game && !game.minPlayers ? ` To record solo games, set ${game.name}’s min players to 1 in the Library.` : '';
     return { problem: `At least ${coop ? 'one player has' : 'two players have'} to play. Untick “Sat out” for everyone who did.${solo}` };
   }
-  if (game?.maxPlayers && playing.length > game.maxPlayers) {
-    return { problem: `${game.name} is for up to ${plural(game.maxPlayers, 'player')}. Mark ${playing.length - game.maxPlayers} more as sat out.` };
+  const most = draftMost();
+  if (most && playing.length > most) {
+    const helps = draftBoxes().here.find((b) => b.players >= playing.length); // one to tick
+    return { problem: `${game.name} is for up to ${plural(most, 'player')}. ${helps ? `Played with ${helps.name}? Tick it. Or mark` : 'Mark'} ${playing.length - most} more as sat out.` };
   }
   if (game?.minPlayers && playing.length < game.minPlayers) return { problem: `${game.name} needs at least ${plural(game.minPlayers, 'player')}.` };
   if (coop) {
@@ -2549,6 +2594,7 @@ function renderRecord(root) {
         <div id="nobody-won"></div>
         <div class="points-note" id="points-note"></div>
         <div class="guest-add" id="guest-add"></div>
+        <p class="muted small" id="boxes-needed" aria-live="polite"></p>
       </fieldset>
 
       <div id="scenario-picker"></div>
@@ -2569,9 +2615,7 @@ function renderRecord(root) {
 
   renderTournamentPicker();
   renderPlaceGrid();
-  renderSetupPicker();
   renderScenarioPicker();
-  renderExpansionPicker();
   const form = $('#record-form', root);
   form.addEventListener('input', (e) => {
     const { name, value } = e.target;
@@ -2586,7 +2630,8 @@ function renderRecord(root) {
     }
     if (name === 'campaign-name') draft.campaignName = value;
     if (name === 'gameId') {
-      draft.expansions = null; // a different game: tick all of its expansions again
+      draft.expansions = []; // a different game
+      draft.boxes = [];
       draft.roles = {};
       draft.setup = {};
       resetDraftScenarios();
@@ -2606,9 +2651,7 @@ function renderRecord(root) {
       draft.nobodyWon = false;
       $('[data-role="turns-on"]').checked = draft.turnsOn;
       $('[data-role="points-on"]').checked = draft.pointsOn;
-      renderSetupPicker();
-  renderScenarioPicker();
-      renderExpansionPicker();
+      renderScenarioPicker();
       renderPlaceGrid(); // its player limit can change the places, and its roles the pickers
     }
   });
@@ -2690,7 +2733,9 @@ function renderRecord(root) {
       return;
     }
     if (t.dataset.role === 'expansion') {
-      draft.expansions = [...form.querySelectorAll('[data-role="expansion"]:checked')].map((el) => el.value);
+      draft.expansions = t.checked ? [...draft.expansions, t.value] : draft.expansions.filter((x) => !sameName(x, t.value));
+      $('#record-error').textContent = '';
+      renderPlaceGrid(); // maybe for more players now
       return;
     }
     if (t.dataset.role === 'scenario-pick') {
@@ -2715,11 +2760,13 @@ function renderRecord(root) {
     if (t.dataset.role === 'setup') {
       if (t.value) draft.setup[t.dataset.label] = t.value;
       else delete draft.setup[t.dataset.label];
+      renderNeededBoxes();
       return;
     }
     if (t.dataset.role === 'player-role') {
       if (t.value) draft.roles[t.dataset.player] = t.value;
       else delete draft.roles[t.dataset.player];
+      renderNeededBoxes();
       return;
     }
     if (t.type !== 'radio') return;
@@ -2928,6 +2975,8 @@ function renderPlaceGrid() {
     : '';
   renderCoopResult();
   renderTeamPlaces();
+  renderExpansionPicker(); // whose expansions are on the table depends on who plays, and so does what there is to pick
+  renderSetupPicker();
   renderRolePickers();
   renderTurnList();
   updatePlaces();
@@ -3078,38 +3127,65 @@ function bindTurnList(list) {
   });
 }
 
-/** The expansions to pick from for the game being recorded: your copy's first, then other copies' (it may have been their
- * box), and any the recorded game being edited already has. Yours start ticked (without a copy: the first one's).
- * own: how many are yours. */
-function draftExpansions() {
-  const game = gameById(draft.gameId);
-  const start = expansionsOf(game);
-  const others = dbRows() ? (game?.copyDetails ?? []).flatMap((d) => d.expansions ?? []) : [];
-  const before = state.data.games.find((g) => g.id === state.editingRecord?.id);
-  const offered = [...start, ...others, ...((before?.gameId === draft.gameId && before.expansions) || [])].filter((e, i, all) => all.findIndex((x) => sameName(x, e)) === i);
-  const has = !dbRows() || (game && ownersOf(game).includes(myPerson()));
-  return { offered, used: draft.expansions ?? start, own: has ? start.length : 0 };
+/** The expansions of the game being recorded. here: in play, as someone at the table has them (or, when nobody has the
+ * game, whoever's it is), they were put on the table by hand, or something from them is picked. What those add can be
+ * picked. plain: the ones that add nothing to pick, to tick. others: nobody's here, to put on the table. */
+function draftBoxes() {
+  const game = sharedGame(draft.gameId);
+  const table = [myPerson(), ...draftPlaying().map((p) => p.id)];
+  const has = (b) => {
+    if (!dbRows()) return boxNamed(game.expansions ?? [], b);
+    if (!ownersOf(game).some((id) => table.includes(id))) return true;
+    return (game.copyDetails ?? []).some((d) => d.owners.some((id) => table.includes(id)) && boxNamed(d.expansions ?? [], b));
+  };
+  const picked = (b) => Object.values(draft.roles).some((x) => b.roles?.includes(x)) || Object.entries(draft.setup).some(([label, v]) => b.setup?.[label]?.includes(v));
+  const gone = draft.expansions.filter((name) => !boxesOf(game).some((b) => sameName(b.name, name))).map((name) => ({ name })); // noted on an older game
+  const all = [...boxesOf(game), ...gone];
+  const here = all.filter((b) => boxNamed([...draft.boxes, ...draft.expansions], b) || picked(b) || (!gone.includes(b) && has(b)));
+  return { here, plain: here.filter((b) => !addsChoices(b)), others: all.filter((b) => !here.includes(b)) };
 }
-/** Expansions for the chosen game, yours ticked unless unticked for this session. */
+/** Expansions for the chosen game: tick those that add nothing to pick; for the others it says which ones were needed. */
 function renderExpansionPicker() {
   const box = $('#expansion-picker');
   if (!box) return;
-  const { offered, used, own } = draftExpansions();
-  if (!offered.length) {
-    box.innerHTML = '';
-    return;
-  }
-  box.innerHTML = `<fieldset class="plain exp-pick">
-    <legend>Expansions used</legend>
-    <div class="owner-options">${offered
+  const { plain, others } = draftBoxes();
+  const more = others.length
+    ? `<p class="muted small box-more">Someone else’s expansion on the table? ${others.map((b) => `<button type="button" class="link-btn" data-action="box-on-table" data-id="${esc(b.name)}">+ ${esc(b.name)}</button>`).join(' ')}</p>`
+    : '';
+  box.innerHTML = plain.length
+    ? `<fieldset class="plain exp-pick">
+    <legend>Expansions played with</legend>
+    <div class="owner-options">${plain
       .map(
-        (e) => `<label class="owner-opt"><input type="checkbox" data-role="expansion" value="${esc(e)}" ${used.includes(e) ? 'checked' : ''}><span>${esc(e)}</span></label>`
+        (b) => `<label class="owner-opt box-tick"><input type="checkbox" data-role="expansion" value="${esc(b.name)}" ${boxNamed(draft.expansions, b) ? 'checked' : ''}>${boxThumbHTML(b)}<span>${esc(b.name)}</span></label>`
       )
-      .join('')}</div>
-    <p class="muted small">${
-      !own ? 'Tick what you played with.' : own < offered.length ? 'Yours are ticked; the rest are other people’s. Tick what you played with.' : 'Everything you own is ticked. Untick what you didn’t play with.'
-    }</p>
-  </fieldset>`;
+      .join('')}</div>${more}
+  </fieldset>`
+    : more;
+  renderNeededBoxes();
+}
+/** "Played with Riverfolk & Underworld": the expansions that what's picked comes from. */
+function renderNeededBoxes() {
+  const el = $('#boxes-needed');
+  if (!el) return;
+  const needed = playedBoxes(draftRecord()).filter((name) => boxesOf(sharedGame(draft.gameId)).some((b) => sameName(b.name, name) && addsChoices(b)));
+  el.textContent = needed.length ? `Played with ${joinNames(needed)}.` : '';
+}
+/** What's picked so far, as far as it says which expansions were used. */
+function draftRecord() {
+  const game = sharedGame(draft.gameId);
+  const setup = Object.fromEntries(setupOf(game).filter((c) => c.options.includes(draft.setup[c.label])).map((c) => [c.label, draft.setup[c.label]]));
+  const results = draftPlaying().map((p) => ({ role: rolesOf(game).includes(draft.roles[p.id]) ? draft.roles[p.id] : undefined }));
+  return { gameId: draft.gameId, results, setup, expansions: draft.expansions };
+}
+/** The choices in a list: the game's own first, then what each expansion in play adds, under its name. */
+function choicesHTML(game, names, boxOf, current) {
+  const { here } = draftBoxes();
+  const option = (x) => `<option value="${esc(x)}" ${x === current ? 'selected' : ''}>${esc(x)}</option>`;
+  const own = names.filter((x) => !boxOf(x));
+  const groups = here.map((b) => [b.name, names.filter((x) => boxOf(x)?.id === b.id)]).filter(([, list]) => list.length);
+  if (!groups.length) return own.map(option).join('');
+  return [...(own.length ? [[game.name, own]] : []), ...groups].map(([label, list]) => `<optgroup label="${esc(label)}">${list.map(option).join('')}</optgroup>`).join('');
 }
 
 /** Scenario-driven games: the campaign (if the game has them) and a grid of numbers to tap: the scenarios played
@@ -3165,7 +3241,8 @@ function renderScenarioHint() {
 function renderSetupPicker() {
   const box = $('#setup-picker');
   if (!box) return;
-  const choices = setupOf(gameById(draft.gameId));
+  const game = gameById(draft.gameId);
+  const choices = setupOf(game);
   box.innerHTML = choices.length
     ? `<fieldset class="plain setup-pick">
         <legend>Game setup</legend>
@@ -3174,7 +3251,7 @@ function renderSetupPicker() {
             (c) => `<label class="field"><span>${esc(c.label)}</span>
               <select data-role="setup" data-label="${esc(c.label)}">
                 <option value="">Choose…</option>
-                ${c.options.map((o) => `<option value="${esc(o)}" ${draft.setup[c.label] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+                ${choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), draft.setup[c.label])}
               </select></label>`
           )
           .join('')}</div>
@@ -3197,7 +3274,7 @@ function renderRolePickers() {
     const current = draft.roles[pid] ?? '';
     slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
       <option value="">${esc(label)}…</option>
-      ${roles.map((r) => `<option value="${esc(r)}" ${r === current ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+      ${choicesHTML(game, roles, (r) => roleBox(game, r), current)}
     </select>`;
   });
 }
@@ -3317,9 +3394,6 @@ async function saveRecord() {
     const score = draft.coopScore === '' ? null : Number(draft.coopScore);
     record.coop = draftCompletes() ? { won: true } : { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
   }
-  const picked = draftExpansions();
-  const used = picked.offered.filter((e) => picked.used.includes(e));
-  if (used.length) record.expansions = used;
   const setup = {};
   for (const c of setupOf(gameById(draft.gameId))) if (c.options.includes(draft.setup[c.label])) setup[c.label] = draft.setup[c.label];
   const played = gameById(draft.gameId);
@@ -3330,6 +3404,8 @@ async function saveRecord() {
     groupPlan = { choice: draft.campaign, name: draft.campaignName.trim(), players: record.results.map((r) => r.playerId) };
   }
   if (Object.keys(setup).length) record.setup = setup;
+  const used = playedBoxes({ ...record, expansions: draft.expansions });
+  if (used.length) record.expansions = used;
   if (draft.notes.trim()) record.notes = draft.notes.trim();
 
   const name = gameName(record.gameId);
@@ -3434,6 +3510,7 @@ function editResult(id) {
     coopWon: game.coop ? game.coop.won : null,
     coopScore: game.coop?.score ?? '',
     expansions: [...(game.expansions ?? [])],
+    boxes: [],
     roles: Object.fromEntries(game.results.filter((r) => r.role).map((r) => [r.playerId, r.role])),
     turnsOn: game.results.some((r) => r.turn),
     turnOrder: game.results.filter((r) => r.turn).sort((a, b) => a.turn - b.turn).map((r) => r.playerId),
@@ -3564,7 +3641,7 @@ function historyCardHTML(game, t, upTo) {
     scenarioList(game).length && !(isScenarioSession(game) && game.coop.won)
       ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), scenarioList(game)))}</span>`
       : '';
-  const choices = also + scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
+  const choices = also + scenario + setupChips(game.setup) + expansionChips(playedBoxes(game));
 
   return `<article class="card game-card" ${accentOf(game.gameId)}>
     <header class="game-card-head">
@@ -4000,10 +4077,12 @@ function renderLibrary(root, { owner = null } = {}) {
   );
 }
 
-function playerRange(g) {
-  if (g.minPlayers && g.maxPlayers) return g.minPlayers === g.maxPlayers ? `${g.minPlayers} players` : `${g.minPlayers}–${g.maxPlayers} players`;
+/** "2–4 players"; with these expansions (names), maybe more. */
+function playerRange(g, expansions = []) {
+  const max = mostPlayers(g, expansions);
+  if (g.minPlayers && max) return g.minPlayers === max ? `${max} players` : `${g.minPlayers}–${max} players`;
   if (g.minPlayers) return `${g.minPlayers}+ players`;
-  if (g.maxPlayers) return `up to ${g.maxPlayers} players`;
+  if (max) return `up to ${max} players`;
   return '';
 }
 
@@ -4484,10 +4563,18 @@ function gameThumbHTML(g) {
   return `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`;
 }
 
+/** The expansions that are in this library: their boxes. */
+function ownBoxesHTML(g) {
+  const own = boxesOf(g).filter((b) => boxNamed(expansionsOf(g), b));
+  return own.length
+    ? `<div class="exp-line"><span class="exp-label">Expansions</span><ul class="box-row">${own.map((b) => `<li>${boxThumbHTML(b)}<span>${esc(b.name)}</span></li>`).join('')}</ul></div>`
+    : '';
+}
+
 /** A game's card: picture, facts, owners, expansions, standings and stats. sub: inside its family's card. */
 function gameCardHTML(g, s, { sub = false } = {}) {
   const copies = copiesOf(g);
-  const players = playerRange(g);
+  const players = playerRange(g, expansionsOf(g));
   const card = isCardGame(g);
   const chips = [
     players,
@@ -4509,7 +4596,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
           ${card ? knownByHTML(g) : copies.length ? ownersHTML(copies, g) : ''}
         </div>
       </header>
-      ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
+      ${ownBoxesHTML(g)}
       ${personalOf(g).notes ? `<p class="lib-notes">${esc(personalOf(g).notes)}</p>` : ''}
       ${scenarioBoxHTML(g)}
       ${inMyLibrary() ? '' : gameBoardHTML(s, g) + sideStatsHTML(s.games) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games) + setupStatsHTML(s.games)}
@@ -4556,16 +4643,16 @@ document.addEventListener(
   'error',
   (e) => {
     const img = e.target;
-    if (img instanceof HTMLImageElement && img.classList.contains('lib-img')) img.outerHTML = thumbFallback(img.dataset.name);
+    if (img instanceof HTMLImageElement && img.matches('.lib-img, .box-img')) img.outerHTML = thumbFallback(img.dataset.name);
   },
   true
 );
 
 /** Shrink a photo or downloaded picture to a small JPEG data URL so it fits in the data file, without the white margins
  * shop pictures often put around the box (so the box shows as it is). */
-async function shrinkImage(file) {
+async function shrinkImage(file, max = IMAGE_MAX_PX) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, IMAGE_MAX_PX / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
   const { canvas } = trimmedCanvas(bitmap, Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
   bitmap.close?.();
   return canvas.toDataURL('image/jpeg', 0.82);
@@ -4736,7 +4823,7 @@ function updateSectionCounts() {
   const texts = {
     rules: rules.length ? ` · ${rules.join(', ')}` : '',
     family: family ? ` · ${family}` : '',
-    expansions: count(readList(editorFor('expansion')).names.length, 'expansion'),
+    expansions: dialogBoxes.length + (typedBox() ? 1 : 0) ? ` · ${dialogBoxes.length + (typedBox() ? 1 : 0)}` : '',
     roles: count(roles, roleWord),
     setup: count(readSetup().choices.length, 'choice'),
     scenarios: count(scenarios, scenarioWord),
@@ -4752,6 +4839,7 @@ $('#rules-section').addEventListener('change', (e) => {
   dialogTouched();
 });
 const dialogTouched = () => {
+  boxesFollowLists();
   updateSectionCounts();
   updateVoteNote();
 };
@@ -4763,7 +4851,7 @@ const ADD_FIRST = {
   'setup-section': () => !$('#setup-list .setup-choice') && addSetupChoice().querySelector('.setup-label'),
   'scenario-section': () => !$('#game-form').elements.scenarioCount.value && $('#game-form').elements.scenarioLabel,
   'family-section': () => !$('#game-form').elements.family.value && $('#game-form').elements.family,
-  'exp-section': () => !readList(editorFor('expansion')).names.length && $('#exp-new'),
+  'exp-section': () => !dialogBoxes.length && $('#exp-new'),
 };
 document.querySelectorAll('.plus-section > summary').forEach((el) =>
   el.addEventListener('click', (e) => {
@@ -4840,8 +4928,13 @@ function closePictureSearch() {
   $('#picture-status').textContent = '';
 }
 
-function openPictureSearch() {
-  const name = $('#game-form').elements.name.value.trim();
+/** box: the expansion to find a picture for (then the search opens there); without: the game. */
+function openPictureSearch(box = null) {
+  const game = $('#game-form').elements.name.value.trim();
+  pictureBox = box;
+  const home = box ? document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-search`) : $('#picture-home');
+  home.append($('#picture-search'));
+  const name = box && game ? `${game} ${dialogBoxes.find((b) => b.id === box).name}` : game;
   if (!name) {
     toast('Type the game’s name first.', 'error');
     $('#game-form').elements.name.focus();
@@ -4898,10 +4991,13 @@ async function choosePicture(button) {
   button.classList.add('loading');
   try {
     // Keep our own small copy, so the picture can't disappear from the site later.
-    setDialogImage(await shrinkImage(await downloadPicture(picture.url)), picture.credit);
+    const file = await downloadPicture(picture.url);
+    if (pictureBox) return setBoxPicture(pictureBox, await shrinkImage(file, BOX_MAX_PX), picture.credit);
+    setDialogImage(await shrinkImage(file), picture.credit);
     $('#image-url').value = '';
   } catch {
     // Couldn't copy it: fall back to linking to it.
+    if (pictureBox) return setBoxPicture(pictureBox, picture.url, picture.credit);
     $('#image-url').value = picture.url;
     setDialogImage(picture.url, picture.credit);
   } finally {
@@ -4909,8 +5005,13 @@ async function choosePicture(button) {
   }
 }
 
-async function useImageFile(file) {
+/** box: the expansion it's for; without: the game. */
+async function useImageFile(file, box = null) {
   try {
+    if (box) {
+      setBoxPicture(box, await shrinkImage(file, BOX_MAX_PX));
+      return true;
+    }
     setDialogImage(await shrinkImage(file));
     $('#image-url').value = '';
     return true;
@@ -4921,7 +5022,7 @@ async function useImageFile(file) {
 }
 
 /** Paste a picture copied from anywhere (e.g. long-press → Copy in a web image search). */
-async function pastePicture() {
+async function pastePicture(box = null) {
   if (!navigator.clipboard?.read) {
     toast('This browser can’t paste pictures from a button. Long-press the link box and choose Paste.', 'error');
     return;
@@ -4930,12 +5031,13 @@ async function pastePicture() {
     const items = await navigator.clipboard.read();
     for (const item of items) {
       const type = item.types.find((t) => t.startsWith('image/'));
-      if (type) return void (await useImageFile(await item.getType(type)));
+      if (type) return void (await useImageFile(await item.getType(type), box));
     }
     for (const item of items) {
       if (!item.types.includes('text/plain')) continue;
       const text = (await (await item.getType('text/plain')).text()).trim();
       if (/^https?:\/\//.test(text)) {
+        if (box) return setBoxPicture(box, text);
         $('#image-url').value = text;
         return setDialogImage(text);
       }
@@ -4946,9 +5048,8 @@ async function pastePicture() {
   }
 }
 
-/* ---------- Name lists in the dialog: expansions, player roles, setup options ---------- */
+/* ---------- Name lists in the dialog: player roles, setup options ---------- */
 const NAME_LISTS = {
-  expansion: { list: '#exp-list', input: '#exp-new', what: 'expansion' },
   role: { list: '#role-list', input: '#role-new', what: 'role' },
 };
 const editorFor = (kind) => ({ list: $(NAME_LISTS[kind].list), input: $(NAME_LISTS[kind].input), what: NAME_LISTS[kind].what });
@@ -4960,17 +5061,19 @@ function editorOf(el) {
   return { list: choice.querySelector('.setup-options'), input: choice.querySelector('.setup-new'), what: 'option' };
 }
 
-function addListRow(editor, name, original = '') {
+/** box: the id of the expansion it comes with, if any. */
+function addListRow(editor, name, original = '', box = '') {
   const li = document.createElement('li');
-  li.innerHTML = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name">
+  li.dataset.box = box;
+  li.innerHTML = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name"><span class="row-box"></span>
     <button type="button" class="icon-btn" data-action="remove-list-item" aria-label="Remove ${esc(name)}">✕</button>`;
   editor.list.append(li);
 }
 
-function loadList(editor, names) {
+function loadList(editor, names, boxOf = () => '') {
   editor.list.innerHTML = '';
   editor.input.value = '';
-  for (const n of names) addListRow(editor, n, n);
+  for (const n of names) addListRow(editor, n, n, boxOf(n));
 }
 
 function addFromInput(editor) {
@@ -4985,6 +5088,7 @@ function addFromInput(editor) {
   addListRow(editor, name);
   input.value = '';
   input.focus();
+  dialogTouched();
 }
 
 /** A list's names, the first duplicate (if any), and which existing names were renamed. */
@@ -5000,7 +5104,7 @@ function readList(editor) {
 }
 
 /* ---------- Game setup choices in the dialog (e.g. Root's map) ---------- */
-function addSetupChoice(label = '', options = []) {
+function addSetupChoice(label = '', options = [], boxOf = () => '') {
   const div = document.createElement('div');
   div.className = 'setup-choice';
   div.dataset.originalLabel = label;
@@ -5016,7 +5120,7 @@ function addSetupChoice(label = '', options = []) {
     </div>`;
   $('#setup-list').append(div);
   const editor = editorOf(div);
-  for (const o of options) addListRow(editor, o, o);
+  for (const o of options) addListRow(editor, o, o, boxOf(o));
   return div;
 }
 
@@ -5043,6 +5147,202 @@ function readSetup() {
   }
   return { choices, renamedLabels, renamedOptions, problem };
 }
+
+/* ---------- Expansions in the dialog ----------
+   Which there are, each with its picture and what it adds, the same for everyone; and which of them are in this copy's
+   box. What one adds is marked on the lists above it (a role's or option's row knows its expansion: data-box). */
+let dialogBoxes = []; // [{ id, name, image, credit, players, was: its name when the dialog opened }]
+let ownBoxes = new Set(); // the ids of those in the box
+let openBox = null; // the one unfolded in the list
+let pictureBox = null; // the expansion a picture is being picked for; null: the game itself
+
+/** What an expansion can add to: the lists there are, each as { kind: '' for the roles or the setup choice's name, what, rows }. */
+function boxLists() {
+  const rows = (list) => [...list.children].map((li) => ({ li, name: li.querySelector('input').value.trim() })).filter((x) => x.name);
+  const roles = { kind: '', what: $('#role-label').value.trim() || 'Faction', list: $('#role-list'), rows: rows($('#role-list')) };
+  const setup = [...document.querySelectorAll('#setup-list .setup-choice')].map((div) => {
+    const list = div.querySelector('.setup-options');
+    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list) };
+  });
+  return [...(roles.rows.length ? [roles] : []), ...setup.filter((x) => x.kind && x.rows.length).map((x) => ({ ...x, what: x.kind }))];
+}
+const typedBox = () => $('#exp-new').value.trim(); // typed but "Add" not tapped yet
+/** The expansions as they're saved: `boxes`, with what each adds; the names of the ones in the box; what was renamed. */
+function readBoxes() {
+  const typed = typedBox();
+  const all = [...dialogBoxes, ...(typed ? [{ id: 'xtyped', name: typed }] : [])].map((b) => ({ ...b, name: b.name.trim() })).filter((b) => b.name);
+  const lists = boxLists();
+  const boxes = all.map(({ id, name, image, credit, players }) => {
+    const from = (list) => list.rows.filter((x) => x.li.dataset.box === id).map((x) => x.name);
+    const roles = lists.filter((l) => !l.kind).flatMap(from);
+    const setup = Object.fromEntries(lists.filter((l) => l.kind).map((l) => [l.kind, from(l)]).filter(([, options]) => options.length));
+    return {
+      id: id === 'xtyped' ? store.newId('x') : id,
+      name,
+      ...(image && { image, ...(credit && { credit }) }),
+      ...(roles.length && { roles }),
+      ...(Object.keys(setup).length && { setup }),
+      ...(players && { players }),
+    };
+  });
+  return {
+    boxes,
+    owned: all.filter((b) => b.id === 'xtyped' || ownBoxes.has(b.id)),
+    duplicate: all.map((b) => b.name).find((n, i, names) => names.findIndex((m) => sameName(m, n)) !== i),
+    renamed: new Map(all.filter((b) => b.was && b.was !== b.name).map((b) => [b.was, b.name])),
+  };
+}
+/** "2 factions · 1 map · up to 6 players": what an expansion adds. */
+function boxAddsText(box) {
+  const counts = boxLists().map((l) => [l.rows.filter((x) => x.li.dataset.box === box.id).length, l.what.toLowerCase()]);
+  return [...counts.filter(([n]) => n).map(([n, what]) => plural(n, what)), box.players ? `up to ${plural(box.players, 'player')}` : ''].filter(Boolean).join(' · ');
+}
+function renderBoxes() {
+  const panel = $('#picture-search'); // it may be open inside one: put it back first
+  if ($('#box-list').contains(panel)) {
+    closePictureSearch();
+    $('#picture-home').append(panel);
+    pictureBox = null;
+  }
+  const lists = boxLists();
+  const adds = (b) =>
+    lists
+      .map((l) => {
+        const free = l.rows.filter((x) => !x.li.dataset.box || x.li.dataset.box === b.id); // the rest come with another one
+        return `<p class="exp-label">${esc(l.what)}</p>
+          <div class="owner-options">${free
+            .map((x) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" data-box-adds="${esc(l.kind)}" value="${esc(x.name)}" ${x.li.dataset.box === b.id ? 'checked' : ''}><span>${esc(x.name)}</span></label>`)
+            .join('')}<button type="button" class="link-btn" data-action="box-new" aria-label="Another ${esc(l.what.toLowerCase())} from ${esc(b.name)}">+ new</button></div>
+          <div class="inline-add" hidden><input class="box-new" data-kind="${esc(l.kind)}" maxlength="60" autocomplete="off" placeholder="Another ${esc(l.what.toLowerCase())}" aria-label="Another ${esc(l.what.toLowerCase())} from ${esc(b.name)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
+      })
+      .join('');
+  $('#box-list').innerHTML = dialogBoxes
+    .map(
+      (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
+        <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxAddsText(b)) || 'Tap for its picture and what it adds'}</small></span></summary>
+        <div class="box-body">
+          <label class="field beside"><span>Name</span><input data-box-field="name" value="${esc(b.name)}" maxlength="60" autocomplete="off"></label>
+          <div class="btn-row tight">
+            <button type="button" class="btn small" data-action="box-find">${b.image ? 'Other picture' : 'Find a picture'}</button>
+            <label class="btn small">Upload<input type="file" class="visually-hidden" data-box-field="file" accept="image/*"></label>
+            <button type="button" class="btn small" data-action="box-paste">Paste</button>
+          </div>
+          <div class="box-search"></div>
+          ${lists.length ? `<p class="muted small">Tap what comes in this box:</p>${adds(b)}` : '<p class="muted small">Does it add factions, maps…? Put those under Player roles or Game setup first, then say here which come with it.</p>'}
+          <label class="field beside box-players"><span>Players, up to</span><input type="number" data-box-field="players" value="${b.players ?? ''}" min="1" max="30" inputmode="numeric" placeholder="as before"></label>
+          <button type="button" class="link-btn danger" data-action="box-remove">Remove ${esc(b.name)}</button>
+        </div>
+      </details>`
+    )
+    .join('');
+  $('#own-boxes').hidden = !dialogBoxes.length;
+  $('#own-box-options').innerHTML = dialogBoxes
+    .map((b) => `<label class="owner-opt box-tick"><input type="checkbox" data-own-box="${esc(b.id)}" ${ownBoxes.has(b.id) ? 'checked' : ''}>${boxThumbHTML(b)}<span>${esc(b.name)}</span></label>`)
+    .join('');
+  // On the lists of roles and options: which expansion each comes with.
+  for (const li of document.querySelectorAll('#role-list li, #setup-list .setup-options li')) {
+    li.querySelector('.row-box').textContent = dialogBoxes.find((b) => b.id === li.dataset.box)?.name ?? '';
+  }
+  boxListsShown = boxListsNow();
+}
+/** The lists above changed (a role added, renamed, removed): so did what an expansion can add. */
+let boxListsShown = '';
+const boxListsNow = () => JSON.stringify(boxLists().map((l) => [l.kind, l.what, l.rows.map((x) => x.name)]));
+function boxesFollowLists() {
+  if (boxListsNow() !== boxListsShown && !$('#box-list').contains(document.activeElement)) renderBoxes();
+}
+function loadBoxes(game, own) {
+  dialogBoxes = boxesOf(game).map(({ id, name, image, credit, players }) => ({ id, name, image, credit, players, was: name }));
+  ownBoxes = new Set(dialogBoxes.filter((b) => boxNamed(own, b)).map((b) => b.id));
+  openBox = null;
+  $('#exp-new').value = '';
+  renderBoxes();
+}
+function addBox() {
+  const name = typedBox();
+  const input = $('#exp-new');
+  if (!name) return input.focus();
+  input.value = '';
+  if (dialogBoxes.some((b) => sameName(b.name, name))) {
+    toast(`${name} is already on the list.`, 'error');
+  } else {
+    const id = store.newId('x');
+    dialogBoxes.push({ id, name });
+    ownBoxes.add(id); // most likely added because it's in the box (only saved where there's a copy)
+    renderBoxes();
+    dialogTouched();
+  }
+  input.focus();
+}
+/** Another faction or map that comes with this expansion: onto its list too. */
+function addToBox(input) {
+  const name = input.value.trim();
+  const { box } = input.closest('.box-item').dataset;
+  if (!name) return input.focus();
+  const { kind } = input.dataset;
+  const list = boxLists().find((l) => l.kind === kind);
+  const there = list.rows.find((x) => sameName(x.name, name));
+  if (there) {
+    const other = dialogBoxes.find((b) => b.id === there.li.dataset.box && b.id !== box);
+    if (other) return toast(`${there.name} comes with ${other.name}.`, 'error');
+    there.li.dataset.box = box;
+  } else addListRow({ list: list.list, what: kind ? 'option' : 'role' }, name, '', box);
+  renderBoxes();
+  dialogTouched();
+  typeNew(document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-new[data-kind="${CSS.escape(kind)}"]`)); // maybe one more
+}
+/** "+ new": the box to type it in. */
+function typeNew(input) {
+  input.closest('.inline-add').hidden = false;
+  input.focus();
+}
+function setBoxPicture(id, image, credit = '') {
+  const box = dialogBoxes.find((b) => b.id === id);
+  if (!box) return;
+  Object.assign(box, { image, credit });
+  renderBoxes();
+  dialogTouched();
+}
+$('#box-list').addEventListener('click', (e) => {
+  const summary = e.target.closest('.box-item > summary');
+  if (!summary) return;
+  e.preventDefault(); // opened here: the one that was open folds, and what this one can add is up to date
+  const { box } = summary.parentElement.dataset;
+  openBox = openBox === box ? null : box;
+  renderBoxes();
+  document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] > summary`)?.focus();
+});
+// As it's typed, so it's never lost to a picture that arrives meanwhile.
+$('#box-list').addEventListener('input', (e) => {
+  const box = dialogBoxes.find((b) => b.id === e.target.closest('.box-item')?.dataset.box);
+  const { boxField } = e.target.dataset;
+  if (!box) return;
+  if (boxField === 'name') box.name = e.target.value.trim() || box.name;
+  if (boxField === 'players') box.players = e.target.value ? Math.min(30, Math.max(1, Math.round(Number(e.target.value)))) : undefined;
+});
+$('#box-list').addEventListener('change', async (e) => {
+  const t = e.target;
+  const id = t.closest('.box-item')?.dataset.box;
+  const box = dialogBoxes.find((b) => b.id === id);
+  if (!box) return;
+  if ('boxAdds' in t.dataset) {
+    const row = boxLists().find((l) => l.kind === t.dataset.boxAdds)?.rows.find((x) => x.name === t.value);
+    if (row) row.li.dataset.box = t.checked ? id : '';
+    t.closest('.box-item').querySelector('summary small').textContent = boxAddsText(box) || 'Tap for its picture and what it adds';
+    row.li.querySelector('.row-box').textContent = t.checked ? box.name : '';
+  } else if (t.dataset.boxField === 'name') {
+    renderBoxes();
+  } else if (t.dataset.boxField === 'players') {
+    t.closest('.box-item').querySelector('summary small').textContent = boxAddsText(box) || 'Tap for its picture and what it adds';
+  } else if (t.dataset.boxField === 'file' && t.files[0]) {
+    await useImageFile(t.files[0], id);
+  }
+  dialogTouched();
+});
+$('#own-box-options').addEventListener('change', (e) => {
+  const id = e.target.dataset.ownBox;
+  if (id) ownBoxes[e.target.checked ? 'add' : 'delete'](id);
+});
 
 function updateRolePlaceholder() {
   const label = $('#role-label').value.trim() || 'Faction';
@@ -5124,7 +5424,7 @@ function setDialogKind(kind) {
   const form = $('#game-form');
   form.dataset.kind = kind;
   form.elements.kind.value = kind;
-  form.elements.notes.placeholder = kind === 'cards' ? 'Rules, scoring, house rules…' : 'Expansions, house rules, missing pieces…';
+  form.elements.notes.placeholder = kind === 'cards' ? 'Rules, scoring, house rules…' : 'House rules, missing pieces…';
   if (!state.editingGameId) $('#game-dialog-title').textContent = kind === 'cards' ? 'Add a card game' : 'Add a game';
 }
 
@@ -5182,13 +5482,13 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
   setDialogImage(image, game?.imageCredit ?? '');
   closePictureSearch();
-  loadList(editorFor('expansion'), own.expansions ?? []);
-  loadList(editorFor('role'), rolesOf(game));
+  loadList(editorFor('role'), rolesOf(game), (x) => roleBox(game, x)?.id ?? '');
   $('#setup-list').innerHTML = '';
-  for (const c of setupOf(game)) addSetupChoice(c.label, c.options);
+  for (const c of setupOf(game)) addSetupChoice(c.label, c.options, (o) => optionBox(game, c.label, o)?.id ?? '');
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
+  loadBoxes(game, own.expansions ?? []);
   $('#roles-section').open = false;
   $('#family-section').open = false;
   $('#exp-section').open = false;
@@ -5241,8 +5541,31 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
 const FACT_NAMES = {
   name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
   coop: 'Cooperative', team_size: 'Players per team', sides: 'Two sides', winner_only: 'Losers unranked', can_lose: 'Everyone can lose', low_wins: 'Lowest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
-  role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
+  role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', boxes: 'Expansions', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
 };
+/** What changes in a game's expansions: "add Homeland (Lilypad Diaspora, Marsh)", "Underworld: remove Lake, new picture". */
+function boxChangesHTML(from, to) {
+  const adds = (b) => [...(b.roles ?? []), ...Object.values(b.setup ?? {}).flat()];
+  const pic = (b) => (b.image ? ` <img class="rq-pic" src="${esc(b.image)}" alt="its picture">` : '');
+  const lines = [
+    ...to.filter((b) => !from.some((x) => x.id === b.id)).map((b) => `add <strong>${esc(b.name)}</strong>${adds(b).length ? ` (${esc(adds(b).join(', '))})` : ''}${pic(b)}`),
+    ...from.filter((b) => !to.some((x) => x.id === b.id)).map((b) => `remove <strong>${esc(b.name)}</strong>`),
+    ...to.flatMap((b) => {
+      const was = from.find((x) => x.id === b.id);
+      if (!was) return [];
+      const [plus, minus] = [adds(b).filter((x) => !adds(was).includes(x)), adds(was).filter((x) => !adds(b).includes(x))];
+      const what = [
+        was.name !== b.name ? `now called ${esc(b.name)}` : '',
+        plus.length ? `add ${esc(plus.join(', '))}` : '',
+        minus.length ? `without ${esc(minus.join(', '))}` : '',
+        (was.players ?? 0) !== (b.players ?? 0) ? (b.players ? `up to ${plural(b.players, 'player')}` : 'no more players than before') : '',
+        was.image !== b.image ? (b.image ? `new picture${pic(b)}` : 'no picture') : '',
+      ].filter(Boolean);
+      return what.length ? [`<strong>${esc(was.name)}</strong>: ${what.join(', ')}`] : [];
+    }),
+  ];
+  return lines.join('; ') || 'their order';
+}
 /** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
 function changeListHTML(changes, was) {
   const text = (col, v) => {
@@ -5256,6 +5579,7 @@ function changeListHTML(changes, was) {
   const row = (col) => {
     const [from, to] = [was?.[col], changes[col]];
     if (col === 'image') return to ? `<img class="rq-pic" src="${esc(to)}" alt="the new picture">` : 'none';
+    if (col === 'boxes') return boxChangesHTML(from ?? [], to ?? []);
     if (col === 'roles' && from?.length && to?.length) {
       // A list: what comes and goes.
       const [plus, minus] = [to.filter((x) => !from.includes(x)), from.filter((x) => !to.includes(x))];
@@ -5290,7 +5614,7 @@ function updateVoteNote() {
  * all of it goes to a vote, what was missing too. */
 function forVote(game, fields) {
   if (!dbRows() || mayChange(game) || isCardGame(game)) return null;
-  const split = splitFacts(game, fields);
+  const split = splitFacts({ ...game, boxes: boxesOf(game) }, fields);
   return dialogMode === 'propose' ? { ...split, missing: {}, changes: { ...split.missing, ...split.changes } } : split;
 }
 
@@ -5473,7 +5797,7 @@ async function sendSuggestion(gameId, name) {
 function readGameDialog() {
   const f = $('#game-form').elements;
   const num = (el) => (el.value === '' ? undefined : Math.max(1, Math.round(Number(el.value))));
-  const expansions = readList(editorFor('expansion'));
+  const expansions = readBoxes();
   const roles = readList(editorFor('role'));
   const setup = readSetup();
   const typedLink = f.imageUrl.value.trim();
@@ -5498,7 +5822,8 @@ function readGameDialog() {
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
-    expansions: cards ? [] : expansions.names,
+    boxes: cards ? [] : expansions.boxes,
+    expansions: cards ? [] : expansions.owned.map((b) => b.name),
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
     setup: setup.choices,
@@ -5562,6 +5887,9 @@ async function saveGameFromDialog() {
   // In the shared database a board game's notes, expansions and colour are the copy's own, not everyone's. A card game
   // others know too stays as it is: what's different is this player's own version.
   let ownVersion = false;
+  const split = editing && !cards ? forVote(editing, fields) : null;
+  // An expansion whose new name is still to be voted on: on your copy it's what it was.
+  const ownedNames = expansions.owned.map((b) => (split?.keep.includes('boxes') && b.was) || b.name);
   if (dbRows()) {
     const { notes, color } = fields;
     if (cards) {
@@ -5577,12 +5905,11 @@ async function saveGameFromDialog() {
       }
       if (plan) {
         const others = (editing?.copyDetails ?? []).filter((d) => !d.owners.includes(dialogOwner));
-        fields.copyDetails = [...others, { owners: plan.mine, expansions: expansions.names, notes, color }];
+        fields.copyDetails = [...others, { owners: plan.mine, expansions: ownedNames, notes, color }];
       }
     }
   }
   // Others have it too: what you changed about the game goes to a vote, what was missing is saved with the rest.
-  const split = editing ? forVote(editing, fields) : null;
   const voting = split && Object.keys(split.changes).length > 0;
   if (voting) for (const key of split.keep) fields[key] = editing[key];
 
@@ -5608,7 +5935,7 @@ async function saveGameFromDialog() {
     const sideNames = new Map((!split?.keep.includes('sides') && sidesOf(editing) && fields.sides ? sidesOf(editing) : []).map((was, i) => [was, fields.sides[i]]));
     for (const record of data.games) {
       if (record.gameId !== id || (dbRows() && !canEditPlay(record))) continue;
-      if (record.expansions && expansions.renamed.size) record.expansions = record.expansions.map((e) => expansions.renamed.get(e) ?? e);
+      if (record.expansions && expansions.renamed.size && !split?.keep.includes('boxes')) record.expansions = record.expansions.map((e) => expansions.renamed.get(e) ?? e);
       for (const r of record.results) if (sideNames.has(r.team)) r.team = sideNames.get(r.team);
       if (renames.roles && roles.renamed.size) for (const r of record.results) if (r.role && roles.renamed.has(r.role)) r.role = roles.renamed.get(r.role);
       if (renames.setup && record.setup && (setup.renamedLabels.size || setup.renamedOptions.size)) {
@@ -5644,7 +5971,8 @@ async function saveGameFromDialog() {
   if (backToRecord) {
     draft.gameId = id;
     resetDraftScenarios();
-    draft.expansions = null;
+    draft.expansions = [];
+    draft.boxes = [];
     draft.roles = {};
     draft.setup = {};
     location.hash = '#record';
@@ -6583,13 +6911,16 @@ function tonightGames(coming, { time, cards }) {
       : !copies.length
         ? 'nobody coming owns it'
         : '';
-    const fits = (!g.minPlayers || n >= g.minPlayers) && (!g.maxPlayers || n <= g.maxPlayers);
+    const boxes = dbRows() ? copies.flatMap((copy) => copyDetailOf(g, copy)?.expansions ?? []) : expansionsOf(g); // brought along
+    const most = mostPlayers(g, boxes);
+    const fits = (!g.minPlayers || n >= g.minPlayers) && (!most || n <= most);
     const tooLong = time && g.playTime > time;
     return {
       g,
       owned: !why,
       ok: !why && fits && !tooLong,
-      reason: why || (!fits ? `for ${playerRange(g)}` : tooLong ? `~${g.playTime} min` : ''),
+      boxes,
+      reason: why || (!fits ? `for ${playerRange(g, boxes)}` : tooLong ? `~${g.playTime} min` : ''),
       // Who brings it: one line per copy, with the owners who are coming ("Ida & Ken-Jøran or Emil").
       bring: copies.map((copy) => joinNames(copy.filter((id) => coming.includes(id)).map(playerName))).join(' or '),
       count: plays.length,
@@ -6604,7 +6935,7 @@ function tonightCardHTML(x) {
   const { g } = x;
   const card = isCardGame(g);
   const chips = [
-    playerRange(g),
+    playerRange(g, x.boxes),
     g.playTime ? `~${g.playTime} min` : '',
     isCoopGame(g) ? 'Co-op' : '',
     canPlaySolo(g) && tonight().coming.length === 1 ? 'Solo' : '',
@@ -7523,6 +7854,13 @@ document.addEventListener('click', async (e) => {
       renderScenarioPicker();
       renderPlaceGrid();
       break;
+    case 'box-on-table': {
+      const box = boxesOf(sharedGame(draft.gameId)).find((b) => b.name === id);
+      if (!box) break;
+      draft[addsChoices(box) ? 'boxes' : 'expansions'].push(id);
+      renderPlaceGrid();
+      break;
+    }
     case 'toggle-view-panel': {
       const panel = $('#pf-view');
       if (!panel) break;
@@ -7672,8 +8010,29 @@ document.addEventListener('click', async (e) => {
       openPlayerDialog(id);
       break;
     case 'add-to-list':
-      addFromInput(editorOf(el));
+      if (el.dataset.list === 'expansion') addBox();
+      else addFromInput(editorOf(el));
       break;
+    case 'box-new':
+      typeNew(el.closest('.owner-options').nextElementSibling.querySelector('.box-new'));
+      break;
+    case 'box-add':
+      addToBox(el.closest('.inline-add').querySelector('.box-new'));
+      break;
+    case 'box-find':
+      openPictureSearch(el.closest('.box-item').dataset.box);
+      break;
+    case 'box-paste':
+      pastePicture(el.closest('.box-item').dataset.box);
+      break;
+    case 'box-remove': {
+      const { box } = el.closest('.box-item').dataset;
+      dialogBoxes = dialogBoxes.filter((b) => b.id !== box);
+      ownBoxes.delete(box);
+      for (const li of document.querySelectorAll(`#game-form li[data-box="${CSS.escape(box)}"]`)) li.dataset.box = ''; // they stay, as the game's own
+      renderBoxes();
+      break;
+    }
     case 'add-setup-choice':
       addSetupChoice().querySelector('.setup-label').focus();
       break;
@@ -7751,9 +8110,16 @@ $('#image-url').addEventListener('paste', (e) => {
 // Enter in an "add" box adds to its list; Enter in a setup choice's name moves on to its options.
 $('#game-form').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  if (e.target.matches('.list-new')) {
+  if (e.target.matches('.box-new')) {
+    e.preventDefault();
+    addToBox(e.target);
+  } else if (e.target.matches('[data-box-field="name"]')) {
+    e.preventDefault();
+    e.target.blur();
+  } else if (e.target.matches('.list-new')) {
     e.preventDefault(); // don't submit the game form
-    addFromInput(editorOf(e.target));
+    if (e.target.dataset.list === 'expansion') addBox();
+    else addFromInput(editorOf(e.target));
   } else if (e.target.matches('.setup-label')) {
     e.preventDefault();
     e.target.closest('.setup-choice').querySelector('.setup-new').focus();
