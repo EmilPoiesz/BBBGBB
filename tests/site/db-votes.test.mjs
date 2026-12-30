@@ -226,10 +226,15 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
   const his = await as(ben, '?db=test#home');
   assert.match(await text(request(his, 'Pairs Game')), /Zoe suggests a change to Pairs Game, for everyone who has it: Play time: nothing → 45 min “It took us that long” .* Yes, change it No$/);
 
-  // The admin has no way round the vote either.
+  // The admin, while testing: Edit details, no vote.
   const admin = await as(ada, '?db=test#library/p-ben');
   await card(admin, 'Pairs Game').waitFor();
-  assert.equal(await card(admin, 'Pairs Game').locator('[data-action="suggest-change"]').count(), 1);
+  await edit(admin, 'Pairs Game', 'edit-facts');
+  await admin.fill('#game-form [name="maxPlayers"]', '10');
+  assert.equal(await admin.locator('#vote-note').isVisible() && /Goes to a vote/.test(await text(admin.locator('#vote-note'))), false);
+  await saveDialog(admin);
+  assert.equal(await toast(admin), 'Pairs Game updated.');
+  assert.equal((await db.query(`select max_players from public.games where id = 'g-pairs'`)).rows[0].max_players, 10);
   // Edit details: only what the game is, and Ben's copy stays as it was.
   await edit(page, 'Hive', 'edit-facts');
   assert.equal(await page.locator('#game-form [name="notes"]').isVisible(), false);

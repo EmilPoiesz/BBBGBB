@@ -1,7 +1,7 @@
 // The site on the shared database (?db=test), answered by a local database. Your page and friends’ pages: libraries, favorites, friends, My games history, + New and your lists.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
+import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows, adminVotesToo } from '../helpers/site-db.mjs';
 import { openPage, go, overflow, toast, recordGame, friendNames } from '../helpers/site.mjs';
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
@@ -173,6 +173,7 @@ test('favorites: the heart fills, favorites sort first, and your page lists them
 });
 
 test('a friend’s games library, browsed like your own', async () => {
+  await adminVotesToo();
   const page = await as(ada, '?db=test#player/p-cleo');
   await page.waitForSelector('.pf-head');
   await page.click('.pf-library');
@@ -930,6 +931,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
 });
 
 test('a friend who has joined: their library is theirs (only what the game is, no Edit or Remove); Remove in yours takes your copy off', async () => {
+  await adminVotesToo();
   // Ada (an admin) and Ben both own Azul; Ben has Pairs Game alone.
   const page = await as(ada, '?db=test#library/p-ben');
   await page.waitForSelector('.lib-card');

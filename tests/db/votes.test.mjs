@@ -29,6 +29,8 @@ const requests = async (who) => (await db.loadAll(who)).requests;
 const votes = async (who, role = null) => (await db.loadAll(who)).game_changes.filter((c) => !role || c.role === role);
 const personId = async (name) => (await db.ids())[name];
 const age = (days) => db.query(`update public.game_changes set created_at = created_at - $1 * interval '1 day', decided_at = decided_at - $1 * interval '1 day'`, [days]);
+/** As it will be when testing is over: the admin needs a vote too (20261231000022_admin_decides.sql). */
+const adminVotesToo = () => db.exec(`create or replace function app_private.admin_decides() returns boolean language sql immutable set search_path = '' as $$ select false $$`);
 const latest = async () => (await db.query('select * from public.game_changes order by id desc limit 1')).rows[0];
 const askedFor = async (id) => (await db.query(`select p.name from public.game_change_people x join public.people p on p.id = x.person_id where x.change_id = $1 and x.asked order by 1`, [id])).rows.map((r) => r.name);
 /** More people who joined on their own and have Hive: { name: login }. */
@@ -117,10 +119,11 @@ test('anyone who has it fills in what’s missing; what’s there takes a vote, 
       await assert.rejects(set(who, sql), /Others have Hive too\. You can fill in what’s missing; changing what’s there takes a vote/, sql);
     }
   }
+  await adminVotesToo();
   for (const who of [ben, ada]) assert.equal((await set(who, 'play_time = 20')).affectedRows, 0, 'they don’t have it: not even that');
   for (const done of ['{1}', '{1,2}']) assert.equal((await set(zed, `scenarios_done = '${done}'`)).affectedRows, 1, 'ticking off scenarios is playing, not changing the game');
   await call(ada, 'own_game', ['g-hive']);
-  await assert.rejects(set(ada, 'max_players = 4'), /takes a vote/, 'the admin has no way round it');
+  await assert.rejects(set(ada, 'max_players = 4'), /takes a vote/, 'the admin has no way round it, once testing is over');
   assert.deepEqual([(await row(zoe)).may_change, (await row(ada)).may_change, (await row(ada, 'g-root')).may_change], [false, false, true]);
   assert.equal('created_by' in (await row(zoe)), false);
   await call(ada, 'leave_copy', ['g-hive']);
@@ -422,6 +425,42 @@ test('the site’s split: blanks are filled in, the rest goes to a vote, and wha
   assert.deepEqual(splitFacts(was, { ...was, minPlayers: 3, maxPlayers: 4 }).changes, { min_players: 3, max_players: 4 }, 'min 3 alone, with max still 2, would make no sense');
   assert.deepEqual(splitFacts(was, { ...was, coop: true, notes: 'x', color: '#000000', expansions: ['x'] }), { missing: {}, changes: { coop: true }, keep: ['coop'] });
   assert.deepEqual(splitFacts(was, { ...was, roles: [], jokers: undefined, family: '' }), { missing: {}, changes: { roles: null }, keep: ['roles'] });
+});
+
+test('while testing, the admin changes a board game without a vote; nobody else does, and only games they can see', async () => {
+  const set = (who, sql, id = 'g-hive') => db.as(who, `update public.games set ${sql} where id = $1`, [id]);
+  // Hive is Zoe's and Zed's. While they're outside her group she can't see it, or touch it, whichever way.
+  const both = [await personId('Zoe'), await personId('Zed')];
+  const { rows: members } = await db.query('delete from public.memberships where person_id = any ($1) returning group_id, person_id', [both]);
+  assert.equal(await row(ada), undefined);
+  assert.equal((await set(ada, 'max_players = 4')).affectedRows, 0);
+  await db.as(ada, 'update public.games set play_time = 99').catch(() => {});
+  assert.equal((await game()).play_time, null);
+  // In it, she sees everything there is, and may change it, also without having the game.
+  for (const m of members) await db.query('insert into public.memberships (group_id, person_id) values ($1, $2)', [m.group_id, m.person_id]);
+  await propose(zed, { max_players: 3 });
+  assert.deepEqual([(await row(ada)).may_change, (await row(zoe)).may_change], [true, false]);
+  assert.equal((await set(ada, `max_players = 4, name = 'Hive Pocket', boxes = '[{"id":"x1","name":"Mosquito"}]'`)).affectedRows, 1);
+  assert.equal((await set(ada, `boxes = '[]'`)).affectedRows, 1, 'taking things off too');
+  assert.deepEqual([(await game()).max_players, (await game()).name], [4, 'Hive Pocket']);
+  await assert.rejects(set(zoe, 'max_players = 5'), /takes a vote/);
+  // Zed's suggestion was about what it no longer is.
+  await call(zoe, 'vote_change', [(await latest()).id, true]);
+  assert.deepEqual([(await latest()).status, (await game()).max_players], ['outdated', 4]);
+  // Deleting it is no more possible than before, nor making it a card game; and card games are everyone's own.
+  assert.equal((await db.as(ada, `delete from public.games where id = 'g-hive'`)).affectedRows, 0);
+  await assert.rejects(set(ada, `kind = 'cards'`), /stays what it is/);
+  await call(zoe, 'own_game', ['g-cards']);
+  await assert.rejects(set(ada, 'decks = 7', 'g-cards'), /your own version/);
+  // In Player view it looks the way it does to a player.
+  const asPlayer = async () => (await db.value(ada, 'select public.load_all_as_player()')).games.find((g) => g.id === 'g-hive');
+  assert.equal(await asPlayer(), undefined, 'not hers, and never played with them');
+  await call(ada, 'own_game', ['g-hive']);
+  assert.equal((await asPlayer()).may_change, false);
+  assert.equal((await row(ada)).may_change, true);
+  await adminVotesToo();
+  assert.equal((await row(ada)).may_change, false);
+  await assert.rejects(set(ada, 'max_players = 2'), /takes a vote/);
 });
 
 test('what was there before: notes, expansions and colours move to every copy, and the change log keeps them', async () => {

@@ -7657,6 +7657,7 @@ function render() {
 }
 
 function route() {
+  if (!state.data) return; // still loading: init draws the page in the address once it's there
   const from = { view: state.view, param: state.viewParam, hash: state.hash }; // the page you were on, for back links
   const [hash, param = null] = location.hash.slice(1).split('/'); // "#player/p-ada": a view and what it's about
   const renamed = { crew: 'players' }; // old addresses from bookmarks

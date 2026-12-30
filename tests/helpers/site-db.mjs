@@ -27,6 +27,10 @@ beforeEach(async () => {
 
 /** A phone-sized page on the site, signed in as `login` (null: a visitor). */
 export const as = (login, path) => openPage(browser, server.url, { db, login, path });
+/** As it will be when testing is over: the admin needs a vote too (20261231000022_admin_decides.sql). For the tests where
+ * Ada, the group's admin, is a player like any other. */
+export const adminVotesToo = () =>
+  db.exec(`create or replace function app_private.admin_decides() returns boolean language sql immutable set search_path = '' as $$ select false $$`);
 export const playCount = async (game) => Number((await db.query('select count(*) n from public.plays where game_id = $1', [game])).rows[0].n);
 
 /** Someone adds a player, and records a game outside any tournament (rows as the site would save them). */

@@ -480,3 +480,15 @@ test('two players against each other: "You vs Ben", and "Ben vs Cleo" when you w
   assert.deepEqual(page.errors, []);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
+
+test('another page opened while the site is still loading: no errors, and it opens', async () => {
+  const page = await as(ada, '?db=test#home');
+  await page.reload({ waitUntil: 'commit' });
+  for (let i = 0; i < 30; i++) {
+    await page.evaluate(() => (location.hash = location.hash === '#mygames' ? '#home' : '#mygames')).catch(() => {}); // (the page itself may be on its way)
+    await page.waitForTimeout(8);
+  }
+  await go(page, '#mygames');
+  await page.waitForSelector('.pf-game');
+  assert.deepEqual(page.errors, []);
+});

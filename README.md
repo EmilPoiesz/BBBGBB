@@ -59,6 +59,7 @@ The **Library** has two halves: **Board games**, with who owns them, and **Card 
 - **Turned down?** You can't suggest the same thing again for a month; someone else can. When people keep disagreeing, the admin can settle it on their page.
 - On a game in a friend's library that you don't have, **Suggest a change** puts it to a vote among those who do.
 - **Card games** aren't voted on: there's no one right way to play them. If nobody else knows it, you just change it. If others do, what you change (rules, notes, decks, even the name) is **your own version**, and theirs stays as it is. You record the game the way you play it. On a friend's library you see how they play it.
+- **While we're testing**, the admin changes any board game straight away, without a vote.
 - A game that's in someone else's library can't be deleted.
 
 **Game families and standalone expansions:** some standalone expansions are really their own game, with their own rules and player counts, like **Al Cabohne** and **Ladybohn** from the Bohnanza series. Add each as its own game and give them the same **Game family** (*Bohnanza*). In the library the family gets one card, *Bohnanza*, with a sub-card for each of its games, and each keeps its own standings. The family card sits where its highest game would be in the list (under A–Z, by the family's name). If you get the base game later, give it the family too.
