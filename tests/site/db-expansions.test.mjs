@@ -96,6 +96,80 @@ test('editing a game: each expansion with its picture and what it adds, one open
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 
+test('their order: drag one by its grip, or with the arrow keys; everyone sees it, and it takes no vote', async () => {
+  await root(BOXES, { ada: ['Riverfolk', 'Underworld', 'Homeland'] });
+  await db.value(ben.id, `select public.own_game('g-root')`); // not the admin: others have a say in what he changes
+  await db.query(`update public.copies set expansions = '{Riverfolk,Homeland}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ben')`);
+  page = await as(ben, '?db=test#mylibrary');
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  const names = () => page.locator('.box-item summary strong').allInnerTexts();
+  const grip = (name) => box(page, name).locator('.box-grip');
+  await grip('Homeland').scrollIntoViewIfNeeded();
+  // With a finger: Homeland up to the top.
+  const touch = await page.context().newCDPSession(page);
+  const at = async (name) => (({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(await grip(name).boundingBox());
+  const [from, to] = [await at('Homeland'), await at('Riverfolk')];
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+  for (let i = 1; i <= 8; i++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + ((to.y - 12 - from.y) * i) / 8 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.deepEqual(await names(), ['Homeland', 'Riverfolk', 'Underworld']);
+  assert.deepEqual(await page.locator('#own-box-options .box-tick > span:last-child').allInnerTexts(), ['Homeland', 'Riverfolk', 'Underworld']);
+  // With a mouse, letting go beside the grip; with the keyboard. None of it opens one; tapping the row does.
+  await page.mouse.move(...Object.values(await at('Homeland')));
+  await page.mouse.down();
+  const past = await at('Riverfolk');
+  await page.mouse.move(past.x - 60, past.y + 5, { steps: 5 });
+  await page.mouse.up();
+  assert.deepEqual(await names(), ['Riverfolk', 'Homeland', 'Underworld']);
+  await grip('Homeland').click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  assert.deepEqual(await names(), ['Homeland', 'Riverfolk', 'Underworld']);
+  await page.waitForFunction(() => !document.querySelector('.box-item.dragging')); // (a moment after letting go)
+  assert.equal(await page.locator('.box-item[open]').count(), 0);
+  await open(page, 'Riverfolk');
+  assert.deepEqual(await names(), ['Homeland', 'Riverfolk', 'Underworld']);
+  assert.equal(await page.locator('#vote-note').isVisible(), false);
+  assert.equal(await overflow(page), 0);
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('.lib-card .box-row li')?.innerText.includes('Homeland'));
+  assert.deepEqual((await game()).boxes, [BOXES[2], BOXES[0], BOXES[1]]);
+  assert.equal((await db.query('select count(*)::int n from public.game_changes')).rows[0].n, 0);
+  assert.deepEqual(await card(page).locator('.box-row li > span:last-child').allInnerTexts(), ['Homeland', 'Riverfolk']);
+  // The same when a game is recorded.
+  await go(page, '#record');
+  await page.selectOption('#record-game', 'g-root');
+  const factions = await offered(page.locator('#place-grid [data-role="player-role"]').first());
+  assert.deepEqual(Object.keys(factions).slice(0, 3), ['Root', 'Homeland', 'Riverfolk']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the turn order when recording: drag a player, or use the arrow keys', async () => {
+  page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#record-form');
+  await page.locator('.turn-toggle', { has: page.locator('[data-role="turns-on"]') }).click();
+  const order = () => page.locator('.turn-card .turn-name').allInnerTexts();
+  const start = await order();
+  assert.ok(start.length > 2);
+  const [first, third] = [page.locator('.turn-card').nth(0), page.locator('.turn-card').nth(2)];
+  await first.scrollIntoViewIfNeeded();
+  const b = await third.boundingBox();
+  await first.hover();
+  await page.mouse.down();
+  await page.mouse.move(b.x + 40, b.y + b.height - 4, { steps: 6 });
+  await page.mouse.up();
+  const moved = [start[1], start[2], start[0], ...start.slice(3)];
+  assert.deepEqual(await order(), moved);
+  assert.deepEqual(await page.locator('.turn-num').allInnerTexts(), start.map((_, i) => String(i + 1)));
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  assert.deepEqual(await order(), start);
+  assert.deepEqual(page.errors, []);
+});
+
 test('recording: factions and maps of the expansions at the table, by box; the game says which ones it needed', async () => {
   await root(BOXES, { ada: ['Riverfolk'], cleo: ['Underworld'] });
   page = await as(ada, '?db=test#record');

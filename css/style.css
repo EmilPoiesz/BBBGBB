@@ -833,6 +833,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-item > summary small { display: block; font-size: .78rem; color: var(--muted); }
 .box-item > summary::after { content: '›'; margin-left: auto; padding-right: .3rem; font-size: 1.2rem; font-weight: 800; color: var(--muted); }
 .box-item[open] > summary::after { transform: rotate(90deg); }
+.box-grip { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; margin: 0 -.5rem 0 auto; padding: 0; border: 0; border-radius: 8px; background: none; cursor: grab; touch-action: none; }
+.box-grip:focus-visible { outline: 3px solid var(--blue); outline-offset: -2px; }
+.box-item > summary:has(.box-grip)::after { margin-left: 0; }
+.box-item.dragging { background: var(--leader-tint); }
+.box-item.dragging .box-grip { cursor: grabbing; }
 .box-body { display: grid; gap: .45rem; padding: .1rem 0 .7rem; }
 .box-body p { margin: 0; }
 .box-search:empty { display: none; }

@@ -52,6 +52,9 @@ test('with others: another expansion, its picture and what else it adds is fille
     await assert.rejects(set(zed, values), /takes a vote/, what);
   }
   assert.deepEqual(await game(), now, 'nothing changed');
+  // Another order takes nothing away.
+  await set(zed, { boxes: [home, river, under] });
+  assert.deepEqual((await game()).boxes, [home, river, under]);
 });
 
 test('a vote: renaming an expansion renames it on every copy, and taking one off the list takes it off them', async () => {

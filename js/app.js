@@ -3082,31 +3082,33 @@ function turnListMoved(list) {
     card.setAttribute('aria-label', `${playerName(card.dataset.player)}, went ${ordinal(i + 1)}. Arrow keys move them.`);
   });
 }
+const bindTurnList = (list) => list && bindReorder(list, { item: '.turn-card', moved: () => turnListMoved(list) });
 /**
- * Drag to reorder, with a mouse or a finger (pointer events, since built-in drag and drop doesn't work on
- * phones), or move the focused card with the arrow keys.
+ * Drag to reorder a list, with a mouse or a finger (pointer events, since built-in drag and drop doesn't work on
+ * phones), or move the focused one with the arrow keys. `grip`: what you drag it by, when that isn't all of it.
  */
-function bindTurnList(list) {
-  if (!list) return;
+function bindReorder(list, { item, grip = item, moved }) {
   list.addEventListener('pointerdown', (e) => {
-    const card = e.target.closest('.turn-card');
-    if (!card || e.button > 0) return;
+    const handle = e.target.closest(grip);
+    if (!handle || e.button > 0) return;
+    const card = handle.closest(item);
     e.preventDefault(); // no text selection or scrolling while dragging
-    card.focus({ preventScroll: true });
+    handle.focus({ preventScroll: true });
     card.classList.add('dragging');
     const move = (ev) => {
-      const others = [...list.querySelectorAll('.turn-card:not(.dragging)')];
+      const others = [...list.querySelectorAll(`${item}:not(.dragging)`)];
       const before = others.find((o) => {
         const r = o.getBoundingClientRect();
         return ev.clientY < r.top + r.height / 2;
       });
       if (before ? before !== card.nextElementSibling : card !== list.lastElementChild) {
         list.insertBefore(card, before ?? null);
-        turnListMoved(list);
+        moved();
       }
     };
     const end = () => {
-      card.classList.remove('dragging');
+      setTimeout(() => card.classList.remove('dragging')); // after the click that letting go may give
+      handle.focus({ preventScroll: true }); // moving it in the list lost it: the arrow keys carry on from here
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
@@ -3116,14 +3118,15 @@ function bindTurnList(list) {
     window.addEventListener('pointercancel', end);
   });
   list.addEventListener('keydown', (e) => {
-    const card = e.target.closest('.turn-card');
+    const handle = e.target.closest(grip);
+    const card = handle?.closest(item);
     if (!card) return;
     if (e.key === 'ArrowUp' && card.previousElementSibling) list.insertBefore(card, card.previousElementSibling);
     else if (e.key === 'ArrowDown' && card.nextElementSibling) list.insertBefore(card.nextElementSibling, card);
     else return;
     e.preventDefault();
-    card.focus();
-    turnListMoved(list);
+    handle.focus();
+    moved();
   });
 }
 
@@ -5219,7 +5222,9 @@ function renderBoxes() {
   $('#box-list').innerHTML = dialogBoxes
     .map(
       (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
-        <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxAddsText(b)) || 'Tap for its picture and what it adds'}</small></span></summary>
+        <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxAddsText(b)) || 'Tap for its picture and what it adds'}</small></span>${
+          dialogBoxes.length > 1 ? `<button type="button" class="box-grip" aria-label="Move ${esc(b.name)}: drag it, or use the up and down arrow keys"><span class="turn-grip"></span></button>` : ''
+        }</summary>
         <div class="box-body">
           <label class="field beside"><span>Name</span><input data-box-field="name" value="${esc(b.name)}" maxlength="60" autocomplete="off"></label>
           <div class="btn-row tight">
@@ -5235,15 +5240,18 @@ function renderBoxes() {
       </details>`
     )
     .join('');
-  $('#own-boxes').hidden = !dialogBoxes.length;
-  $('#own-box-options').innerHTML = dialogBoxes
-    .map((b) => `<label class="owner-opt box-tick"><input type="checkbox" data-own-box="${esc(b.id)}" ${ownBoxes.has(b.id) ? 'checked' : ''}>${boxThumbHTML(b)}<span>${esc(b.name)}</span></label>`)
-    .join('');
+  renderOwnBoxes();
   // On the lists of roles and options: which expansion each comes with.
   for (const li of document.querySelectorAll('#role-list li, #setup-list .setup-options li')) {
     li.querySelector('.row-box').textContent = dialogBoxes.find((b) => b.id === li.dataset.box)?.name ?? '';
   }
   boxListsShown = boxListsNow();
+}
+function renderOwnBoxes() {
+  $('#own-boxes').hidden = !dialogBoxes.length;
+  $('#own-box-options').innerHTML = dialogBoxes
+    .map((b) => `<label class="owner-opt box-tick"><input type="checkbox" data-own-box="${esc(b.id)}" ${ownBoxes.has(b.id) ? 'checked' : ''}>${boxThumbHTML(b)}<span>${esc(b.name)}</span></label>`)
+    .join('');
 }
 /** The lists above changed (a role added, renamed, removed): so did what an expansion can add. */
 let boxListsShown = '';
@@ -5306,11 +5314,23 @@ function setBoxPicture(id, image, credit = '') {
 $('#box-list').addEventListener('click', (e) => {
   const summary = e.target.closest('.box-item > summary');
   if (!summary) return;
+  if (e.target.closest('.box-grip') || summary.parentElement.matches('.dragging')) return e.preventDefault(); // moved, not opened
   e.preventDefault(); // opened here: the one that was open folds, and what this one can add is up to date
   const { box } = summary.parentElement.dataset;
   openBox = openBox === box ? null : box;
   renderBoxes();
   document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] > summary`)?.focus();
+});
+// Their order is the same everywhere: on the card, in "In your box", and when you record a game.
+bindReorder($('#box-list'), {
+  item: '.box-item',
+  grip: '.box-grip',
+  moved: () => {
+    const order = [...$('#box-list').children].map((el) => el.dataset.box);
+    dialogBoxes.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    renderOwnBoxes();
+    dialogTouched();
+  },
 });
 // As it's typed, so it's never lost to a picture that arrives meanwhile.
 $('#box-list').addEventListener('input', (e) => {
@@ -5564,7 +5584,9 @@ function boxChangesHTML(from, to) {
       return what.length ? [`<strong>${esc(was.name)}</strong>: ${what.join(', ')}`] : [];
     }),
   ];
-  return lines.join('; ') || 'their order';
+  const both = (a, b) => a.filter((x) => b.some((y) => y.id === x.id)).map((x) => x.id);
+  if (both(from, to).join() !== both(to, from).join()) lines.push('in another order');
+  return lines.join('; ') || 'a small change';
 }
 /** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
 function changeListHTML(changes, was) {
