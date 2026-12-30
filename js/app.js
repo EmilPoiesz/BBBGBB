@@ -446,9 +446,14 @@ function setupChips(setup) {
     .join('');
 }
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The same name, also when it's spelled another way: "Squires & Disciples" and "Squires and Disciples". */
+const alike = (a, b) => {
+  const plain = (x) => x.trim().toLowerCase().replace(/&/g, ' and ').replace(/[‘’`]/g, "'").replace(/[–—]/g, '-').replace(/\s+/g, ' ');
+  return plain(a) === plain(b);
+};
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 /** The expansions a recorded game needed, but for one that's what was picked: with "Deck: Exiles & Partisans" that says it. */
-const boxesToTell = (record) => playedBoxes(record).filter((name) => !Object.values(record.setup ?? {}).flatMap(pickedIn).some((v) => sameName(v, name)));
+const boxesToTell = (record) => playedBoxes(record).filter((name) => !Object.values(record.setup ?? {}).flatMap(pickedIn).some((v) => alike(v, name)));
 function expansionChips(names) {
   return names.map((n) => `<span class="chip exp">${esc(n)}</span>`).join('');
 }
@@ -3266,18 +3271,17 @@ function draftRecord() {
   const results = draftPlaying().map((p) => draftRole(p.id));
   return { gameId: draft.gameId, results, setup, expansions: draft.expansions };
 }
-/** The choices in a list: the game's own first, then what each expansion in play adds, under its name. */
-function choicesHTML(game, names, boxOf, current) {
-  const { here } = draftBoxes();
-  const option = (x) => `<option value="${esc(x)}" ${x === current ? 'selected' : ''}>${esc(x)}</option>`;
-  const own = names.filter((x) => !boxOf(x));
-  const all = here.map((b) => [b.name, names.filter((x) => boxOf(x)?.id === b.id)]).filter(([, list]) => list.length);
-  const itself = ([name, list]) => list.length === 1 && sameName(list[0], name); // a deck: no heading that says the same
-  const groups = all.filter((g) => !itself(g));
-  const decks = all.filter(itself).map(([, list]) => option(list[0])).join('');
-  if (!groups.length) return own.map(option).join('') + decks;
-  return [...(own.length ? [[game.name, own]] : []), ...groups].map(([label, list]) => `<optgroup label="${esc(label)}">${list.map(option).join('')}</optgroup>`).join('') + decks;
+/** What there is to pick from a list: the game's own first, then what each expansion in play adds, each thing once. */
+function onOffer(names, boxOf, picked) {
+  const of = (box) => names.filter((x) => boxOf(x)?.id === box?.id);
+  const all = [...of(null), ...draftBoxes().here.flatMap(of)];
+  return all.filter((x) => {
+    const same = all.filter((y) => alike(x, y)); // spelled two ways: the one that's picked, else the first
+    return x === (same.find((y) => picked.includes(y)) ?? same[0]);
+  });
 }
+const choicesHTML = (names, boxOf, current) =>
+  onOffer(names, boxOf, [current]).map((x) => `<option value="${esc(x)}" ${x === current ? 'selected' : ''}>${esc(x)}</option>`).join('');
 /** The deck when there's nothing to choose: the others are expansions that aren't on the table, so it's the game's own.
  * Not in a game recorded before: what wasn't noted then stays that way. (null for any other setup choice.) */
 function onlyDeck(game, c) {
@@ -3349,15 +3353,13 @@ function renderScenarioHint() {
  * input: the checkboxes' attributes. */
 function manyHTML(game, c, picked, input) {
   if (c.for && c.options.some((o) => pictureOf(game, o))) return tilesHTML(game, c.options, (o) => optionBox(game, c.label, o), picked, `type="checkbox" ${input}`);
-  const of = (box) => c.options.filter((o) => optionBox(game, c.label, o)?.id === box?.id);
-  return [...of(null), ...draftBoxes().here.flatMap(of)]
+  return onOffer(c.options, (o) => optionBox(game, c.label, o), picked)
     .map((o) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" ${input} value="${esc(o)}" ${picked.includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`)
     .join('');
 }
 /** What there is to pick, as pictures with their names: the game's own, then each expansion's in play. input: each one's attributes. */
 function tilesHTML(game, names, boxOf, picked, input) {
-  const of = (box) => names.filter((x) => boxOf(x)?.id === box?.id);
-  return [...of(null), ...draftBoxes().here.flatMap(of)]
+  return onOffer(names, boxOf, picked)
     .map((x) => `<label class="tile"><input class="visually-hidden" ${input} value="${esc(x)}" ${picked.includes(x) ? 'checked' : ''}>${picHTML(pictureOf(game, x), x)}<span>${esc(x)}</span></label>`)
     .join('');
 }
@@ -3371,7 +3373,7 @@ function pickOneHTML(game, { names, boxOf, current, role, player, what, blank })
     return `<details class="pick-many" name="pick-one" data-blank="${esc(blank)}"><summary><span class="visually-hidden">${label}: </span><span class="picked">${pickedHTML(game, [current]) || esc(blank)}</span></summary>
       <div class="tiles">${tiles}<label class="tile none"><input class="visually-hidden" type="radio" name="${role}-${esc(player)}" ${attrs} value=""><span class="pic"></span><span>None</span></label></div></details>`;
   }
-  const options = choicesHTML(game, names, boxOf, current);
+  const options = choicesHTML(names, boxOf, current);
   return options && `<select ${attrs} aria-label="${label}"><option value="">${esc(blank)}</option>${options}</select>`;
 }
 /** What's picked, each with its picture if it has one. */
@@ -3394,7 +3396,7 @@ function renderSetupPicker() {
   const box = $('#setup-picker');
   if (!box) return;
   const game = gameById(draft.gameId);
-  const optionsOf = (c) => (c.several ? manyHTML(game, c, pickedIn(draft.setup[c.label]), `data-role="setup-many" data-label="${esc(c.label)}"`) : choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), pickedIn(draft.setup[c.label])[0]));
+  const optionsOf = (c) => (c.several ? manyHTML(game, c, pickedIn(draft.setup[c.label]), `data-role="setup-many" data-label="${esc(c.label)}"`) : choicesHTML(c.options, (o) => optionBox(game, c.label, o), pickedIn(draft.setup[c.label])[0]));
   const open = new Set([...box.querySelectorAll('details[open]')].map((el) => el.dataset.label));
   const choices = setupOf(game).filter((c) => !onlyDeck(game, c) && optionsOf(c)); // (nothing to offer: it all comes with expansions that aren't here)
   box.innerHTML = choices.length
