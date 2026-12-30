@@ -1071,6 +1071,7 @@ async function setPlayerView(on) {
 /**
  * Who played a game: `first` (a friend, on their page) first, then the others by name, then you ("Angel, Inger & you").
  * Teams: "Ben & you vs Cleo & Dev", your team first (then `first`'s), the rest by name, so it doesn't say who won.
+ * Just two, against each other: "You vs Ben", as "Ben & you" would be partners (as in a co-op game).
  */
 function whoPlayed(game, first = null) {
   const me = myPerson();
@@ -1078,8 +1079,10 @@ function whoPlayed(game, first = null) {
     const others = players.filter((id) => id !== first && id !== me).map(playerName).sort((a, b) => a.localeCompare(b));
     return joinNames([...(first && players.includes(first) ? [playerName(first)] : []), ...others, ...(me && players.includes(me) ? ['you'] : [])]);
   };
-  const teams = teamsIn(game)?.map((t) => t.results.map((r) => r.playerId));
-  if (!teams) return line(gamePlayers(game));
+  const players = gamePlayers(game);
+  const duel = !game.coop && players.length === 2 ? players.map((id) => [id]) : null;
+  const teams = teamsIn(game)?.map((t) => t.results.map((r) => r.playerId)) ?? duel;
+  if (!teams) return line(players);
   const lead = (ids) => (ids.includes(me) ? 0 : ids.includes(first) ? 1 : 2);
   return teams.sort((a, b) => lead(a) - lead(b) || line(a).localeCompare(line(b))).map(line).join(' vs ').replace(/^you /, 'You ');
 }

@@ -79,12 +79,12 @@ test('My games history, closed: your place on the corner of the game’s box, wh
   const cards = await page.locator('.pf-game > details > summary').evaluateAll((all) => all.map((el) => [el.innerText.replace(/\s+/g, ' ').trim(), Boolean(el.querySelector('.pf-box'))]));
   assert.deepEqual(cards.map(([text, box]) => `${text.replace(/ ›$/, '')}${box ? ' [box]' : ''}`), [
     '4th Azul Ben, Cleo, Dev & you 26 Dec [box]',
-    '1st Amerikaner Dev & you 25 Dec [box]',
+    '1st Amerikaner You vs Dev 25 Dec [box]',
     '1st Pairs Game Ben & you vs Cleo & Dev 22 Dec · Weekend [box]',
     '– Skibbo Ben, Fay & you 22 Dec · Weekend',
     '✓ Bomb Busters Ben, Eli & you 21 Dec · Weekend',
     '1st Azul Ben, Cleo & you 20 Dec · Weekend & Season · Season 1 [box]',
-    '1st Azul Ben & you 15 Dec · Old cup [box]',
+    '1st Azul You vs Ben 15 Dec · Old cup [box]',
   ]);
   assert.equal(await page.locator('.pf-game', { hasText: 'Amerikaner' }).locator('.pf-box .cards-pic').count(), 1, 'two cards');
   const boxes = page.locator('.pf-game', { hasText: 'Azul' }).locator('.pf-box');
@@ -282,7 +282,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
   assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
   const lines = await ben.locator('.pf-together').allTextContents();
-  assert.deepEqual(lines, ['Ben & you vs Cleo & Dev', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'Ben & you'], 'who played');
+  assert.deepEqual(lines, ['Ben & you vs Cleo & Dev', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'You vs Ben'], 'who played');
   const places = await ben.locator('.pf-game').evaluateAll((all) => all.map((el) => [...el.querySelectorAll('summary .place')].map((p) => p.textContent).join(' ')));
   assert.deepEqual(places, ['1st 1st', '– –', '✓', '1st 2nd', '1st 2nd'], 'your place and his; once for a co-op game');
   // How it went is in the details: here the missions Ben's crew completed.

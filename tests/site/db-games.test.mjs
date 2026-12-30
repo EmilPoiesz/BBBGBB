@@ -41,7 +41,7 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.equal(await page.locator('.tp-game .pf-box', { hasText: 'AC' }).count(), 1, 'Cleo’s solo game of Al Cabohne');
   const azul = page.locator('.tp-game', { hasText: 'game 6' });
   assert.equal((await azul.locator('summary .muted').first().innerText()).trim(), '23 Dec · game 6');
-  assert.equal(await azul.locator('.pf-together').innerText(), 'Ben & you');
+  assert.equal(await azul.locator('.pf-together').innerText(), 'You vs Ben');
   await azul.locator(':scope > details > summary').click();
   assert.deepEqual((await azul.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['1 A Ada', '2 B Ben']);
   assert.equal(await azul.locator('.snapshot summary').textContent(), 'Leader table after this game');
@@ -461,4 +461,22 @@ test('share a tournament’s summary: a picture to copy (or send, on a phone), o
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), ['🏁 Old cup · 1 game', '👑 Ada 1.00 🟩', '🥈 Ben 4.00 ⬛', 'Average place · BBBGBB'].join('\n'));
   assert.deepEqual(page.errors, []);
+});
+
+test('two players against each other: "You vs Ben", and "Ben vs Cleo" when you weren’t in it', async () => {
+  for (const [id, date, people] of [['r-d1', '2026-12-28', ['p-cleo', 'p-ben']], ['r-d2', '2026-12-27', ['p-ben', 'p-ada']]]) {
+    await db.query(`insert into public.plays (id, group_id, game_id, date) values ($1, 'grp-bbbgbb', 'g-azul', $2)`, [id, date]);
+    await db.query(`insert into public.play_tournaments (play_id, tournament_id) values ($1, 't-weekend')`, [id]);
+    for (const [i, p] of people.entries()) await db.query(`insert into public.results (play_id, person_id, rank) values ($1, $2, $3)`, [id, p, i + 1]);
+  }
+  const page = await as(ada, '?db=test#tournament/t-weekend');
+  await page.waitForSelector('.tp-game');
+  assert.deepEqual((await page.locator('.tp-game .pf-together').allInnerTexts()).slice(0, 2), ['Ben vs Cleo', 'You vs Ben'], 'by name, not who won');
+  await go(page, '#player/p-ben');
+  await page.waitForSelector('.pf-together');
+  assert.equal(await page.evaluate(() => location.hash), '#player/p-ben');
+  assert.equal(await page.locator('.pf-together').first().innerText(), 'You vs Ben');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
