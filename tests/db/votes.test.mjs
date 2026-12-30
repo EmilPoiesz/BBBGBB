@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDatabase, REPO } from '../helpers/database.mjs';
-import { changesFor, documentFromRows, splitFacts } from '../../js/dbshape.js';
+import { changesFor, documentFromRows, splitFacts } from '../../js/dbshape.js'; // (card games, which aren't voted on: cards.test.mjs)
 
 let db, ada, ben, zoe, zed;
 beforeEach(async () => {
@@ -127,13 +127,8 @@ test('anyone who has it fills in what’s missing; what’s there takes a vote, 
   await call(zed, 'leave_copy', ['g-hive']);
   assert.equal((await set(zoe, 'max_players = 3')).affectedRows, 1, 'only she has it now');
   await assert.rejects(propose(zoe, { max_players: 4 }), /Nobody else has it: you can change it yourself/);
-  // Card games: until now anyone could change any of them.
-  await db.as(ben, `insert into public.games (id, name, kind, notes) values ('g-pres', 'President', 'cards', 'Twos are high')`);
-  await assert.rejects(set(zed, `notes = 'x'`, 'g-pres'), /takes a vote/);
-  assert.equal((await set(zed, `max_players = 7, extra = '{"color":"#112233"}', created_by = '${zed}'`, 'g-pres')).affectedRows, 1);
-  assert.equal((await game('g-pres')).created_by, ben, 'nobody makes themselves the one who added it');
-  assert.equal((await set(zoe, `extra = '{"color":"#000000"}'`, 'g-pres')).affectedRows, 1, 'its colour is only decoration');
-  assert.equal((await set(ben, `notes = 'Threes are high'`, 'g-pres')).affectedRows, 1, 'he added it, and nobody else has played it');
+  assert.equal((await set(zoe, `created_by = '${zed}'`)).affectedRows, 1);
+  assert.equal((await game()).created_by, zoe, 'nobody makes someone else the one who added it');
 });
 
 test('making a group of your own doesn’t make you an admin of everyone’s games', async () => {
@@ -426,7 +421,6 @@ test('the site’s split: blanks are filled in, the rest goes to a vote, and wha
   assert.deepEqual(splitFacts(was, { ...was, playTime: 20, maxPlayers: 4 }), { missing: { play_time: 20 }, changes: { max_players: 4 }, keep: ['maxPlayers'] });
   assert.deepEqual(splitFacts(was, { ...was, minPlayers: 3, maxPlayers: 4 }).changes, { min_players: 3, max_players: 4 }, 'min 3 alone, with max still 2, would make no sense');
   assert.deepEqual(splitFacts(was, { ...was, coop: true, notes: 'x', color: '#000000', expansions: ['x'] }), { missing: {}, changes: { coop: true }, keep: ['coop'] });
-  assert.deepEqual(splitFacts({ name: 'P', notes: 'x' }, { name: 'P', notes: 'y' }, { cards: true }).changes, { notes: 'y' }, 'a card game’s notes are its rules');
   assert.deepEqual(splitFacts(was, { ...was, roles: [], jokers: undefined, family: '' }), { missing: {}, changes: { roles: null }, keep: ['roles'] });
 });
 

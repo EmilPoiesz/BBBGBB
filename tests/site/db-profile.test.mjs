@@ -98,7 +98,7 @@ test('My games history, closed: your place on the corner of the game’s box, wh
   assert.deepEqual(page.errors, []);
 });
 
-test('My games library: the board games you own, most played first, and the card games you’ve played', async () => {
+test('My games library: the board games you own, most played first, and the card games you know', async () => {
   // Three games of Wingspan, so most played (Wingspan 3, Azul 2) differs from A–Z, and one of the card game Amerikaner.
   for (const [id, game, date] of [['r-w1', 'g-wing', '2026-12-21'], ['r-w2', 'g-wing', '2026-12-22'], ['r-w3', 'g-wing', '2026-12-23'], ['r-am', 'g-cards', '2026-12-24']]) {
     await db.query(`insert into public.plays (id, group_id, game_id, date) values ($1, 'grp-bbbgbb', $2, $3)`, [id, game, date]);
@@ -111,11 +111,11 @@ test('My games library: the board games you own, most played first, and the card
   assert.equal(await page.locator('h1').textContent(), 'My games library');
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites', 'favorites first, then most played');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul']);
-  assert.deepEqual(await page.locator('.lib-kind label').allInnerTexts(), ['Board games 2', 'Card games 1'], 'the games you own, the card games you’ve played');
+  assert.deepEqual(await page.locator('.lib-kind label').allInnerTexts(), ['Board games 2', 'Card games 1'], 'the games you own, the card games you know');
   assert.equal(await page.locator('#lib-mine').count(), 0, 'no Mine switch');
   assert.equal(await page.locator('text=Everyone’s games').count(), 0, 'only your own games: no link to everyone’s');
 
-  // The Card games tab: Amerikaner, played. A card game added here shows straight away, though nobody has played it yet.
+  // The Card games tab: Amerikaner, played. A card game added here: she knows it, though nobody has played it yet.
   await page.click('.lib-kind label:has-text("Card games")');
   await page.waitForTimeout(200);
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner']);
@@ -130,12 +130,11 @@ test('My games library: the board games you own, most played first, and the card
   await page.waitForTimeout(300);
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner', 'President']);
   assert.match(await page.locator('.lib-kind').innerText(), /Card games\s+2/);
-  // Nobody owns a card game, so next visit it waits for a game of it to be recorded.
   await page.reload();
   await page.waitForSelector('.lib-card');
   await page.click('.lib-kind label:has-text("Card games")');
   await page.waitForTimeout(200);
-  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner']);
+  assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner', 'President'], 'next time too');
   assert.equal(await overflow(page), 0);
 
   // A friend's games library has the tab too: Dev played Amerikaner with Ada, Cleo has played no card games.

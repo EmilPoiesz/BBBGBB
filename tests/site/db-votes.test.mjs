@@ -240,25 +240,91 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
   assert.deepEqual([await overflow(page), await overflow(his), await overflow(admin), ...page.errors, ...his.errors, ...admin.errors], [0, 0, 0]);
 });
 
-test('card games: nobody’s, so whoever has played one votes; the colour is anyone’s to pick; no removing it', async () => {
-  await db.as(ben.id, `insert into public.games (id, name, kind, decks, notes) values ('g-pres', 'President', 'cards', 1, 'Twos are high')`);
+test('card games: you know them, and play them your way: no votes, and nobody else’s changes', async () => {
+  await db.as(ben.id, `insert into public.games (id, name, kind, decks, max_players, notes) values ('g-pres', 'President', 'cards', 1, 6, 'Twos are high')`);
   await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-pres', 'grp-bbbgbb', 'g-pres', '2026-12-24')`);
   await db.query(`insert into public.results (play_id, person_id, rank) values ('r-pres', 'p-ben', 1), ('r-pres', $1, 2)`, [z]);
+  const cards = async (page) => {
+    await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
+    await card(page, 'President').waitFor();
+  };
   const page = await as(zoe, '?db=test#mylibrary');
-  await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
-  await card(page, 'President').waitFor();
-  assert.equal(await card(page, 'President').locator('[data-action="remove-game"]').count(), 0);
+  await cards(page);
+  assert.match(await text(card(page, 'President')), /Also known by Ben .*Twos are high/);
+  assert.equal(await card(page, 'President').locator('[data-action="remove-game"]').count(), 0, 'she has played it: she knows it');
   await edit(page, 'President');
   assert.deepEqual(await topOf(page), ['Edit President', 'Name'], 'no text above the fields');
-  await page.fill('#game-form [name="notes"]', 'Threes are high');
+  assert.equal(await page.locator('#vote-note').isVisible(), false);
+  // Taking the note off, and a few more of her own.
+  await page.fill('#game-form [name="notes"]', '');
   await page.fill('#game-form [name="maxPlayers"]', '7');
+  await page.fill('#game-form [name="decks"]', '2');
+  await page.locator('#rules-section summary').click();
+  await page.locator('#game-form [name="lowWins"]').check();
   await page.click('#color-options label[title="#1f9e89"]');
   await page.waitForTimeout(50);
-  assert.equal(await text(page.locator('#vote-note')), 'Goes to a vote: Notes: Twos are high → Threes are high');
+  assert.equal(await text(page.locator('#vote-note')), 'Your own version: the others keep theirs.');
+  assert.equal(await page.locator('#vote-why').isVisible(), false, 'nothing to vote on');
   await saveDialog(page);
-  assert.equal(await toast(page), 'Saved. Your change to President goes to a vote: 1 person is asked.');
-  const { notes, max_players: max, extra } = (await db.query(`select * from public.games where id = 'g-pres'`)).rows[0];
-  assert.deepEqual([notes, max, extra.color], ['Twos are high', 7, '#1f9e89']);
+  assert.equal(await toast(page), 'Your version of President is saved.');
+  const row = (await db.query(`select * from public.games where id = 'g-pres'`)).rows[0];
+  assert.deepEqual([row.notes, row.max_players, row.decks, row.low_wins, row.extra], ['Twos are high', 6, 1, false, {}], 'the game itself: as Ben added it');
+  assert.equal(Number((await db.query('select count(*) n from public.game_changes')).rows[0].n), 0);
+  const hers = await text(card(page, 'President'));
+  assert.match(hers, /up to 7 players 2 decks/);
+  assert.doesNotMatch(hers, /Twos are high/);
+  assert.equal(await card(page, 'President').evaluate((el) => el.style.getPropertyValue('--accent')), '#1f9e89');
+  // It's how she records it, and how it still is next time.
+  await page.reload();
+  await cards(page);
+  await edit(page, 'President');
+  assert.deepEqual([await page.inputValue('#game-form [name="maxPlayers"]'), await page.inputValue('#game-form [name="notes"]'), await page.locator('#game-form [name="lowWins"]').isChecked()], ['7', '', true]);
+  assert.equal(await page.locator('#vote-note').isVisible(), true, 'still her own');
+
+  // Ben sees his own in his library, and hers in hers.
+  const his = await as(ben, '?db=test#mylibrary');
+  await cards(his);
+  assert.match(await text(card(his, 'President')), /up to 6 players 1 deck Z Also known by Zoe Twos are high/);
+  await go(his, `#library/${z}`);
+  await card(his, 'President').waitFor();
+  assert.match(await text(card(his, 'President')), /7 players 2 decks/);
+  assert.equal(await card(his, 'President').locator('.lib-actions').count(), 0, 'nothing to suggest: it’s how she plays it');
+
+  // Back to how it was added: no version of her own any more.
+  await page.fill('#game-form [name="notes"]', 'Twos are high');
+  await page.fill('#game-form [name="maxPlayers"]', '6');
+  await page.fill('#game-form [name="decks"]', '1');
+  await page.locator('#rules-section summary').click();
+  await page.locator('#game-form [name="lowWins"]').uncheck();
+  await page.locator('#color-options label').first().click();
+  await saveDialog(page);
+  assert.deepEqual((await db.query(`select house_rules from public.copies where game_id = 'g-pres'`)).rows, [{ house_rules: null }]);
+  assert.deepEqual([await overflow(page), await overflow(his), ...page.errors, ...his.errors], [0, 0]);
+});
+
+test('a card game someone already added: “I know it” puts it in your games, and Remove takes it off again', async () => {
+  const page = await as(zoe, '?db=test#mylibrary');
+  await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
+  assert.match(await text(page.locator('#lib-grid')), /The card games you know go here/);
+  await page.click('[data-action="add-game"]');
+  await page.waitForSelector('#game-dialog[open]');
+  await page.fill('#game-form [name="name"]', 'amerikaner');
+  await page.click('#game-save');
+  assert.equal(await text(page.locator('#game-error')), 'Amerikaner is here already: tap it under the name.');
+  assert.match(await text(page.locator('#game-found')), /Amerikaner 3–4 players · ~45 min I know it/);
+  await page.click('#game-found [data-action="own-game"]');
+  await page.waitForSelector('#toast.show:has-text("Amerikaner is in your library now.")');
+  await page.reload();
+  await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
+  await card(page, 'Amerikaner').waitFor();
+  await page.click('[data-action="add-game"]');
+  await page.fill('#game-form [name="name"]', 'amer');
+  assert.match(await text(page.locator('#game-found')), /You know it/);
+  await page.click('[data-action="close-dialog"]:visible');
+  await card(page, 'Amerikaner').locator('[data-action="remove-game"]').click();
+  await page.waitForSelector('#toast.show:has-text("Amerikaner is off your library.")');
+  assert.equal(await card(page, 'Amerikaner').count(), 0);
+  assert.equal(Number((await db.query(`select count(*) n from public.games where id = 'g-cards'`)).rows[0].n), 1, 'it stays for others');
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 

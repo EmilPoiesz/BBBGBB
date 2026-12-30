@@ -16,7 +16,7 @@ export const TABLES = {
     scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb',
     expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
-  copies: { id: 'text', game_id: 'text', expansions: 'text[]', notes: 'text', color: 'text', created_at: 'timestamptz' },
+  copies: { id: 'text', game_id: 'text', expansions: 'text[]', notes: 'text', color: 'text', house_rules: 'jsonb', created_at: 'timestamptz' },
   copy_owners: { copy_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   scenario_groups: { id: 'text', game_id: 'text', name: 'text', players: 'text[]', done: 'int[]', created_at: 'timestamptz' },
   plays: {
@@ -42,7 +42,8 @@ const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', 
 const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns'];
 /**
  * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, expansions, notes, color }]).
- * Card games are nobody's, so theirs are on the game itself; so are everyone's in a data file from before copies had them.
+ * A data file from before copies had them has everyone's on the game itself. A card game's copy says who knows it, and
+ * holds only what they play differently (`houseRules`, see withHouseRules).
  */
 export const PERSONAL = ['expansions', 'notes', 'color'];
 /** A copy's own details, by who owns it: with the most owners in common (someone may have come or gone), or none. */
@@ -99,15 +100,36 @@ export function personalToCopies(doc) {
 const FACTS = { ...GAME_COLUMNS, ...GAME_FLAGS };
 delete FACTS.scenariosDone; // progress, not a detail of the game
 delete FACTS.expansions; // each copy's own
+/* A card game's details, by column: everyone may play it their own way, so theirs are on their copy (house_rules) where
+   they differ from the game: { decks: 1, notes: 'Aces low' }, null for one they left empty. */
+const HOUSE = { ...FACTS, color: 'color' };
+for (const k of ['image', 'imageCredit', 'roleLabel', 'roles']) delete HOUSE[k]; // card games have none
+delete FACTS.notes; // a board game's: each copy's own
+/** What differs from the game in how someone plays it (its library fields, as in the game dialog), or null when nothing does. */
+export function houseRulesOf(game, now) {
+  const value = (x, k) => (k in GAME_FLAGS ? x[k] === true : blankToNull(x[k]));
+  const rules = Object.fromEntries(Object.entries(HOUSE).filter(([k]) => !same(value(game, k), value(now, k))).map(([k, col]) => [col, value(now, k)]));
+  return Object.keys(rules).length ? rules : null;
+}
+/** The game the way someone with these house rules plays it. */
+export function withHouseRules(game, rules) {
+  if (!rules) return game;
+  const mine = { ...game };
+  for (const [k, col] of Object.entries(HOUSE)) {
+    if (!(col in rules)) continue;
+    if (has(rules[col]) && rules[col] !== false) mine[k] = rules[col];
+    else delete mine[k];
+  }
+  return mine;
+}
 const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
 /**
  * What someone changed on a game others have too: { missing } what they fill in, { changes } what goes to a vote, both as
  * columns ({ max_players: 5 }), and { keep } the library fields to leave as they are until then.
  * Details that belong together (min and max players) go together.
  */
-export function splitFacts(was, now, { cards = false } = {}) {
-  const fields = Object.keys(FACTS).filter((k) => cards || k !== 'notes');
-  const changed = fields.filter((k) => !same(blankToNull(was[k]), blankToNull(now[k])));
+export function splitFacts(was, now) {
+  const changed = Object.keys(FACTS).filter((k) => !same(blankToNull(was[k]), blankToNull(now[k])));
   const there = new Set(changed.filter((k) => k in GAME_FLAGS || has(was[k])));
   for (const set of TOGETHER) if (set.some((k) => there.has(k))) set.filter((k) => changed.includes(k)).forEach((k) => there.add(k));
   const columns = (keys) => Object.fromEntries(keys.map((k) => [FACTS[k], k in GAME_FLAGS ? now[k] === true : blankToNull(now[k])]));
@@ -158,7 +180,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
       const id = `cp-${g.id}-${++copyCount}`;
       const own = copyDetailOf(g, copy);
       const details = Object.fromEntries(PERSONAL.map((k) => [k, has(own?.[k]) ? own[k] : null]));
-      rows.copies.push({ id, game_id: g.id, ...details, created_at: stamp(owners.indexOf(copy[0])) });
+      rows.copies.push({ id, game_id: g.id, ...details, house_rules: own?.houseRules ?? null, created_at: stamp(owners.indexOf(copy[0])) });
       for (const pid of copy) rows.copy_owners.push({ copy_id: id, person_id: pid, created_at: stamp(owners.indexOf(pid)) });
     });
 
@@ -267,7 +289,7 @@ export function documentFromRows(rows) {
       g,
       'copyDetails',
       (copies.get(row.id) ?? [])
-        .map((c, i) => ({ owners: [...gameCopies[i]].sort(byCreatedAt).map((o) => o.id), ...Object.fromEntries(PERSONAL.filter((k) => has(c[k])).map((k) => [k, c[k]])) }))
+        .map((c, i) => ({ owners: [...gameCopies[i]].sort(byCreatedAt).map((o) => o.id), ...Object.fromEntries(PERSONAL.filter((k) => has(c[k])).map((k) => [k, c[k]])), ...(c.house_rules && { houseRules: c.house_rules }) }))
         .filter((d) => d.owners.length && Object.keys(d).length > 1)
     );
     const allOwners = gameCopies.flat().sort(byCreatedAt).map((o) => o.id);

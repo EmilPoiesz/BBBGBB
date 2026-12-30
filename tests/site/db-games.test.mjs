@@ -124,6 +124,11 @@ test('Game night, signed in: who brings what', async () => {
   await page.waitForTimeout(200);
   assert.deepEqual((await page.locator('.tn-card .tn-name').allTextContents()).sort(), ['Amerikaner', 'Azul', 'Root', 'Wingspan']);
   assert.match(await page.locator('.tn-card', { hasText: 'Root' }).innerText(), /Brought by\s+Cleo/i);
+  assert.match(await page.locator('.tn-card', { hasText: 'Amerikaner' }).innerText(), /Needs\s+2 decks of cards, with jokers/i, 'nobody coming knows it');
+  await db.value(ben.id, `select public.own_game('g-cards')`);
+  await page.reload();
+  await page.waitForSelector('.tn-card');
+  assert.match(await page.locator('.tn-card', { hasText: 'Amerikaner' }).innerText(), /Known by\s+Ben · 2 decks of cards, with jokers/i);
 });
 
 test('a game for no tournament: untick them all, pick who played (or add someone new), and it’s saved on its own', async () => {

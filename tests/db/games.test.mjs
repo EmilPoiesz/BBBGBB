@@ -37,6 +37,6 @@ test('add the same game to your library: a copy of it, once; for someone you loo
   await own(ben, 'g-root', 'p-cleo'); // Cleo hasn't joined: Ben looks after her library
   assert.equal(Number((await db.query(`select count(*) n from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-root' and o.person_id = 'p-cleo'`)).rows[0].n), 1, 'she already had Root: still one');
   await assert.rejects(own(zoe, 'g-root', 'p-ada'), /Only they can add games to their library/);
-  await assert.rejects(own(zoe, 'g-cards'), /Card games aren’t anyone’s/);
+  assert.equal((await own(zoe, 'g-cards')).name, 'Amerikaner', 'a card game: she knows it');
   await assert.rejects(own(null, 'g-azul'), /permission denied/);
 });

@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as db from './db.js';
-import { changesFor, copyDetailOf, documentFromRows, splitFacts } from './dbshape.js';
+import { changesFor, copyDetailOf, documentFromRows, houseRulesOf, splitFacts, withHouseRules } from './dbshape.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
 import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, placesFromPoints, pickedPlaces, RANKINGS } from './scoring.js';
 
@@ -35,7 +35,6 @@ const state = {
   statsSort: 'played',  // how the games on My statistics are sorted
   statsAll: new Set(),  // the lists on a statistics page shown in full: 'people', 'games'
   myKind: 'board',      // a person's games library shows the board games they own or the card games they've played
-  addedCards: new Map(), // card games added from a person's games library this visit: game id → that person
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
   tournamentAll: false, // a tournament's page lists every game, not just the latest
@@ -109,14 +108,16 @@ function canManagePerson(pid) {
   if (!canEdit()) return false;
   return !dbRows() || pid === myPerson() || (!isClaimed(pid) && sharesGroup(pid));
 }
-/** A game's details: if you look after one of its owners (or nobody owns it, like a card game). */
+/** A game's details: if you look after one of its owners (or nobody owns it). A card game: anyone, their own version. */
 function canEditGame(game) {
   if (!canEdit()) return false;
+  if (isCardGame(game)) return true;
   const owners = ownersOf(game);
   return !dbRows() || !owners.length || owners.some(canManagePerson);
 }
 /** What a game is (its name, players, roles…) is the same for everyone who has it. May you change what's there, just like
- * that? When nobody else has it. Otherwise you fill in what's missing, and the rest goes to a vote. */
+ * that? When nobody else has it. Otherwise you fill in what's missing, and the rest goes to a vote. A card game: when
+ * nobody else knows it; otherwise what you change is your own version. */
 const gameRow = (game) => dbRows()?.games.find((g) => g.id === game?.id) ?? null;
 const mayChange = (game) => gameRow(game)?.may_change !== false;
 /** Is it a game you have, or may change anyway? Else all you can do is suggest something. */
@@ -245,7 +246,9 @@ function hashColor(key, palette) {
 
 const playerById = (id) => state.data.players.find((p) => p.id === id);
 const playerName = (id) => playerById(id)?.name ?? 'Unknown player';
-const gameById = (id) => state.data.library.find((g) => g.id === id);
+/** A library game; a card game the way you play it (or whoever's library is on screen). sharedGame: as it was added. */
+const gameById = (id) => asPlayedBy(sharedGame(id));
+const sharedGame = (id) => state.data.library.find((g) => g.id === id);
 const gameName = (id) => gameById(id)?.name ?? 'Unknown game';
 /** A game's colour (its card's band, its rows' edge): the one picked for it, else the box's own (worked out from its
  * picture), else one of the set colours. Anything else (a family): one of the set colours. */
@@ -306,14 +309,37 @@ function tidySharedCopies(game) {
   if (shared.length) game.sharedCopies = shared;
   else delete game.sharedCopies;
 }
-// Card games are played with ordinary decks of cards, so they have no owners. They live in the library too.
+// Card games are played with ordinary decks of cards: nobody has to have one, just know it. Their "owners" are who added
+// it to their games; whoever has played it knows it too. And everyone may have house rules (copyDetails: houseRules).
 const isCardGame = (game) => game?.kind === 'cards';
+/** A card game the way someone plays it: with their house rules, if they have any. Any other game: as it is. */
+function asPlayedBy(game, person = shelfOwner()) {
+  return isCardGame(game) && person ? withHouseRules(game, copyDetailOf(game, [person])?.houseRules) : game;
+}
+/** Who knows a card game, as far as you can tell: whoever has it in their games, and whoever has played it with you. */
+function knowersOf(game) {
+  const me = myPerson();
+  const played = state.data.games.filter((r) => r.gameId === game.id && (!me || gamePlayers(r).includes(me))).flatMap(gamePlayers);
+  return [...new Set([...ownersOf(game), ...played])].filter(playerById);
+}
+/** On its card: "Also known by you, Ben & Dev" (whose library it's in goes without saying). */
+function knownByHTML(game) {
+  const me = myPerson();
+  const people = knowersOf(game).filter((id) => id !== state.libOwner);
+  if (!people.length) return '';
+  const others = people.filter((id) => id !== me).sort((a, b) => playerName(a).localeCompare(playerName(b)));
+  const list = [...(people.includes(me) ? [me] : []), ...others];
+  return `<div class="owners"><span class="avatar-stack">${list.slice(0, 4).map((id) => avatar(id, 'sm')).join('')}</span><span>${state.libOwner ? 'Also known' : 'Known'} by ${esc(
+    shortList(list.map((id) => (id === me ? 'you' : playerName(id))))
+  )}</span></div>`;
+}
 const boardGames = () => state.data.library.filter((g) => !isCardGame(g));
 /** What's personal about a game: its notes, expansions and colour. In the shared database they're each copy's own: those
- * of the library on screen, else yours; for a game you don't have, the first copy's that says something. Card games
- * (nobody's) and the data file keep them on the game. */
+ * of the library on screen, else yours; for a game you don't have, the first copy's that says something. The data file
+ * keeps them on the game, and so do card games (with someone's house rules, see asPlayedBy). */
 function personalOf(game, person = shelfOwner()) {
-  if (!game || !dbRows() || isCardGame(game)) return game ?? {};
+  if (isCardGame(game)) return asPlayedBy(game, person);
+  if (!game || !dbRows()) return game ?? {};
   const copy = copiesOf(game).find((c) => c.includes(person));
   return (copy ? copyDetailOf(game, copy) : game.copyDetails?.[0]) ?? {};
 }
@@ -3869,8 +3895,8 @@ function libraryStats() {
 
 /**
  * The Library: everyone's board games and the card games. With an owner, one person's games library (yours from your
- * page, a friend's from theirs): the board games they own, and in a tab of its own the card games they've played
- * (card games need only a deck, so nobody owns them), favorites first then most played.
+ * page, a friend's from theirs): the board games they own, and in a tab of its own the card games they know, favorites
+ * first then most played.
  */
 function renderLibrary(root, { owner = null } = {}) {
   state.libOwner = owner && playerById(owner) ? owner : null;
@@ -4318,12 +4344,12 @@ function addedAt(g) {
   return times.length ? Math.min(...times) : Date.parse(rows.games.find((x) => x.id === g.id)?.created_at ?? 0) || 0;
 }
 
-/** The card games a person's games library shows: those they've played in a recorded game (a friend's: those you played
- * together), and any added from it this visit. */
+/** The card games a person knows, the way they play them: those they added to their games, and those they've played in a
+ * recorded game (a friend's: those you played together). */
 function cardGamesOf(person) {
   const people = person === state.libOwner ? libraryPeople() : [person];
   const played = new Set(state.data.games.filter((r) => countsInLibrary(r, people)).map((r) => r.gameId));
-  return state.data.library.filter((g) => isCardGame(g) && (played.has(g.id) || state.addedCards.get(g.id) === person));
+  return state.data.library.filter((g) => isCardGame(g) && (played.has(g.id) || ownersOf(g).includes(person))).map((g) => asPlayedBy(g, person));
 }
 
 function renderLibraryGrid() {
@@ -4344,9 +4370,9 @@ function renderLibraryGrid() {
     familyOf(g).toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
-  const own = state.libOwner; // one person's games library: the board games they own, or the card games they've played
+  const own = state.libOwner; // one person's games library: the board games they own, or the card games they know
   const cards = (own ? state.myKind : state.libKind) === 'cards';
-  const ofKind = own && cards ? cardGamesOf(own) : state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own)));
+  const ofKind = own && cards ? cardGamesOf(own) : state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own))).map((g) => asPlayedBy(g));
   const sort = own ? state.mySort : state.libSort;
   const games = ofKind.filter(matches).sort(sorters[sort] ?? byName);
 
@@ -4354,10 +4380,10 @@ function renderLibraryGrid() {
     grid.className = '';
     grid.innerHTML = own && cards
       ? own === myPerson()
-        ? emptyState('No card games yet', 'A card game shows up here once a game of it you played is recorded. New one? Add it with + Add card game.')
+        ? emptyState('No card games yet', 'The card games you know go here: the ones you’ve played, and any you add with + Add card game.')
         : libraryPair()
-          ? emptyState(`No card games with ${playerName(own)} yet`, 'Once you play one together and it’s recorded, it shows up here.')
-          : emptyState(`${playerName(own)} hasn’t played any card games yet`, 'Once they play one and it’s recorded, it shows up here.')
+          ? emptyState(`No card games with ${playerName(own)} yet`, 'The ones they know show up here: added by them, or played with you.')
+          : emptyState(`No card games for ${playerName(own)} yet`, 'The ones they know show up here: played, or added with + Add card game.')
       : own
         ? own === myPerson()
           ? emptyState('No games yet', 'Add the games you own with + Add game.')
@@ -4440,7 +4466,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
         <div class="lib-info">
           ${sub ? `<h3 class="lib-name">${esc(g.name)}</h3>` : `<h2 class="lib-name">${esc(g.name)}</h2>`}
           ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
-          ${copies.length ? ownersHTML(copies, g) : ''}
+          ${card ? knownByHTML(g) : copies.length ? ownersHTML(copies, g) : ''}
         </div>
       </header>
       ${expansionsOf(g).length ? `<div class="exp-line"><span class="exp-label">Expansions</span>${expansionChips(expansionsOf(g))}</div>` : ''}
@@ -4455,20 +4481,22 @@ function gameCardHTML(g, s, { sub = false } = {}) {
 /** A card's buttons. In the library of someone who has joined (not you): their copy is theirs, so only what the game is,
  * the same for everyone: Suggest a change, or Edit details when you have it too. In yours, or a player's you look
  * after: Edit, My stats (yours, once you've played it: how you've done), and in the corner Remove (from that library; a
- * card game, nobody's, goes for good: not one others have played). games: the recorded ones. */
+ * card game you've played stays: you know it). A friend's card games are how they
+ * play them: nothing to suggest. games: the recorded ones. */
 function gameActionsHTML(g, games) {
+  const removable = !isCardGame(g) || (state.libOwner && dbRows() ? ownersOf(g).includes(state.libOwner) && !games.length : mayChange(g));
   const suggest = `<div class="lib-actions needs-edit">${
     canEditDetails(g)
       ? `<button class="btn small ghost" data-action="edit-facts" data-id="${esc(g.id)}">Edit details</button>`
       : `<button class="btn small ghost" data-action="suggest-change" data-id="${esc(g.id)}">Suggest a change</button>`
   }</div>`;
   const theirs = state.mode === 'db' && state.libOwner && !canManagePerson(state.libOwner);
-  if (theirs) return myPerson() && isClaimed(state.libOwner) ? suggest : '';
+  if (theirs) return myPerson() && isClaimed(state.libOwner) && !isCardGame(g) ? suggest : '';
   if (canEditGame(g)) {
     return `<div class="lib-actions needs-edit">
         <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">Edit</button>
         ${inMyLibrary() && games.length ? `<a class="btn small ghost" href="#stats/${encodeURIComponent(g.id)}">My stats</a>` : ''}
-        ${isCardGame(g) && !mayChange(g) ? '' : `<button class="btn small ghost danger lib-remove" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>`}
+        ${removable ? `<button class="btn small ghost danger lib-remove" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>` : ''}
       </div>`;
   }
   return myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson()) ? suggest : '';
@@ -4981,25 +5009,28 @@ function updateRolePlaceholder() {
   $('#role-new').placeholder = `Add a ${label.toLowerCase()}${label === 'Faction' ? ', e.g. Marquise de Cat' : ''}`;
 }
 
-/** Board game or card game: card games hide what only physical games have (picture, owners, expansions, roles). */
-/* Adding a game someone has already added: as the name is typed, games already on the site, to add a copy of. */
+/* Adding a game someone has already added: as the name is typed, games already on the site, to add a copy of (or, a card
+   game, to say you know it). */
 let gameFor = null; // whose library a new game goes into
 let gameSearchTimer = null;
 function gameFoundHTML(list) {
   if (!list.length) return '';
-  const whose = gameFor === myPerson() ? 'my' : `${esc(playerName(gameFor))}’s`;
+  const mine = gameFor === myPerson();
+  const whose = mine ? 'my' : `${esc(playerName(gameFor))}’s`;
+  const known = new Set(cardGamesOf(gameFor).map((g) => g.id));
   return `<p class="exp-label">Already on BBBGBB</p><ul class="find-results">${list
     .map((g) => {
       const here = gameById(g.id);
-      const have = here && ownersOf(here).includes(gameFor);
+      const cards = isCardGame(g);
+      const have = known.has(g.id) || (here && ownersOf(here).includes(gameFor));
       const players = g.min_players && g.max_players ? (g.min_players === g.max_players ? `${g.min_players} players` : `${g.min_players}–${g.max_players} players`) : '';
       const facts = [players, g.play_time ? `~${g.play_time} min` : '', g.family ? `${g.family} family` : '', g.coop ? 'Co-op' : ''].filter(Boolean).join(' · ');
-      const pic = g.image ? `<img class="gf-img" src="${esc(g.image)}" alt="" loading="lazy">` : `<span class="gf-img">${esc(initials(g.name))}</span>`;
+      const pic = cards ? `<span class="gf-img">${CARDS}</span>` : g.image ? `<img class="gf-img" src="${esc(g.image)}" alt="" loading="lazy">` : `<span class="gf-img">${esc(initials(g.name))}</span>`;
       const act = have
-        ? '<span class="muted small">In the library</span>'
+        ? `<span class="muted small">${cards ? `${mine ? 'You know' : `${esc(playerName(gameFor))} knows`} it` : 'In the library'}</span>`
         : dialogMode === 'suggest'
           ? `<button type="button" class="btn small primary" data-action="suggest-found" data-id="${esc(g.id)}">Suggest it</button>`
-          : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">Add to ${whose} library</button>`;
+          : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">${cards ? (mine ? 'I know it' : 'Knows it') : `Add to ${whose} library`}</button>`;
       return `<li class="find-row gf-row">${pic}<span class="find-name">${esc(g.name)}${facts ? `<span class="muted small">${esc(facts)}</span>` : ''}</span><span class="find-act">${act}</span></li>`;
     })
     .join('')}</ul><p class="muted small">Not one of these? Fill in the rest below.</p>`;
@@ -5009,14 +5040,23 @@ function searchGamesAsTyped() {
   const form = $('#game-form');
   clearTimeout(gameSearchTimer);
   const q = form.elements.name.value.trim();
-  if (state.mode !== 'db' || state.editingGameId || form.dataset.kind === 'cards' || q.length < 2) {
+  if (state.mode !== 'db' || state.editingGameId || q.length < 2) {
     box.hidden = true;
+    return;
+  }
+  if (form.dataset.kind === 'cards') {
+    // Card games are all here already: there for everyone.
+    const list = state.data.library
+      .filter((g) => isCardGame(g) && [g.name, gameName(g.id)].some((n) => n.toLowerCase().includes(q.toLowerCase())))
+      .map(({ id, name, kind, minPlayers, maxPlayers, playTime, family, coop }) => ({ id, name, kind, min_players: minPlayers, max_players: maxPlayers, play_time: playTime, family, coop }));
+    box.innerHTML = gameFoundHTML(list.slice(0, 8));
+    box.hidden = !list.length;
     return;
   }
   gameSearchTimer = setTimeout(async () => {
     try {
       const list = await db.searchGames(q);
-      if (form.elements.name.value.trim() !== q) return; // typed on
+      if (form.elements.name.value.trim() !== q || form.dataset.kind === 'cards') return; // typed on, or a card game after all
       box.innerHTML = gameFoundHTML(list);
       box.hidden = !list.length;
     } catch {
@@ -5039,6 +5079,7 @@ async function ownGame(id) {
   }
 }
 
+/** Board game or card game: card games hide what only physical games have (picture, owners, expansions, roles). */
 function setDialogKind(kind) {
   const form = $('#game-form');
   form.dataset.kind = kind;
@@ -5051,19 +5092,21 @@ function setDialogKind(kind) {
  * ('details'), else to suggest a change to those who do ('propose'). */
 function openGameDialog(id = null, kind = 'board', owner = null, { suggest = false, facts = false } = {}) {
   const form = $('#game-form');
-  const game = id ? gameById(id) : null;
+  let game = id ? sharedGame(id) : null;
   // In the shared database the dialog is about one library: a copy there (yours, or a player's you look after, who
   // hasn't joined), with who co-owns it; or a game to suggest for someone who has joined; or, editing a game in nobody's
-  // library you look after, just its details. Without the database (local test mode): every owner, as before.
+  // library you look after, just its details. A card game: how whoever's library it is plays it. Without the database
+  // (local test mode): every owner, as before.
   dialogMode = 'all';
   dialogOwner = null;
   if (suggest) dialogMode = 'suggest';
   else if (facts) dialogMode = canEditDetails(game) ? 'details' : 'propose';
   else if (state.mode === 'db') {
     const candidates = [owner, state.libOwner, myPerson()].filter((p) => p && canManagePerson(p));
-    dialogOwner = game ? candidates.find((p) => ownersOf(game).includes(p)) ?? ownersOf(game).find(canManagePerson) ?? null : candidates[0] ?? null;
+    dialogOwner = game && !isCardGame(game) ? candidates.find((p) => ownersOf(game).includes(p)) ?? ownersOf(game).find(canManagePerson) ?? null : candidates[0] ?? null;
     dialogMode = dialogOwner ? 'library' : 'details';
   }
+  if (isCardGame(game)) game = asPlayedBy(game, dialogOwner);
   // A new game belongs to whose library it's added in, else to you (in the shared database); either can be unticked.
   const firstOwner = dialogMode === 'library' ? dialogOwner : owner ?? myPerson();
   gameFor = suggest ? owner : firstOwner;
@@ -5137,10 +5180,9 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
     $('#copy-options').innerHTML = '';
   }
   $('#owner-fieldset').hidden = !['all', 'library'].includes(dialogMode);
-  // Card games are nobody's to suggest; and a game someone else has stays what it is.
+  // Card games aren't suggested; and a game someone else has (or knows) stays what it is.
   $('#game-form .game-kind').hidden =
     ['suggest', 'propose'].includes(dialogMode) || Boolean(game && dbRows() && (!mayChange(game) || ownersOf(game).some((p) => !canManagePerson(p))));
-  // A card game's colour is on the game, and anyone may pick another: there's nothing to vote on.
   $('#game-form .color-field').hidden = dialogMode === 'propose';
   $('#cards-note').hidden = Boolean(game); // editing one starts with its name, not an explanation
   $('#copy-head').hidden = dialogMode !== 'library';
@@ -5186,9 +5228,16 @@ function changeListHTML(changes, was) {
 }
 
 /** In the dialog: what goes to a vote when you save (the rest is saved straight away), room to say why, and what's being
- * voted on already. */
+ * voted on already. For a card game others know too: that it's just your version. */
 function updateVoteNote() {
-  const game = state.editingGameId ? gameById(state.editingGameId) : null;
+  const game = state.editingGameId ? sharedGame(state.editingGameId) : null;
+  if (isCardGame(game)) {
+    const own = dbRows() && !mayChange(game) && houseRulesOf(game, readGameDialog().fields);
+    $('#vote-note').hidden = !own;
+    $('#vote-note').textContent = own ? `${dialogOwner === myPerson() ? 'Your' : `${playerName(dialogOwner)}’s`} own version: the others keep theirs.` : '';
+    $('#vote-why').hidden = true;
+    return;
+  }
   const changes = (game && ['library', 'details', 'propose'].includes(dialogMode) && forVote(game, readGameDialog().fields)?.changes) || {};
   const list = changeListHTML(changes, gameRow(game));
   const open = game ? votesOf('vote', 'mine', 'settle', 'open').filter((c) => c.game === game.id) : [];
@@ -5200,8 +5249,8 @@ function updateVoteNote() {
 /** What you changed on a game others have too (see splitFacts), or null when nobody else does. A game you don't have:
  * all of it goes to a vote, what was missing too. */
 function forVote(game, fields) {
-  if (!dbRows() || mayChange(game)) return null;
-  const split = splitFacts(game, fields, { cards: isCardGame(game) });
+  if (!dbRows() || mayChange(game) || isCardGame(game)) return null;
+  const split = splitFacts(game, fields);
   return dialogMode === 'propose' ? { ...split, missing: {}, changes: { ...split.missing, ...split.changes } } : split;
 }
 
@@ -5332,8 +5381,8 @@ async function removeFromLibrary(gameId, owner = dialogOwner) {
   // Whoever shares it and has joined gets a note (when it's yours you're leaving), and chooses whether to keep it.
   const told = owner === myPerson() && state.mode === 'db' ? rest.filter((id) => isClaimed(id)) : [];
   const kept = rest.filter((id) => !told.includes(id));
-  const noted = !rest.length && dbRows() ? personalOf(g, owner) : {};
-  const lost = [noted.notes ? 'notes' : '', noted.expansions?.length ? 'expansions' : ''].filter(Boolean);
+  const noted = !rest.length && dbRows() ? copyDetailOf(g, [owner]) ?? {} : {};
+  const lost = [noted.notes ? 'notes' : '', noted.expansions?.length ? 'expansions' : '', noted.houseRules ? 'house rules' : ''].filter(Boolean);
   const after = [
     lost.length ? `${owner === myPerson() ? 'Your' : `${playerName(owner)}’s`} ${joinNames(lost)} for it go too.` : '',
     told.length ? `${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note and ${told.length === 1 ? 'chooses' : 'choose'} whether to keep it.` : '',
@@ -5425,7 +5474,7 @@ const SIDES_PROBLEM = 'Give the two sides different names, longer than one lette
 async function saveGameFromDialog() {
   const { fields, cards, expansions, roles, setup } = readGameDialog();
   const { name, minPlayers, maxPlayers } = fields;
-  const duplicate = state.data.library.some((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== state.editingGameId);
+  const duplicate = state.data.library.find((g) => g.id !== state.editingGameId && [g.name, gameName(g.id)].some((n) => sameName(n, name)));
 
   // Suggesting a game that's already on BBBGBB (same name): that one.
   if (dialogMode === 'suggest' && name) {
@@ -5439,7 +5488,9 @@ async function saveGameFromDialog() {
     : loneCoOwner
       ? `${joinNames(loneCoOwner.map(playerName))} can share your copy, not get one of their own: tick yourself too.`
     : duplicate
-      ? `${name} is already in the library.`
+      ? cards && isCardGame(duplicate) && dbRows() && !state.editingGameId && !cardGamesOf(gameFor).some((g) => g.id === duplicate.id)
+        ? `${duplicate.name} is here already: tap it under the name.`
+        : `${name} is already in the library.`
       : minPlayers && maxPlayers && minPlayers > maxPlayers
         ? 'Min players can’t be more than max players.'
         : expansions.duplicate
@@ -5459,19 +5510,27 @@ async function saveGameFromDialog() {
     return;
   }
 
-  const editing = state.editingGameId ? gameById(state.editingGameId) : null;
+  const editing = state.editingGameId ? sharedGame(state.editingGameId) : null;
   if (dialogMode === 'propose') return proposeChange(editing, fields);
 
   const plan = !cards && dialogMode === 'library' ? ownCopyPlan(editing) : null;
-  fields.owners = cards || dialogMode === 'suggest' ? [] : plan ? plan.owners : dialogMode === 'details' ? ownersOf(editing) : dialogOwners();
+  const knows = cards && dbRows() ? [...new Set([...(editing ? ownersOf(editing) : []), dialogOwner].filter(Boolean))] : []; // a card game: who knows it
+  fields.owners = cards || dialogMode === 'suggest' ? knows : plan ? plan.owners : dialogMode === 'details' ? ownersOf(editing) : dialogOwners();
   fields.sharedCopies =
     cards || dialogMode === 'suggest' ? [] : plan ? plan.sharedCopies : dialogMode === 'details' ? editing?.sharedCopies ?? [] : dialogCopies().filter((c) => c.length > 1);
 
-  // In the shared database a board game's notes, expansions and colour are the copy's own, not everyone's.
+  // In the shared database a board game's notes, expansions and colour are the copy's own, not everyone's. A card game
+  // others know too stays as it is: what's different is this player's own version.
+  let ownVersion = false;
   if (dbRows()) {
     const { notes, color } = fields;
-    if (cards) fields.copyDetails = [];
-    else {
+    if (cards) {
+      ownVersion = Boolean(editing) && !mayChange(editing);
+      const others = isCardGame(editing) ? (editing.copyDetails ?? []).filter((d) => !d.owners.includes(dialogOwner)) : [];
+      const houseRules = ownVersion ? houseRulesOf(editing, fields) : null;
+      if (ownVersion) for (const key of Object.keys(fields)) if (!['owners', 'sharedCopies'].includes(key)) delete fields[key];
+      fields.copyDetails = [...others, ...(houseRules ? [{ owners: [dialogOwner], houseRules }] : [])];
+    } else {
       for (const key of ['notes', 'color', 'expansions']) {
         if (editing && isCardGame(editing)) fields[key] = undefined; // it was a card game's: on the game
         else delete fields[key];
@@ -5503,7 +5562,8 @@ async function saveGameFromDialog() {
       else game[key] = value;
     }
     // Renamed expansions, roles and sides are renamed in past results too, in the recorded games that are yours to change.
-    // Removed ones stay in history.
+    // Removed ones stay in history. (Your own version of a card game renames nothing: past results are everyone's.)
+    if (ownVersion) return;
     const renames = { roles: !split?.keep.includes('roles'), setup: !split?.keep.includes('setup') };
     const sideNames = new Map((!split?.keep.includes('sides') && sidesOf(editing) && fields.sides ? sidesOf(editing) : []).map((was, i) => [was, fields.sides[i]]));
     for (const record of data.games) {
@@ -5523,7 +5583,7 @@ async function saveGameFromDialog() {
   });
   if (!saved) return; // the dialog stays open, so nothing typed is lost
   if (dialogMode === 'suggest') return sendSuggestion(id, name); // added to BBBGBB just now: suggest it
-  let done = isNew ? `${name} added to the library.` : `${fields.name} updated.`;
+  let done = isNew ? `${name} added to the library.` : ownVersion ? `Your version of ${name} is saved.` : `${name} updated.`;
   if (voting) {
     const changed = rowsOf() !== before; // something besides what goes to a vote
     const asked = await startVote(editing, split.changes);
@@ -5540,11 +5600,7 @@ async function saveGameFromDialog() {
   $('#game-dialog').close();
   toast(done);
   state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
-  if (state.libOwner) {
-    state.myKind = state.libKind;
-    // Nobody owns a card game: one added here shows in this library for the rest of the visit, then once it's played.
-    if (isNew && cards) state.addedCards.set(id, state.libOwner);
-  }
+  if (state.libOwner) state.myKind = state.libKind;
   if (backToRecord) {
     draft.gameId = id;
     resetDraftScenarios();
@@ -5899,7 +5955,7 @@ async function savePlayerFromDialog() {
   const joins = running.filter((t) => wantIn.has(t.id) && !(p && t.players.includes(p.id)));
   const leaves = p ? running.filter((t) => !wantIn.has(t.id) && t.players.includes(p.id)) : [];
   const gains = state.data.library.filter((g) => wantOwns.has(g.id) && !(p && ownersOf(g).includes(p.id)));
-  const drops = p ? state.data.library.filter((g) => !wantOwns.has(g.id) && ownersOf(g).includes(p.id)) : [];
+  const drops = p ? boardGames().filter((g) => !wantOwns.has(g.id) && ownersOf(g).includes(p.id)) : [];
   const renamed = p && name !== p.name;
   if (p && !renamed && !joins.length && !leaves.length && !gains.length && !drops.length) {
     $('#player-dialog').close();
@@ -6475,7 +6531,8 @@ function saveTonight() {
 /** Every game, and whether it works tonight: someone coming owns it (or it's a card game), and it fits the group. */
 function tonightGames(coming, { time, cards }) {
   const n = coming.length;
-  return state.data.library.map((g) => {
+  return state.data.library.map((game) => {
+    const g = asPlayedBy(game);
     const plays = state.data.games.filter((r) => r.gameId === g.id);
     const playedBy = new Set(plays.flatMap(gamePlayers));
     const copies = copiesOf(g).filter((copy) => copy.some((id) => coming.includes(id)));
@@ -6497,6 +6554,7 @@ function tonightGames(coming, { time, cards }) {
       bring: copies.map((copy) => joinNames(copy.filter((id) => coming.includes(id)).map(playerName))).join(' or '),
       count: plays.length,
       last: plays.reduce((a, r) => (r.date > a ? r.date : a), ''),
+      known: coming.filter((id) => playedBy.has(id) || ownersOf(g).includes(id)), // a card game: who knows it
       newTo: coming.filter((id) => !playedBy.has(id)),
     };
   });
@@ -6524,7 +6582,9 @@ function tonightCardHTML(x) {
     <div class="tn-body">
       <h2 class="tn-name">${esc(g.name)}</h2>
       ${chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip">${c}</span>`).join('')}</div>` : ''}
-      <p class="tn-line"><span class="exp-label">${card ? 'Needs' : 'Brought by'}</span> ${esc(card ? deck : x.bring)}</p>
+      <p class="tn-line"><span class="exp-label">${card ? (x.known.length ? 'Known by' : 'Needs') : 'Brought by'}</span> ${esc(
+        card ? [x.known.length ? joinNames(x.known.map(playerName)) : '', deck].filter(Boolean).join(' · ') : x.bring
+      )}</p>
       <p class="tn-line">${x.count ? `Played ${x.count}× · last ${fmtDate(x.last, 'short')}` : 'Never played here'}${
         x.newTo.length && !everyone ? ` · <span class="tn-new">new to ${esc(joinNames(x.newTo.map(playerName)))}</span>` : ''
       }${x.count && everyone ? ' · <span class="tn-new">new to all of you</span>' : ''}</p>
@@ -7456,7 +7516,7 @@ document.addEventListener('click', async (e) => {
       openGameDialog(id);
       break;
     case 'remove-game':
-      if (state.mode === 'db' && state.libOwner && !isCardGame(gameById(id))) {
+      if (state.mode === 'db' && state.libOwner) {
         removeFromLibrary(id, state.libOwner); // from this library: others' copies, and the game itself, stay
         break;
       }
@@ -7612,7 +7672,7 @@ $('#game-form').addEventListener('submit', (e) => {
 $('#game-form').addEventListener('change', (e) => {
   if (e.target.name === 'kind') {
     setDialogKind(e.target.value);
-    searchGamesAsTyped(); // card games are nobody's: no matches to add
+    searchGamesAsTyped(); // among games of that kind
   }
   if (e.target.name === 'owners') renderCopyOptions();
   const owner = e.target.dataset.copyOwner;

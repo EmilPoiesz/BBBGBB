@@ -76,8 +76,8 @@ These rules are row-level security policies in the schema, so they hold whatever
 | Put someone on a copy (a shared box) | No | Into a copy of theirs (or of a player they look after): players they look after straight away; someone who has joined says yes to a request first, and then only they take themselves off ([migration](../supabase/migrations/20261231000015_suggest_and_coown.sql)) | Same |
 | Suggest a game for someone's library | No | Anyone they play with who has joined; they add it (or change it first), or say no | Same |
 | Edit a copy's notes, expansions and colour | No | Their own copies, and those of players they look after | Same |
-| Fill in a missing detail of a game | No | If they have a copy, or look after an unclaimed owner; any card game | Any game |
-| Change a detail that's already there | No | When nobody else has the game (or, for a card game, has played it); otherwise by a vote of those who do (below) | Same. The admin of the first group, the one everybody joins, can settle a vote someone said no to |
+| Fill in a missing detail of a game | No | If they have a copy, or look after an unclaimed owner | Any game |
+| Change a detail that's already there | No | When nobody else has the game (or knows the card game); otherwise by a vote of those who have it, or for a card game as their own version (below) | Same. The admin of the first group, the one everybody joins, can settle a vote someone said no to |
 | Delete a game | No | When nobody else has it | Same |
 | Finish a tournament (crown its winner) or reopen it | No | The ones they started | Any in the group |
 | End a league's season and start the next, reopen one ended too soon | No | In the leagues they started | Any in the group |
@@ -93,7 +93,7 @@ A signed-in player sees only the people they share games with ([migration](../su
 
 - **People:** themselves; everyone they've played a recorded game with or share a tournament with; the players they added; and who they own a copy of a game with.
 - **Tournaments:** the ones they play in or started, and the seasons of those leagues. **Recorded games:** the ones they played in or recorded, and every game that counts for a tournament they see.
-- **Games:** the ones nobody owns (card games), the ones they added, the ones someone they see owns, and the ones in recorded games they see. A copy shows only the owners they see.
+- **Games:** card games, the ones nobody owns, the ones they added, the ones someone they see owns, and the ones in recorded games they see. A copy shows only the owners they see.
 - **Favorites and scenario progress:** for people and games they see.
 - **A group's admin** sees everything in the group, to run it. Tapping their name on their page gives **Player view**: the site loads with `load_all_as_player()` ([migration](../supabase/migrations/20261231000001_player_view.sql)), which applies the same rules as if they weren't an admin, for that one request only, and the site hides admin buttons. Their rights don't change.
 - **Visitors** see nothing: every page is the sign-in page. An invite link still greets the person it's for.
@@ -132,7 +132,7 @@ Someone who signs in without an invite starts their own player (`start_player`: 
 
 ## Finding games
 
-A game someone has already added doesn't need typing in again ([migration](../supabase/migrations/20261231000006_find_games.sql)). As a new game's name is typed (2 letters or more), `search_games` looks through every board game on the site, including ones added by people you don't play with, and returns what each is (name, picture, players, time, family, co-op, how many own it), at most 8, never who owns it or its notes. **Add to my library** (`own_game`) adds a copy of that same game for you, or for someone you look after: one Azul for everyone, so results and Game night find it under one name. Card games aren't anyone's, so they aren't in it.
+A game someone has already added doesn't need typing in again ([migration](../supabase/migrations/20261231000006_find_games.sql)). As a new game's name is typed (2 letters or more), `search_games` looks through every board game on the site, including ones added by people you don't play with, and returns what each is (name, picture, players, time, family, co-op, how many own it), at most 8, never who owns it or its notes. **Add to my library** (`own_game`) adds a copy of that same game for you, or for someone you look after: one Azul for everyone, so results and Game night find it under one name. Card games aren't in it: everyone signed in has those already, so the site looks through them itself, and **I know it** is the same `own_game`.
 
 ## Requests about someone else's games
 
@@ -146,9 +146,9 @@ Your library is yours to change; for someone else's, you ask ([migration](../sup
 
 Everyone who has Azul has a copy of the same `games` row, so what's changed there changes for everyone. Since [the votes migration](../supabase/migrations/20261231000017_game_votes.sql) what's personal is on the copy, and what's shared is nobody's in particular: those who have the game decide together.
 
-- **Personal things are on the copy:** `copies.notes`, `expansions` and `color`. In the site's document they're `copyDetails: [{ owners, notes, expansions, color }]` on a library game (`copyDetailOf` finds a copy's by its owners); `personalOf` in `js/app.js` picks whose to show: the library on screen's, else yours. When two copies turn out to be one box (sharing, co-owning, merging players), `fold_copy` keeps what was noted on both. Card games have no copies, so theirs stay on the game.
-- **Who has a say** (`voters`): everyone who has joined and has the game, and whoever added an owner who hasn't joined. When there's nobody like that (card games): whoever has played it, or added it. It's worked out each time, so there's nothing to hand over when someone leaves. `load_all` says for each game whether you `may_change` it just like that: when nobody else has a say.
-- **What a save may change** is enforced by a trigger on `games` (`keep_facts`): when others have a say, filling in an empty detail is fine, changing or clearing one is refused, for an admin too. It holds for whatever is saved as a signed-in user, so an old copy of the site can't get around it. (Ticked scenarios and a card game's colour are exempt.) The site splits a save the same way (`splitFacts` in `js/dbshape.js`): what was missing is saved, the rest goes to `propose_change`. Details that belong together (min and max players) go together.
+- **Personal things are on the copy:** `copies.notes`, `expansions` and `color`. In the site's document they're `copyDetails: [{ owners, notes, expansions, color }]` on a library game (`copyDetailOf` finds a copy's by its owners); `personalOf` in `js/app.js` picks whose to show: the library on screen's, else yours. When two copies turn out to be one box (sharing, co-owning, merging players), `fold_copy` keeps what was noted on both. A card game's copy holds something else: see Card games, below.
+- **Who has a say** (`voters`): everyone who has joined and has the game, and whoever added an owner who hasn't joined. When there's nobody like that: whoever has played it, or added it. For a card game all of them count: everyone who knows it. It's worked out each time, so there's nothing to hand over when someone leaves. `load_all` says for each game whether you `may_change` it just like that: when nobody else has a say.
+- **What a save may change** is enforced by a trigger on `games` (`keep_facts`): when others have a say, filling in an empty detail is fine, changing or clearing one is refused, for an admin too. It holds for whatever is saved as a signed-in user, so an old copy of the site can't get around it. (Ticked scenarios are exempt.) The site splits a save the same way (`splitFacts` in `js/dbshape.js`): what was missing is saved, the rest goes to `propose_change`. Details that belong together (min and max players) go together.
 - **A vote** is a row in `game_changes`: the new values (`changes`), what they were (`was`), and why (`note`). `start_vote` draws up to five people with a say, never the one suggesting it: those in a recorded game (or who recorded one) in the last 90 days first, then by chance. They're in `game_change_people`, with their answers. One open vote per detail at a time.
 - **The outcome** (`settle_change`), with *y* yes, *n* no and *r* still to answer: live as soon as *y* ≥ 2(*n* + *r*), so two in three is certain; turned down as soon as *y* + *r* < 2*n*, so it can't be reached any more; after a week, live if *y* ≥ 2*n*, which includes nobody having answered. If the detail isn't what it was when the change was suggested, the vote is off (`outdated`).
 - **No scheduled job:** `load_all` returns `votes_due` when a week is up, and the site then calls `settle_changes` and loads again (`loadAll` in `js/db.js`). So a vote ends when the next player opens the site.
@@ -156,12 +156,23 @@ Everyone who has Azul has a copy of the same `games` row, so what's changed ther
 - **No trying until it works:** whoever suggested something that was turned down, undone, or taken back after someone had answered can't suggest the same again for 30 days.
 - **The admin** of the first group sees votes that someone said no to, and objections, and can settle them (`decide_change`); also one that was turned down, afterwards. Not in Player view.
 - **Who sees what:** the two tables have no rules of their own; what concerns you comes through `load_all` (`my_changes`). Names are only given to people who see each other: who has a game isn't told to strangers. Nobody is told who voted what, and the count only once it's over (the admin: when it's theirs to settle). In the change log an outcome has nobody's name.
-- **Deleting** a game: only when nobody else has it, or a say in it. The site only offers it for card games; a board game leaves your library through `leave_copy` and stays on BBBGBB.
+- **Deleting** a game: only when nobody else has it, or a say in it. A game leaves your library through `leave_copy` and stays on BBBGBB; only a card game you added yourself, that nobody else has in their games and nobody has played, goes with it.
 - **Renamed roles and setup choices** are renamed in past recorded games too, in the ones the person renaming may change, when the game is only theirs. After a vote, past games keep the old name.
 
 The migration moved the notes, expansions and colours of every board game to each of its copies and left them in the change log ("moved to each copy"). A backup from before it has them on the games: after restoring one, run the last part of the migration ("What's there already") again.
 
 **Apply this migration before publishing the site that goes with it** (the nightly backup reads the new tables too). The site before it works on the new database (it shows no notes or expansions until it's updated); the new site on the old one shows none either, and can't save them.
+
+## Card games
+
+Everyone has a deck of cards, so what counts is whether you know the game; and there's no one right way to play it. So since [the card games migration](../supabase/migrations/20261231000020_card_games_known.sql) card games work differently from board games:
+
+- **Knowing one:** you've played it in a recorded game, or it's in your games (a row in `copies` with you in `copy_owners`, made by adding it or by **I know it**). `knowersOf` in `js/app.js` works out who knows it, as far as you can tell: those whose copy you see, and those who played it with you (not a friend's games without you).
+- **Your own version:** while nobody else knows it (`may_change`), a change is made on the game itself. Once others do, `keep_facts` refuses any change to it, and what you do differently is on your copy: `copies.house_rules`, by column, only what differs (`{ "decks": 1, "notes": null }`; null or false: left empty). `clean_house_rules` drops what a card game doesn't have and refuses what doesn't make sense. In the site's document it's `copyDetails: [{ owners, houseRules }]`; `houseRulesOf` and `withHouseRules` in `js/dbshape.js` take a game apart and put it together.
+- **Whose version you see:** `gameById` gives a card game the way you play it, or on someone's library the way they do (`asPlayedBy`). `sharedGame` is the game as it was added. Recording uses your version; what was recorded stays as it was.
+- **No votes:** a trigger on `game_changes` refuses them. Votes that were going when the migration ran became the suggester's own version.
+
+**Apply this migration before publishing the site that goes with it.** The site before it works on the new database, except for editing a card game others know (it says to reload the page).
 
 ## Merging players
 
