@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { addPlayer as putIn, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
 
 test('a tournament’s page: its games, players and what you may do; old Leaderboard and History links open it', async () => {
   const page = await as(ada, '?db=test#home');
@@ -138,15 +138,18 @@ test('a game for no tournament: untick them all, pick who played (or add someone
     await page.locator('[data-role="tournament"]:checked').first().click();
     await page.waitForTimeout(100);
   }
-  const who = page.locator('.casual-pick');
+  const cells = () => page.locator('#place-grid .player-cell > span:last-child').allInnerTexts();
   assert.match(await page.locator('.tourney-pick').innerText(), /Nothing ticked: it counts for no tournament/);
-  assert.deepEqual(await who.locator('input:checked').evaluateAll((els) => els.map((e) => e.closest('label').innerText.trim().replace(/^\S+\s+/, ''))), ['Ada (you)']);
-  for (const name of ['Ben', 'Cleo']) await who.locator('label', { hasText: name }).locator('input').check();
-  await page.fill('#casual-new-player', 'Gus');
-  await page.press('#casual-new-player', 'Enter'); // adds Gus, doesn't save the game
+  assert.deepEqual(await cells(), ['Ada'], 'you, to start with');
+  assert.match(await page.locator('#add-player').innerText(), /^Who else played\?/i, 'open by itself');
+  for (const name of ['Ben', 'Dev', 'Cleo']) await putIn(page, name); // it stays open
+  await page.locator('#place-grid .place-row', { hasText: 'Dev' }).locator('.row-x').click();
+  await page.fill('#add-player-name', 'Gus');
+  await page.press('#add-player-name', 'Enter'); // adds Gus, doesn't save the game
   await page.waitForSelector('#place-grid .place-row:has-text("Gus")');
-  assert.deepEqual(await page.locator('#place-grid .player-cell').allInnerTexts().then((t) => t.map((x) => x.replace(/^\S+\s+/, ''))), ['Ada', 'Ben', 'Cleo', 'Gus']);
-  assert.equal(await page.locator('#place-grid [data-role="sat-out"]').count(), 0, 'untick instead of “Sat out”');
+  assert.deepEqual(await cells(), ['Ada', 'Ben', 'Cleo', 'Gus']);
+  await page.click('[data-action="add-player-open"]'); // Done
+  assert.equal(await page.locator('#add-player').innerText(), '+ Add player');
   assert.equal(await overflow(page), 0);
 
   await page.selectOption('#record-game', { label: 'Azul' });
@@ -261,25 +264,29 @@ test('a tournament game: + Add player for someone dropping in (yours, or someone
   }
   await page.locator('#tournament-picker label.owner-opt', { hasText: 'Duo' }).locator('input').click();
   await page.selectOption('#record-game', { label: 'Azul' });
-  const rows = async () => (await page.locator('#place-grid .place-row .player-cell').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').replace(/\s+/g, ' ').trim());
+  const rows = async () => (await page.locator('#place-grid .player-cell > span:last-child').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(await rows(), ['Ada', 'Ben']);
 
   // + Add player, at the bottom of the places: one of hers, then someone new. It says they won't be on the leaderboard.
-  await page.click('[data-action="guest-add-open"]');
-  assert.equal(
-    await page.locator('.guest-note').innerText(),
-    'Dropping in: they play this game, but they aren’t on the leaderboard, and everyone else’s places stay as they finished. To have them on the leaderboard, add them to the players on Duo’s page.'
-  );
-  assert.equal(await page.locator('.guest-note a').getAttribute('href'), '#tournament/t-duo');
+  await page.click('[data-action="add-player-open"]');
+  assert.equal(await page.locator('.drop-note').innerText(), 'For this game only: not on the leaderboard. To have them on it, add them on Duo’s page.');
+  assert.equal(await page.locator('.drop-note a').getAttribute('href'), '#tournament/t-duo');
   await page.click('.tp-add-opt:has-text("Cleo")');
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
-  assert.equal(await page.locator('.place-row', { hasText: 'Cleo' }).locator('[data-role="sat-out"]').count(), 0, 'a × instead of Sat out');
-  await page.fill('#guest-new', 'Gus');
-  await page.press('#guest-new', 'Enter');
+  await page.fill('#add-player-name', 'Gus');
+  await page.press('#add-player-name', 'Enter');
   await page.waitForTimeout(500);
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in', 'Gus dropped in']);
-  await page.locator('.place-row', { hasText: 'Gus' }).locator('[data-action="guest-remove"]').click();
+  await page.locator('.place-row', { hasText: 'Gus' }).locator('.row-x').click();
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
+  // Someone from the tournament who didn't play: taken out, and first in the list to come back.
+  await page.locator('.place-row', { hasText: 'Ben' }).locator('.row-x').click();
+  assert.deepEqual(await rows(), ['Ada', 'Cleo dropped in']);
+  const heads = async () => (await page.locator('#add-player .exp-label').allTextContents()).map((t) => t.trim());
+  assert.deepEqual(await heads(), ['In Duo', 'Dropping in']);
+  assert.deepEqual((await page.locator('#add-player .owner-options').first().innerText()).replace(/\s+/g, ' ').trim(), 'B Ben +');
+  await putIn(page, 'Ben');
+  assert.deepEqual([await rows(), await heads()], [['Ada', 'Ben', 'Cleo dropped in'], ['Dropping in']]);
   assert.equal(await overflow(page), 0);
 
   for (const [name, place] of [['Cleo', 1], ['Ada', 2], ['Ben', 3]]) {

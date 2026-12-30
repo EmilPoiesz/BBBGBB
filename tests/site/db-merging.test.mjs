@@ -86,12 +86,12 @@ test('the same name twice: asked first, told apart, and merged from your page wh
     await page.waitForTimeout(100);
   }
   for (let i = 0; i < 2; i++) {
-    await page.fill('#casual-new-player', 'Gus');
-    await page.press('#casual-new-player', 'Enter');
+    await page.fill('#add-player-name', 'Gus');
+    await page.press('#add-player-name', 'Enter');
     await page.waitForTimeout(600);
   }
   assert.match(page.dialogs.at(-1), /There’s already a player called Gus\. Add Gus anyway, as someone else with the same name\?/);
-  const guses = page.locator('.casual-pick label', { hasText: 'Gus' });
+  const guses = page.locator('#place-grid .place-row', { hasText: 'Gus' });
   assert.equal(await guses.count(), 2);
   assert.deepEqual(await guses.locator('.twin-tag').allTextContents(), ['no games yet', 'no games yet'], 'told apart (both new, so alike)');
   assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Gus'`)).rows[0].n), 2, 'two players, each with their own id');

@@ -106,6 +106,7 @@ test('on a game others have too: lowest points win and everyone can lose take a 
   const was = { id: 'g', name: 'X' };
   assert.deepEqual(splitFacts(was, { ...was, sides: ['Good', 'Evil'] }), { missing: { sides: ['Good', 'Evil'] }, changes: {}, keep: [] });
   assert.deepEqual(splitFacts(was, { ...was, lowWins: true }).changes, { low_wins: true });
+  assert.deepEqual(splitFacts(was, { ...was, noTurns: true }).changes, { no_turns: true });
   assert.deepEqual(splitFacts(was, { ...was, scoresPoints: true }), { missing: { scores_points: true }, changes: {}, keep: [] }, 'that it scores points: fills it in');
   assert.deepEqual(splitFacts({ ...was, scoresPoints: true, lowWins: true }, was).changes, { scores_points: null, low_wins: false });
   assert.deepEqual(splitFacts(was, { ...was, canLose: true, sides: ['Good', 'Evil'] }).changes, { can_lose: true, sides: ['Good', 'Evil'] }, 'how it’s played goes together');
@@ -168,4 +169,19 @@ test('that a game scores points: anyone who has it may say so, taking it off tak
   assert.deepEqual(Object.keys(after).filter((id) => after[id]).sort(), ['g-cab', 'g-root', 'g-wing'], 'one played alone with a score, too');
   await db.exec(sql);
   assert.deepEqual(await now(), after, 'running it again changes nothing');
+});
+
+test('no turn order: takes a vote like the other special rules, saved and read back; someone’s own way to play a card game too', async () => {
+  const { db, ada } = await withAda();
+  const ben = await db.login();
+  await db.link(ben, 'Ben');
+  await assert.rejects(db.as(ben, `update public.games set no_turns = true where id = 'g-azul'`), /takes a vote/);
+  await db.value(ben, `select public.propose_change('g-azul', '{"no_turns": true}')`);
+  assert.deepEqual((await db.query('select changes from public.game_changes order by id desc limit 1')).rows, [{ changes: { no_turns: true } }]);
+  const doc = await save(db, ada, (d) => { d.library.find((g) => g.id === 'g-wing').noTurns = true; });
+  assert.deepEqual(doc.library.filter((g) => g.noTurns).map((g) => g.id), ['g-wing']);
+  assert.deepEqual((await db.query(`select app_private.clean_house_rules('{"no_turns": true}') r`)).rows, [{ r: { no_turns: true } }]);
+  const before = await db.rows();
+  await db.exec(readFileSync(join(REPO, 'supabase/migrations/20261231000027_no_turn_order.sql'), 'utf8'));
+  assert.deepEqual(sortKeys(await db.rows()), sortKeys(before), 'running it again changes nothing');
 });

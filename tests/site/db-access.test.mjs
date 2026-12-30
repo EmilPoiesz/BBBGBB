@@ -232,10 +232,10 @@ test('finding friends: start as a player without an invite, search joined player
   await page.waitForSelector('.pf-head');
   assert.deepEqual(await page.locator('.pf-friend > span:last-child').allTextContents(), ['Ben'], 'Zoe’s friends: Ben');
   await go(page, '#record');
-  assert.equal(await page.locator('.casual-pick label', { hasText: 'Ben' }).count(), 1, 'Ben, to pick for a game');
-  await page.fill('#casual-new-player', 'ad');
-  await page.waitForSelector('#casual-found .find-row');
-  assert.match(await page.locator('#casual-found').innerText(), /Ada\s+Ask to be friends/, 'Ada: ask first');
+  assert.equal(await page.locator('#add-player .tp-add-opt', { hasText: 'Ben' }).count(), 1, 'Ben, to pick for a game');
+  await page.fill('#add-player-name', 'ad');
+  await page.waitForSelector('#add-player-found .find-row');
+  assert.match(await page.locator('#add-player-found').innerText(), /Ada\s+Ask to be friends/, 'Ada: ask first');
   assert.equal(await overflow(page), 0);
   assert.deepEqual([...page.errors, ...benPage.errors], []);
 });

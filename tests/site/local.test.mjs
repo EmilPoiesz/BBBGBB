@@ -161,7 +161,7 @@ test('Game night: what fits who’s coming, and Play this', async () => {
   await azul.locator('[data-action="play-tonight"]').click();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('#record-game option:checked').textContent(), 'Azul');
-  const playing = await page.locator('#place-grid .place-row:not(.is-out) .player-cell > span:last-child').allTextContents();
+  const playing = await page.locator('#place-grid .place-row .player-cell > span:last-child').allTextContents();
   assert.deepEqual(playing, ['Ada', 'Ben', 'Cleo']);
   assert.deepEqual(page.errors, []);
 });

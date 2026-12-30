@@ -389,10 +389,7 @@ legend { padding: 0 .4rem; }
 .points-note p { margin: 0; }
 #nobody-won:not(:empty) { margin-top: .8rem; }
 #nobody-won .turn-toggle { margin: 0; }
-.rec-toggles { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin-bottom: .75rem; }
-.rec-toggles .turn-toggle { margin: 0; }
-.rec-toggles[hidden] { display: none; }
-.place-row > .sat-out, .place-row > .guest-x { grid-area: out; }
+.place-row > .row-x { grid-area: out; }
 .place-row > .role-slot { grid-area: role; }
 .role-slot { display: grid; gap: .4rem; width: 13rem; }
 .role-slot select { width: 100%; min-height: 2.6rem; padding: .35rem .6rem; }
@@ -401,39 +398,16 @@ legend { padding: 0 .4rem; }
 .turn-toggle { display: inline-flex; align-items: center; gap: .45rem; margin-bottom: .75rem; font-weight: 700; font-size: .92rem; cursor: pointer; }
 .turn-toggle input { margin: 0; }
 .turn-toggle em { font-style: normal; font-weight: 400; color: var(--muted); }
-/* Turn order: small cards dragged into order */
-.turn-box { margin-bottom: 1rem; }
-.turn-hint { margin: 0 0 .45rem; }
-.turn-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; max-width: 20rem; }
-.turn-card {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  padding: .3rem .6rem .3rem .35rem;
-  border: 2px solid var(--ink);
-  border-radius: 10px;
-  background: #fff;
-  font-weight: 700;
-  font-size: .92rem;
-  cursor: grab;
-  touch-action: none; /* a finger drags the card instead of scrolling the page */
-  user-select: none;
-  -webkit-user-select: none;
-}
-.turn-card.dragging { cursor: grabbing; background: var(--leader-tint); box-shadow: var(--shadow-sm); position: relative; z-index: 1; }
-.turn-num {
-  flex: none;
-  width: 1.45rem;
-  height: 1.45rem;
-  display: grid;
-  place-items: center;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: var(--paper);
-  font-size: .72rem;
-  font-weight: 800;
-}
-.turn-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Turn order: the players' rows, dragged by the grip in front of the name; on a phone they fold to the names meanwhile */
+.turn-note { margin: 0 0 .5rem; }
+.turn-note:empty { display: none; }
+.row-grip { flex: none; display: grid; place-items: center; width: 2rem; height: 2.4rem; margin: -.2rem -.4rem -.2rem -.5rem; padding: 0; border: 0; border-radius: 8px; background: none; cursor: grab; touch-action: none; /* a finger drags the row instead of scrolling the page */ }
+.row-grip:focus-visible { outline: 3px solid var(--blue); outline-offset: -2px; }
+.place-grid { align-content: start; overflow-anchor: none; }
+.place-row.dragging { background: var(--leader-tint); border-color: var(--ink); box-shadow: var(--shadow-sm); position: relative; z-index: 1; }
+.place-row.dragging .row-grip { cursor: grabbing; }
+.place-row .turn-dot:empty { display: none; }
+@media (max-width: 860px) { .place-grid.sorting { gap: .35rem; } .place-grid.sorting .place-row > :not(.player-cell) { display: none; } }
 .turn-grip { flex: none; width: .9rem; height: .7rem; background: repeating-linear-gradient(var(--muted) 0 2px, transparent 2px 4.5px); border-radius: 1px; opacity: .7; }
 .role-slot:empty { display: none; }
 .place-options { display: flex; gap: .45rem; }
@@ -468,26 +442,6 @@ legend { padding: 0 .4rem; }
 .place-opt.p2 { --opt: var(--silver); }
 .place-opt.p3 { --opt: var(--bronze); }
 .place-opt.p4 { --opt: var(--fourth); }
-/* "Sat out": the player didn't play this game, so they get no place */
-.sat-out {
-  justify-self: end;
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-  padding: .25rem .65rem .25rem .45rem;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: #fff;
-  font-size: .82rem;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.sat-out input { margin: 0; }
-.place-row.is-out { background: transparent; border-style: dashed; }
-.place-row.is-out .player-cell { opacity: .55; }
-.place-row.is-out .sat-out { background: var(--ink); color: var(--paper); }
-.place-row.is-out .place-line, .place-row.is-out .role-slot { display: none; }
 .place-status { margin: -.5rem 0 0; font-weight: 700; } /* right under what it's about */
 .place-status:empty { display: none; }
 .place-status.wait { color: var(--muted); font-weight: 600; }
@@ -1060,8 +1014,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 #record-form > div:empty { display: none; } /* pickers with nothing to show for this game */
 .tourney-pick .muted { margin: .45rem 0 0; }
 .tourney-pick .owner-opt { padding-left: .6rem; }
-.casual-pick { margin-top: 1rem; }
-.casual-pick .inline-add { margin-top: .6rem; }
 .tourney-pick .field-hint { margin-left: .25rem; }
 .owner-opt em { font-style: normal; font-weight: 600; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .owner-opt.is-off { opacity: .45; cursor: not-allowed; }
@@ -1401,7 +1353,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-player { margin: 0; padding: .25rem .4rem .25rem .3rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; font-weight: 700; }
 .tp-player:not(:has(.chip-x)) { padding-right: .75rem; }
 .chip-x { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-left: .1rem; padding: 0; border: 0; border-radius: 999px; background: var(--paper-2); color: var(--ink); font: inherit; font-weight: 800; line-height: 1; cursor: pointer; }
-.chip-x:hover { background: var(--red); color: #fff; }
+@media (hover: hover) { .chip-x:hover { background: var(--red); color: #fff; } }
 .tp-add { display: grid; gap: .6rem; }
 .tp-add .exp-label { margin: 0; }
 .tp-add-opt { font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer; }
@@ -1433,10 +1385,10 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .color-custom .color-swatch { --c: conic-gradient(#e04f39, #f2b632, #5a8f3c, #1f9e89, #3a6ea5, #7b4fa0, #e04f39); } /* any colour: a rainbow until one's picked */
 .color-custom input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 /* Record a game: someone dropping in */
-.guest-add { display: grid; gap: .6rem; justify-items: start; margin-top: .6rem; }
-.guest-add .tp-add { justify-self: stretch; }
-.guest-add .tp-add p { margin: 0; }
-.guest-x { justify-self: end; width: 2rem; height: 2rem; font-size: 1.1rem; }
+.add-player { display: grid; gap: .6rem; justify-items: start; margin-top: .6rem; }
+.add-player .tp-add { justify-self: stretch; padding: .7rem; border: 2px solid var(--line-soft); border-radius: 12px; }
+.add-player .tp-add p { margin: 0; }
+.row-x { justify-self: end; width: 2rem; height: 2rem; font-size: 1.1rem; }
 /* Adding a game: games already on the site */
 .game-found { margin: -.3rem 0 .2rem; display: grid; gap: .35rem; }
 .game-found[hidden] { display: none; }

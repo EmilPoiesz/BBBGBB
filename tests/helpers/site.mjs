@@ -124,7 +124,13 @@ export const overflow = (page) => page.evaluate(() => document.documentElement.s
 /** The text of the last toast. */
 export const toast = (page) => page.locator('#toast').textContent();
 
-/** Record a game in the open form: pick the tournament and game, mark who sat out, set places, save. */
+/** Record a game: put someone in it with + Add player (open by itself while nobody else is in it). */
+export async function addPlayer(page, name) {
+  if (!(await page.locator('#add-player .tp-add').count())) await page.click('[data-action="add-player-open"]');
+  await page.locator('#add-player .tp-add-opt', { hasText: name }).first().click();
+}
+
+/** Record a game in the open form: pick the tournament and game, take out who didn't play (others), set places, save. */
 export async function recordGame(page, { tournament, game, places, others = [] }) {
   await go(page, '#record');
   while (await page.locator('[data-role="tournament"]:checked').count()) {
@@ -133,7 +139,7 @@ export async function recordGame(page, { tournament, game, places, others = [] }
   }
   await page.locator('#tournament-picker label.owner-opt', { hasText: tournament }).locator('input').click();
   await page.selectOption('#record-game', { label: game });
-  for (const name of others) await page.locator('#place-grid .place-row', { hasText: name }).locator('[data-role="sat-out"]').click();
+  for (const name of others) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   for (const [name, place] of Object.entries(places)) {
     await page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${place}"])`).click();
   }

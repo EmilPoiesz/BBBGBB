@@ -12,7 +12,7 @@ export const TABLES = {
   roster: { tournament_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   games: {
     id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
-    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', scores_points: 'bool', low_wins: 'bool', scenario_label: 'text',
+    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', no_turns: 'bool', scores_points: 'bool', low_wins: 'bool', scenario_label: 'text',
     scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb', pictures: 'jsonb',
     expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
@@ -38,7 +38,7 @@ const GAME_COLUMNS = {
   scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', boxes: 'boxes', pictures: 'pictures', expansions: 'expansions',
   image: 'image', imageCredit: 'image_credit', notes: 'notes',
 };
-const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', canLose: 'can_lose', lowWins: 'low_wins' };
+const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', canLose: 'can_lose', noTurns: 'no_turns', lowWins: 'low_wins' };
 const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns'];
 /**
  * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, expansions, notes, color }]).

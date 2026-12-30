@@ -3,7 +3,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { go, overflow, toast } from '../helpers/site.mjs';
+import { addPlayer, go, overflow, toast } from '../helpers/site.mjs';
 
 const BOXES = [
   { id: 'xr', name: 'Riverfolk', roles: ['Riverfolk Company', 'Lizard Cult'], players: 6 },
@@ -229,7 +229,7 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   await page.locator('[data-role="setup"][data-label="Deck"]').selectOption('Exiles & Partisans');
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Underworld.');
   for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   }
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
@@ -392,7 +392,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   assert.equal(await many('Hirelings').locator('summary').textContent(), 'Flame Bearers, Popular Bnad');
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Marauder Hirelings.');
   for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   }
   assert.equal(await many('Hirelings').getAttribute('open'), '', 'still open');
   await pickPlace(page, 'Ada', 1);
@@ -445,7 +445,7 @@ const vagabonds = async (own) => {
 };
 const onlyAdaAndBen = async (page) => {
   for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   }
 };
 const lastPlay = async () => {
@@ -723,7 +723,7 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   assert.deepEqual(await pick.locator('option').allTextContents(), ['Choose…', 'Standard', 'Exiles & Partisans'], 'Cleo has it');
   assert.equal(await pick.locator('optgroup').count(), 0);
   for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   }
   assert.equal(await pick.count(), 0);
   assert.equal(await page.locator('[data-role="setup"][data-label="Map"]').inputValue(), '', 'a map isn’t filled in, also with one to pick');
@@ -741,7 +741,7 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-root');
   for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   }
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
@@ -762,26 +762,88 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   assert.deepEqual(page.errors, []);
 });
 
-test('the turn order when recording: drag a player, or use the arrow keys', async () => {
+test('the turn order when recording: drag the players’ rows, or use the arrow keys; only noted once you did; not in a game without one', async () => {
   page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
-  await page.locator('.turn-toggle', { has: page.locator('[data-role="turns-on"]') }).click();
-  const order = () => page.locator('.turn-card .turn-name').allInnerTexts();
-  const start = await order();
-  assert.ok(start.length > 2);
-  const [first, third] = [page.locator('.turn-card').nth(0), page.locator('.turn-card').nth(2)];
-  await first.scrollIntoViewIfNeeded();
-  const b = await third.boundingBox();
-  await first.hover();
-  await page.mouse.down();
-  await page.mouse.move(b.x + 40, b.y + b.height - 4, { steps: 6 });
-  await page.mouse.up();
-  const moved = [start[1], start[2], start[0], ...start.slice(3)];
-  assert.deepEqual(await order(), moved);
-  assert.deepEqual(await page.locator('.turn-num').allInnerTexts(), start.map((_, i) => String(i + 1)));
+  const rows = page.locator('#place-grid .place-row');
+  const order = () => rows.locator('.player-cell > span:last-child').allInnerTexts();
+  const turns = () => rows.locator('.turn-dot').allTextContents();
+  const note = () => flat(page.locator('#turn-note'));
+  const drag = async (name, onto) => {
+    const at = async (n) => rows.filter({ hasText: n }).locator('.row-grip').boundingBox();
+    await rows.filter({ hasText: name }).scrollIntoViewIfNeeded();
+    const from = await at(name);
+    await page.mouse.move(from.x + 12, from.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 12, from.y + 16); // the rows fold to the names, around the finger
+    const [held, to] = [await at(name), await at(onto)];
+    assert.ok(Math.abs(held.y - from.y) < 12, `stays under the finger: ${held.y - from.y}`);
+    assert.equal(await page.locator('#place-grid .place-options').first().isVisible(), false);
+    await page.mouse.move(to.x + 12, to.y + to.height / 2 + (to.y > held.y ? 8 : -8), { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('.place-row.dragging'));
+    assert.equal(await page.locator('#place-grid .place-options').first().isVisible(), true);
+  };
+  assert.equal(await page.locator('.row-grip').count(), 0, 'no game yet');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  await onlyAdaAndBen(page);
+  await addPlayer(page, 'Cleo');
+  assert.deepEqual((await order()).slice(0, 3), ['Ada', 'Ben', 'Cleo']);
+  assert.equal(await page.locator('.row-grip').count(), 3);
+  assert.equal(await note(), 'Turn order? Drag the players. Already right');
+  await drag('Ada', 'Cleo');
+  assert.deepEqual([(await order()).slice(0, 3), (await turns()).slice(0, 4)], [['Ben', 'Cleo', 'Ada'], ['1', '2', '3']]);
+  assert.equal(await note(), 'In turn order: Ben went first. Don’t note it');
   await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
-  assert.deepEqual(await order(), start);
+  assert.deepEqual((await order()).slice(0, 3), ['Ben', 'Ada', 'Cleo']);
+  await drag('Cleo', 'Ben');
+  assert.deepEqual((await order()).slice(0, 3), ['Cleo', 'Ben', 'Ada']);
+  // Someone who didn't play after all: the others move up; and back in their place.
+  await rows.filter({ hasText: 'Ben' }).locator('.row-x').click();
+  assert.deepEqual([await order(), await turns()], [['Cleo', 'Ada'], ['1', '2']]);
+  await addPlayer(page, 'Ben');
+  assert.deepEqual([await order(), await turns()], [['Cleo', 'Ben', 'Ada'], ['1', '2', '3']]);
+  assert.equal(await overflow(page), 0);
+  for (const [name, place] of [['Ada', 1], ['Ben', 2], ['Cleo', 3]]) await pickPlace(page, name, place);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show:has-text("Saved!")');
+  const saved = async () => (await db.query(`select person_id p, turn from public.results where play_id = (select id from public.plays order by created_at desc limit 1) order by person_id`)).rows.map((r) => [r.p, r.turn]);
+  assert.deepEqual(await saved(), [['p-ada', 3], ['p-ben', 2], ['p-cleo', 1]]);
+
+  // Nobody looked at it: not noted. Right as it is: noted.
+  await go(page, '#mygames');
+  const edit = async () => {
+    const played = page.locator('.pf-game[data-accent="g-azul"]').first();
+    await played.locator('summary').first().click();
+    await played.locator('[data-action="edit-result"]').click();
+    await page.waitForSelector('#record-form');
+  };
+  const save = async () => {
+    await page.click('#record-form button[type=submit]');
+    await page.waitForFunction(() => !location.hash.startsWith('#record'));
+  };
+  await edit();
+  assert.deepEqual((await order()).slice(0, 3), ['Cleo', 'Ben', 'Ada']);
+  await page.click('[data-action="turns-clear"]');
+  assert.deepEqual([(await order()).slice(0, 3), (await turns()).join('')], [['Ada', 'Ben', 'Cleo'], '']);
+  await save();
+  assert.deepEqual((await saved()).map((r) => r[1]), [null, null, null]);
+  await edit();
+  await page.click('[data-action="turns-right"]');
+  await save();
+  assert.deepEqual(await saved(), [['p-ada', 1], ['p-ben', 2], ['p-cleo', 3]]);
+
+  // A game without a turn order: nothing to drag; one that had it noted keeps it.
+  await db.query(`update public.games set no_turns = true where id = 'g-azul'`);
+  await page.reload();
+  await go(page, '#mygames');
+  await edit();
+  assert.equal(await page.locator('.row-grip').count(), 3);
+  await page.click('[data-action="cancel-edit"]');
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.equal(await page.locator('.row-grip').count(), 0);
+  assert.equal(await note(), '');
   assert.deepEqual(page.errors, []);
 });
 
@@ -798,7 +860,7 @@ test('recording: factions and maps of the expansions at the table, by box; the g
   assert.equal(await page.locator('[data-role="expansion"]').count(), 0, 'nothing to tick: what’s picked says it');
   assert.equal(await flat(page.locator('#expansion-picker')), 'Someone else’s expansion on the table? + Homeland');
   // Cleo sits out: her box isn't there.
-  await page.locator('#place-grid .place-row', { hasText: 'Cleo' }).locator('.sat-out').click();
+  await page.locator('#place-grid .place-row', { hasText: 'Cleo' }).locator('.row-x').click();
   assert.deepEqual(await offered(map), {}, 'only the game’s own: no headings');
   assert.deepEqual(await map.locator('option').allTextContents(), ['Choose…', 'Autumn']);
   await page.click('[data-action="box-on-table"][data-id="Homeland"]');
@@ -810,7 +872,7 @@ test('recording: factions and maps of the expansions at the table, by box; the g
   await faction('Ada').selectOption('Eyrie');
   await faction('Ben').selectOption('Marquise de Cat');
   for (const name of ['Dev', 'Eli', 'Fay']) {
-    const out = page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out');
+    const out = page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x');
     if (await out.count()) await out.click();
   }
   await pickPlace(page, 'Ada', 1);
@@ -843,13 +905,13 @@ test('an expansion that adds nothing to pick is ticked when you played with it; 
   await page.selectOption('#record-game', 'g-wing');
   const ticks = page.locator('[data-role="expansion"]');
   assert.deepEqual(await ticks.evaluateAll((els) => els.map((el) => [el.value, el.checked])), [['Seafarers', false], ['5–6 Players', false]]);
-  assert.match(await page.locator('#place-status').textContent(), /is for up to 2 players\. Played with 5–6 Players\? Tick it\. Or mark/);
+  assert.match(await page.locator('#place-status').textContent(), /is for up to 2 players\. Played with 5–6 Players\? Tick it\. Or take 4 out with ×\./);
   await page.locator('.box-tick', { hasText: '5–6 Players' }).click();
   assert.doesNotMatch(await page.locator('#place-status').textContent(), /up to/);
   await page.locator('.box-tick', { hasText: '5–6 Players' }).click();
   await page.locator('.box-tick', { hasText: 'Seafarers' }).click();
   for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
   }
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);

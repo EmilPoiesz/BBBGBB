@@ -2,7 +2,7 @@
 // with two sides, and games that can beat everyone. (Shared setup: helpers/site-db.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { go, overflow } from '../helpers/site.mjs';
+import { addPlayer, go, overflow } from '../helpers/site.mjs';
 import { db, ada, as } from '../helpers/site-db.mjs';
 
 const row = (page, name) => page.locator('#place-grid .place-row', { hasText: name });
@@ -11,14 +11,14 @@ const tapPlace = (page, name, place) => row(page, name).locator(`label.place-opt
 const status = (page) => page.locator('#place-status').textContent();
 /** Everyone's place as the form shows it: { Ada: 2 }. */
 const places = (page) =>
-  page.locator('#place-grid .place-row:not(.is-out)').evaluateAll((rows) =>
+  page.locator('#place-grid .place-row').evaluateAll((rows) =>
     Object.fromEntries(rows.map((r) => [r.querySelector('.player-cell > span:last-child').textContent, Number(r.querySelector('.place-opt input:checked')?.value ?? 0)]))
   );
 /** Ada's record form, for a game of no tournament with these players. */
 async function record(page, game, others) {
   await go(page, '#record');
   while (await page.locator('[data-role="tournament"]:checked').count()) await page.locator('[data-role="tournament"]:checked').first().click();
-  for (const name of others) await page.locator('.casual-pick label.owner-opt', { hasText: name }).locator('input').check();
+  for (const name of others) if (!(await row(page, name).count())) await addPlayer(page, name);
   await page.selectOption('#record-game', { label: game });
 }
 async function save(page) {
@@ -233,7 +233,7 @@ test('everyone can lose: nobody won, so no places and no leaderboard; in your st
   while (await page.locator('[data-role="tournament"]:checked').count()) await page.locator('[data-role="tournament"]:checked').first().click();
   await page.locator('#tournament-picker label.owner-opt', { hasText: 'Weekend' }).locator('input').click();
   await page.selectOption('#record-game', { label: 'Wingspan' });
-  await row(page, 'Fay').locator('[data-role="sat-out"]').click();
+  await row(page, 'Fay').locator('.row-x').click();
   await page.locator('[data-role="nobody-won"]').check();
   assert.equal(await status(page), 'Nobody won this time.');
   assert.equal(await page.locator('#place-grid .place-opt').count(), 0);
@@ -323,5 +323,20 @@ test('a recorded team game shows its teams: who against whom, and opened a block
   assert.equal(await overflow(page), 0);
   await go(page, '#player/p-ben');
   assert.equal(await page.locator('.pf-game', { hasText: '26 Dec' }).locator('.pf-together').innerText(), 'Cleo, Dev & you vs Ben');
+  assert.deepEqual(page.errors, []);
+});
+
+test('no turn order: ticked under Special rules, it isn’t asked for, and My statistics has no table of it', async () => {
+  const page = await as(ada, '?db=test#home');
+  await go(page, '#stats/g-azul');
+  assert.equal(await page.locator('.role-stats', { hasText: 'By turn order' }).count(), 1);
+  await rules(page, 'Azul', (r) => r.locator('[name="noTurns"]').check());
+  assert.deepEqual((await db.query('select id from public.games where no_turns')).rows, [{ id: 'g-azul' }]);
+  await go(page, '#stats/g-azul');
+  assert.equal(await page.locator('.role-stats', { hasText: 'By turn order' }).count(), 0);
+  await record(page, 'Azul', ['Ben']);
+  assert.equal(await page.locator('.row-grip').count(), 0);
+  await page.selectOption('#record-game', { label: 'Wingspan' });
+  assert.equal(await page.locator('.row-grip').count(), 2);
   assert.deepEqual(page.errors, []);
 });

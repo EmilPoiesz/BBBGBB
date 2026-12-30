@@ -371,8 +371,8 @@ test('a player’s lists: themselves, players they added, and joined players the
     await page.locator('[data-role="tournament"]:checked').first().click();
     await page.waitForTimeout(100);
   }
-  const who = (await page.locator('.casual-pick label').allInnerTexts()).map((t) => t.replace(/^\S+\s+/, '').trim());
-  assert.deepEqual(who, ['Ben (you)', 'Ada', 'Zed']);
+  assert.deepEqual(await page.locator('#place-grid .player-cell > span:last-child').allInnerTexts(), ['Ben']);
+  assert.deepEqual(await page.locator('#add-player .tp-add-opt > span:nth-child(2)').allInnerTexts(), ['Ada', 'Zed']);
   await go(page, '#tournament/t-weekend');
   assert.match(await page.locator('.tp-game').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
 
@@ -642,7 +642,7 @@ test('remove a player you added: their games stay, with their name; Remove frien
     await page.locator('[data-role="tournament"]:checked').first().click();
     await page.waitForTimeout(100);
   }
-  assert.equal(await page.locator('.casual-pick label', { hasText: 'Xavier' }).count(), 0, 'not in the pickers');
+  assert.equal(await page.locator('#add-player .tp-add-opt', { hasText: 'Xavier' }).count(), 0, 'not in the pickers');
 
   // Remove friend: Ada leaves his lists (their games together stay); Ask to be friends brings her back.
   await go(page, '#player/p-ada');
