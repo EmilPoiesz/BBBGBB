@@ -535,6 +535,16 @@ legend { padding: 0 .4rem; }
   font-weight: 800;
   line-height: 1;
 }
+.team-list { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: .5rem; }
+.team-list li { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
+.pf-game-more .team-list { margin-top: .7rem; }
+.tm-box { flex: 1; min-width: 0; display: flex; align-items: center; gap: .6rem; padding: .4rem .6rem; border-radius: 10px; background: var(--paper-2); }
+.tm-players { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .9rem; }
+.tm-side { flex: 1 0 100%; font-size: .82rem; }
+.tm-points { flex: none; font-size: .78rem; color: var(--muted); }
+.tm-who { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }
+.tm-who .place-wrap { margin: 0; }
+.tm-who .rl-role { font-size: .78rem; color: var(--muted); background: var(--paper); border-radius: 6px; padding: .05rem .4rem; }
 .result-list .rl-role { font-size: .78rem; font-weight: 600; color: var(--muted); background: var(--paper-2); border-radius: 6px; padding: .05rem .4rem; }
 .won-by { margin: .6rem 0 0; font-size: .9rem; }
 .notes { margin: .9rem 0 0; font-style: italic; color: var(--muted); }

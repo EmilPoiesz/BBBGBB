@@ -41,7 +41,7 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   await azul.locator(':scope > details > summary').click();
   assert.deepEqual((await azul.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['1 A Ada', '2 B Ben']);
   assert.equal(await azul.locator('.snapshot summary').textContent(), 'Leader table after this game');
-  assert.match(await azul.locator('.pf-facts').innerText(), /Counted for\s+Weekend · game 6, you 2nd after it/);
+  assert.doesNotMatch(await azul.locator('.pf-game-more').innerText(), /For\s+Weekend/, 'it’s on Weekend’s page already');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
 });

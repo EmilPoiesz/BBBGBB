@@ -222,13 +222,13 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(games, ['Pairs Game Cleo, Ben, Dev & you 22 Dec · Weekend ›', 'Azul Cleo, Ben & you 20 Dec · Weekend & Season · Season 1 ›'], 'who played; places in the details');
+  assert.deepEqual(games, ['Pairs Game Ben & you vs Cleo & Dev 22 Dec · Weekend ›', 'Azul Cleo, Ben & you 20 Dec · Weekend & Season · Season 1 ›'], 'who played; places in the details');
   // Tap one for everything about it, as in My games history.
   const pairs = section('Games together').locator('.pf-game', { hasText: 'Pairs Game' });
   await pairs.locator('summary').first().click();
-  const results = (await pairs.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(results, ['1 A Ada Team A', '1 B Ben Team A', '2 C Cleo Team B', '2 D Dev Team B'], 'everyone, and their teams');
-  assert.match(await pairs.locator('.pf-facts').innerText(), /Counted for\s+Weekend · game \d+, you \d\w\w after it/);
+  const results = (await pairs.locator('.team-list > li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(results, ['1 A Ada B Ben', '2 C Cleo D Dev'], 'a block per team, its players together');
+  assert.match(await pairs.locator('.pf-facts').innerText(), /^For\s+Weekend$/);
   assert.deepEqual(await pairs.locator('.pf-game-actions button').allTextContents(), ['Edit', 'Delete'], 'Ada is admin');
   assert.equal(await overflow(page), 0);
 
@@ -237,7 +237,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
   assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
   const lines = await ben.locator('.pf-together').allTextContents();
-  assert.deepEqual(lines, ['Ben, Cleo, Dev & you', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'Ben & you'], 'who played, not how it went');
+  assert.deepEqual(lines, ['Ben & you vs Cleo & Dev', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'Ben & you'], 'who played, not how it went');
   // How it went is in the details: here the missions Ben's crew completed.
   const bomb = ben.locator('.pf-game', { hasText: 'Bomb Busters' });
   assert.doesNotMatch(await bomb.innerText(), /Crew|missions/);
@@ -461,7 +461,7 @@ test('adding a game someone already added: it shows as you type, and adds a copy
   assert.match(await page.locator('#game-found .gf-row').innerText(), /Wingspan\s+1–5 players · ~70 min/);
   await page.click('#game-found [data-action="own-game"]');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
-  assert.match(await toast(page), /Wingspan is in your library now\./);
+  await page.waitForSelector('#toast.show:has-text("Wingspan is in your library now.")'); // (after the reload that follows the dialog)
   assert.equal(Number((await db.query(`select count(*) n from public.games where name = 'Wingspan'`)).rows[0].n), 1, 'the same Wingspan, not a second one');
   await page.selectOption('#lib-sort', 'added');
   assert.equal(await page.locator('.lib-card .lib-name').first().textContent(), 'Wingspan', 'Recently added: Wingspan first');
@@ -644,7 +644,7 @@ test('a game in My games history opens to everything about it: everyone’s plac
     await row.locator('.pf-facts > div').evaluateAll((divs) => divs.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').innerText.replace(/\s+/g, ' ').trim()]))
   );
   assert.deepEqual(facts, {
-    'Counted for': 'Weekend · game 1, you 1st after it Season · Season 1 · game 1, you 1st after it',
+    For: 'Weekend & Season · Season 1',
   });
   // When it was played; who recorded it only once you open that.
   const played = row.locator('.pl-history');

@@ -61,7 +61,7 @@ test('points: type them and the places follow, ties too; they’re saved, shown,
   assert.match(await page.locator('.stats').innerText(), /BEST POINTS\s+41/i);
   await page.locator('.pf-games details summary').first().click();
   assert.match(await page.locator('.pf-games .result-list').first().innerText(), /Ben\s+67 points/);
-  assert.doesNotMatch(await page.locator('.pf-game-more').first().innerText(), /Counted for|tournament/, 'for none: nothing about it');
+  assert.doesNotMatch(await page.locator('.pf-game-more').first().innerText(), /\bFor\b|tournament/, 'for none: nothing about it');
   await record(page, 'Azul', []);
   assert.equal(await page.locator('[data-role="points-on"]').isChecked(), true, 'as last time');
   assert.deepEqual(page.errors, []);
@@ -248,5 +248,32 @@ test('a game’s edit history: folded under when it was played, with who changed
   log = await open();
   await page.waitForFunction((id) => document.querySelector(`.pl-history[data-id="${id}"] .pl-log`)?.children.length > 1, game.id);
   assert.match(await log.innerText(), /^Recorded by you, [^\n]+\s+Last changed \d{1,2} \w{3} \d{4}, \d{2}:\d{2}$/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a recorded team game shows its teams: who against whom, and opened a block per team with its players together', async () => {
+  await db.query(`update public.games set sides = '{Mr. X,Detectives}', can_lose = true where id = 'g-wing'`);
+  const play = async (id, game, date, lost, results) => {
+    await db.query(`insert into public.plays (id, group_id, game_id, date, nobody_won) values ($1, 'grp-bbbgbb', $2, $3, $4)`, [id, game, date, lost]);
+    for (const [who, rank, team, score, role, turn] of results) {
+      await db.query('insert into public.results (play_id, person_id, rank, points, team, score, role, turn) values ($1, $2, $3, $3, $4, $5, $6, $7)', [id, who, rank, team, score ?? null, role ?? null, turn ?? null]);
+    }
+  };
+  await play('r-sides', 'g-wing', '2026-12-26', false, [['p-ben', 1, 'Mr. X'], ['p-dev', 2, 'Detectives'], ['p-ada', 2, 'Detectives'], ['p-cleo', 2, 'Detectives']]);
+  await play('r-lost', 'g-wing', '2026-12-25', true, [['p-ada', null, 'Mr. X'], ['p-cleo', null, 'Detectives'], ['p-ben', null, 'Detectives']]);
+  await play('r-pairs', 'g-pairs', '2026-12-24', false, [['p-cleo', 1, 'B', 41, 'Eyrie', 2], ['p-dev', 1, 'B', 41, null, 4], ['p-ada', 2, 'A', 38, 'Cats', 1], ['p-ben', 2, 'A', 38, null, 3]]);
+  const page = await as(ada, '?db=test#mygames');
+  const flat = (t) => t.replace(/\s+/g, ' ').trim();
+  const opened = async (date) => {
+    const card = page.locator('.pf-game', { hasText: date });
+    await card.locator('summary').first().click();
+    return [flat(await card.locator('.pf-together').innerText()), ...(await card.locator('.team-list > li').allInnerTexts()).map(flat)];
+  };
+  assert.deepEqual(await opened('26 Dec'), ['Cleo, Dev & you vs Ben', '1 Mr. X B Ben', '2 Detectives A Ada C Cleo D Dev'], 'your side first, whoever won; the sides by name');
+  assert.deepEqual(await opened('25 Dec'), ['You vs Ben & Cleo', 'Detectives B Ben C Cleo', 'Mr. X A Ada'], 'nobody won: no places');
+  assert.deepEqual(await opened('24 Dec'), ['Ben & you vs Cleo & Dev', '1 C 2 Cleo Eyrie D 4 Dev 41 points', '2 A 1 Ada Cats B 3 Ben 38 points'], 'their points once, for the team');
+  assert.equal(await overflow(page), 0);
+  await go(page, '#player/p-ben');
+  assert.equal(await page.locator('.pf-game', { hasText: '26 Dec' }).locator('.pf-together').innerText(), 'Cleo, Dev & you vs Ben');
   assert.deepEqual(page.errors, []);
 });
