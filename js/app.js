@@ -686,6 +686,8 @@ function selectedTournament() {
 const RUNNING = '<span class="live-tag" aria-hidden="true"></span>';
 const crown = (cls = 'crown') =>
   `<svg class="${cls}" viewBox="0 0 48 32" aria-hidden="true"><path d="M4 28 L2 8 L14 17 L24 3 L34 17 L46 8 L44 28 Z" fill="var(--gold)" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/><circle cx="24" cy="20" r="3" fill="var(--red)" stroke="var(--ink)" stroke-width="2"/></svg>`;
+/** A card game's picture: two fanned cards, a spade behind a heart. (Drawn, as phones may show ♥ as an emoji.) */
+const CARDS = `<div class="lib-fallback cards-pic" aria-hidden="true"><svg viewBox="0 0 48 48" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"><g transform="translate(17.5 24.5) rotate(-13)"><rect x="-10.5" y="-15" width="21" height="30" rx="3.5" fill="#fff"/><path transform="translate(-3.6 -7.2) scale(.75)" d="M0 -6C7 -.5 5.5 4 2.8 4 1.6 4 .8 3.4 .5 2.6L1.6 6.2H-1.6L-.5 2.6C-.8 3.4 -1.6 4 -2.8 4 -5.5 4 -7 -.5 0 -6Z" fill="var(--ink)" stroke="none"/></g><g transform="translate(30.5 24.5) rotate(11)"><rect x="-10.5" y="-15" width="21" height="30" rx="3.5" fill="#fff"/><path transform="translate(0 .6) scale(1.3)" d="M0 6C-8 -.5 -6 -6 -2.8 -6 -1.2 -6 0 -4.8 0 -3.6 0 -4.8 1.2 -6 2.8 -6 6 -6 8 -.5 0 6Z" fill="var(--red)" stroke="none"/></g></svg></div>`;
 const DIE = `<svg class="die" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="13" fill="var(--paper)" stroke="var(--ink)" stroke-width="4"/><g fill="var(--ink)"><circle cx="20" cy="20" r="5"/><circle cx="44" cy="20" r="5"/><circle cx="32" cy="32" r="5"/><circle cx="20" cy="44" r="5"/><circle cx="44" cy="44" r="5"/></g></svg>`;
 
 function emptyState(title, text, href, cta) {
@@ -890,21 +892,30 @@ function renderNotJoined(root) {
     ${notYet.length ? `<div class="pf-list">${notYet.map(row).join('')}</div>` : emptyState('Everyone has joined', 'Players you add show up here until they join.', '#home', 'Go to your page')}`;
 }
 
-/** One of your games, closed: your place (✓ or ✗ for a co-op game) on the corner of the game's box, if it has a picture;
- * the game, who played, when and what for. How it went is in the details. named: false on the game's own statistics
- * page, which has its name and picture on top. */
-function profileGameHTML(game, personId, { named = true } = {}) {
+/** How a game went for someone, as a badge: their place, or ✓ or ✗ for a co-op game or one nobody won; '' if they weren't in it. */
+function resultBadge(game, personId) {
   const r = game.results.find((x) => x.playerId === personId);
-  const result = game.coop
-    ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
-    : game.nobodyWon
-      ? '<span class="place co-lost" title="Nobody won">✗</span>'
-      : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank, ordinal);
-  const lib = named && gameById(game.gameId);
-  const box = lib?.image ? `<span class="lib-thumb pf-box" aria-hidden="true">${gameThumbHTML(lib)}</span>` : '';
+  if (!r) return '';
+  if (game.coop) return `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`;
+  if (game.nobodyWon) return '<span class="place co-lost" title="Nobody won">✗</span>';
+  return placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank, ordinal);
+}
+
+/** The start of a closed game's card, in every list of games: the game's box (or a card game's two cards) with your place on its
+ * corner. Without a picture just your place, or if you weren't in it either (on a tournament's page) the game's initials. */
+function boxAndPlaceHTML(game) {
+  const lib = gameById(game.gameId);
+  const badge = resultBadge(game, myPerson());
+  const box = lib?.image || isCardGame(lib) ? gameThumbHTML(lib) : badge ? '' : thumbFallback(gameName(game.gameId));
+  return `<span class="pf-result pf-boxed">${box ? `<span class="lib-thumb pf-box" aria-hidden="true">${box}</span>` : ''}${badge}</span>`;
+}
+
+/** One of your games, closed: the game's box and your place, the game, who played, when and what for. How it went is in
+ * the details. named: false on the game's own statistics page, which has its name and picture on top. */
+function profileGameHTML(game, personId, { named = true } = {}) {
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
   const facts = [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean);
-  return `<li class="pf-game" ${accentOf(game.gameId)}><span class="pf-result${named ? ' pf-boxed' : ''}">${box}${result}</span>
+  return `<li class="pf-game" ${accentOf(game.gameId)}>${named ? boxAndPlaceHTML(game) : `<span class="pf-result">${resultBadge(game, personId)}</span>`}
     <span class="pf-game-text">${named ? `<strong>${esc(gameName(game.gameId))}</strong>` : ''}<span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
 }
 
@@ -1092,13 +1103,15 @@ function renderFriend(root) {
       <span class="pf-arrow" aria-hidden="true">›</span>
     </button>`;
   const shown = state.friendAll ? together : together.slice(0, PROFILE_GAMES);
-  // Closed: the game, who played, when and what for. Tap it for how it went (places, missions, crew) and the rest.
+  // Closed: the game's box with your place, the game, who played, when and what for, and your friend's place on their
+  // picture (in a co-op game, or one nobody won, you did the same). Tap it for everyone's, and the rest.
   const gameRow = (g) => {
     const counted = (g.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
+    const theirs = g.coop || g.nobodyWon ? '' : `<span class="pf-theirs" title="${esc(them.name)}’s place">${avatar(them.id, 'sm')}${resultBadge(g, them.id)}</span>`;
     return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" ${accentOf(g.gameId)}><details>
-      <summary><span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
+      <summary>${boxAndPlaceHTML(g)}<span class="pf-game-text"><strong>${esc(gameName(g.gameId))}</strong>
         <span class="pf-together">${esc(whoPlayed(g, them.id))}</span>
-        <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
+        <span class="muted">${esc([fmtDate(g.date, 'short'), joinNames(counted)].filter(Boolean).join(' · '))}</span></span>${theirs}<span class="pf-more" aria-hidden="true">›</span></summary>
       ${gameDetailsHTML(g)}
     </details></li>`;
   };
@@ -3538,7 +3551,7 @@ function tournamentGameHTML(game, t, upTo) {
   const tag = (id) => (ranked.has(id) ? '' : ' <em class="twin-tag">dropped in</em>');
   const snapshot = game.coop || game.nobodyWon ? '' : snapshotHTML(computeStandings(competitive(upTo), state.data.players, ranked));
   return `<li class="pf-game pf-expandable tp-game${canEditPlay(game) ? ' pf-editable' : ''}" ${accentOf(game.gameId)}><details>
-      <summary><span class="pf-game-text"><strong class="game-title">${esc(gameName(game.gameId))}</strong>
+      <summary>${boxAndPlaceHTML(game)}<span class="pf-game-text"><strong class="game-title">${esc(gameName(game.gameId))}</strong>
         <span class="pf-together">${esc(whoPlayed(game))}</span>
         <span class="muted">${esc(fmtDate(game.date, 'short'))} · game ${upTo.length}</span></span><span class="pf-more" aria-hidden="true">›</span></summary>
       ${gameDetailsHTML(game, { tag, extra: snapshot, on: pageOf(t.id) })}
@@ -4398,9 +4411,9 @@ function familyCardHTML(family, games, stats) {
   </article>`;
 }
 
-/** A game's picture: its box, the suits for a card game, or its initials. */
+/** A game's picture: its box, two cards for a card game, or its initials. */
 function gameThumbHTML(g) {
-  if (isCardGame(g)) return '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>';
+  if (isCardGame(g)) return CARDS;
   if (!g.image) return thumbFallback(g.name);
   return `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`;
 }
@@ -6500,7 +6513,7 @@ function tonightCardHTML(x) {
     ...ruleChips(g),
   ].filter(Boolean);
   const thumb = card
-    ? '<div class="lib-fallback suits" aria-hidden="true"><span>♠<b>♥</b></span><span><b>♦</b>♣</span></div>'
+    ? CARDS
     : g.image
       ? `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" loading="lazy">`
       : thumbFallback(g.name);

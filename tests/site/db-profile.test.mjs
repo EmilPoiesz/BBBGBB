@@ -52,7 +52,7 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.deepEqual(page.errors, []);
 });
 
-test('My games history, closed: your place on the corner of the game’s box, who played and when; just the place without a picture', async () => {
+test('My games history, closed: your place on the corner of the game’s box, who played and when; two cards for a card game, just the place without a picture', async () => {
   const page = await as(ada, '?db=test#home');
   const pictures = await page.evaluate(() => {
     const make = (box) => {
@@ -70,6 +70,8 @@ test('My games history, closed: your place on the corner of the game’s box, wh
   for (const [id, image] of Object.entries(pictures)) await db.query('update public.games set image = $1 where id = $2', [image, id]);
   await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-fourth', 'grp-bbbgbb', 'g-azul', '2026-12-26')`);
   await db.query(`insert into public.results (play_id, person_id, rank) values ('r-fourth', 'p-ben', 1), ('r-fourth', 'p-cleo', 2), ('r-fourth', 'p-dev', 3), ('r-fourth', 'p-ada', 4)`);
+  await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-cards', 'grp-bbbgbb', 'g-cards', '2026-12-25')`);
+  await db.query(`insert into public.results (play_id, person_id, rank) values ('r-cards', 'p-ada', 1), ('r-cards', 'p-dev', 2)`);
   await page.goto(page.url().replace('#home', '#mygames'));
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll('.pf-box .lib-img').length === 4 && [...document.querySelectorAll('.pf-box .lib-img')].every((i) => i.complete && i.dataset.trimmed));
@@ -77,12 +79,14 @@ test('My games history, closed: your place on the corner of the game’s box, wh
   const cards = await page.locator('.pf-game > details > summary').evaluateAll((all) => all.map((el) => [el.innerText.replace(/\s+/g, ' ').trim(), Boolean(el.querySelector('.pf-box'))]));
   assert.deepEqual(cards.map(([text, box]) => `${text.replace(/ ›$/, '')}${box ? ' [box]' : ''}`), [
     '4th Azul Ben, Cleo, Dev & you 26 Dec [box]',
+    '1st Amerikaner Dev & you 25 Dec [box]',
     '1st Pairs Game Ben & you vs Cleo & Dev 22 Dec · Weekend [box]',
     '– Skibbo Ben, Fay & you 22 Dec · Weekend',
     '✓ Bomb Busters Ben, Eli & you 21 Dec · Weekend',
     '1st Azul Ben, Cleo & you 20 Dec · Weekend & Season · Season 1 [box]',
     '1st Azul Ben & you 15 Dec · Old cup [box]',
   ]);
+  assert.equal(await page.locator('.pf-game', { hasText: 'Amerikaner' }).locator('.pf-box .cards-pic').count(), 1, 'two cards');
   const boxes = page.locator('.pf-game', { hasText: 'Azul' }).locator('.pf-box');
   for (const box of await boxes.all()) {
     const { width, height } = await box.boundingBox();
@@ -264,7 +268,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(games, ['Pairs Game Ben & you vs Cleo & Dev 22 Dec · Weekend ›', 'Azul Cleo, Ben & you 20 Dec · Weekend & Season · Season 1 ›'], 'who played; places in the details');
+  assert.deepEqual(games, ['1st Pairs Game Ben & you vs Cleo & Dev 22 Dec · Weekend C 2nd ›', '1st Azul Cleo, Ben & you 20 Dec · Weekend & Season · Season 1 C 3rd ›'], 'your place, who played, and hers');
   // Tap one for everything about it, as in My games history.
   const pairs = section('Games together').locator('.pf-game', { hasText: 'Pairs Game' });
   await pairs.locator('summary').first().click();
@@ -279,7 +283,9 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
   assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
   const lines = await ben.locator('.pf-together').allTextContents();
-  assert.deepEqual(lines, ['Ben & you vs Cleo & Dev', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'Ben & you'], 'who played, not how it went');
+  assert.deepEqual(lines, ['Ben & you vs Cleo & Dev', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'Ben & you'], 'who played');
+  const places = await ben.locator('.pf-game').evaluateAll((all) => all.map((el) => [...el.querySelectorAll('summary .place')].map((p) => p.textContent).join(' ')));
+  assert.deepEqual(places, ['1st 1st', '– –', '✓', '1st 2nd', '1st 2nd'], 'your place and his; once for a co-op game');
   // How it went is in the details: here the missions Ben's crew completed.
   const bomb = ben.locator('.pf-game', { hasText: 'Bomb Busters' });
   assert.doesNotMatch(await bomb.innerText(), /Crew|missions/);

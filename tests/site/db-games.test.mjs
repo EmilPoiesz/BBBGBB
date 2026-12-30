@@ -34,7 +34,11 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.equal(await page.locator('.tp-games .tp-game').count(), 5, 'the latest 5 of its 6 games');
   await page.click('[data-action="tournament-all"]');
   assert.equal(await page.locator('.tp-games .tp-game').count(), 6);
-  // Closed: the game, who played, when and its number; opened: how it went, and the leader table after it.
+  // Closed: your place (on the game's box), the game, who played, when and its number; opened: how it went for everyone,
+  // and the leader table after it. A game you weren't in has no place: its initials, without a picture.
+  assert.deepEqual(await page.locator('.tp-game summary .pf-boxed').allInnerTexts(), await page.locator('.tp-game').evaluateAll((all) =>
+    all.map((el) => (/\byou\b/i.test(el.querySelector('.pf-together').textContent) ? el.querySelector('.pf-boxed .place').textContent : 'AC'))));
+  assert.equal(await page.locator('.tp-game .pf-box', { hasText: 'AC' }).count(), 1, 'Cleo’s solo game of Al Cabohne');
   const azul = page.locator('.tp-game', { hasText: 'game 6' });
   assert.equal((await azul.locator('summary .muted').first().innerText()).trim(), '23 Dec · game 6');
   assert.equal(await azul.locator('.pf-together').innerText(), 'Ben & you');

@@ -626,10 +626,8 @@ legend { padding: 0 .4rem; }
     var(--accent, var(--yellow));
 }
 .lib-info { min-width: 0; display: grid; gap: .45rem; }
-/* Card games: a suits tile instead of a picture */
-.lib-fallback.suits { display: grid; align-content: center; gap: 0; font-family: var(--font-body); font-size: 1.45rem; line-height: 1.05; }
-.lib-fallback.suits span { display: flex; justify-content: center; gap: .1rem; }
-.lib-fallback.suits b { color: var(--red); font-weight: 400; }
+/* Card games: two cards instead of a picture */
+.cards-pic svg { width: 88%; height: 88%; display: block; }
 .lib-kind { margin: -.4rem 0 1.25rem; }
 .seg em { font-style: normal; font-weight: 600; opacity: .6; margin-left: .15rem; }
 /* Add/edit game dialog: show the fields for the kind of game */
@@ -1240,7 +1238,13 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-boxed { position: relative; width: 3rem; min-height: 3rem; } /* (as high as a square box, so the place covers little of a wide one) */
 .pf-box { width: 100%; border-width: 2px; border-radius: 8px; box-shadow: none; }
 .pf-box .lib-img { max-height: 3.6rem; }
-.pf-box + .place { position: absolute; right: -.45rem; bottom: -.4rem; min-width: 1.6rem; height: 1.45rem; border-width: 2px; border-radius: 7px; font-size: .74rem; }
+.pf-box .lib-fallback { font-size: 1rem; }
+.pf-box .cards-pic svg { transform: translate(-4%, -8%); } /* clear of your place */
+.pf-box + .place, .pf-theirs .place { position: absolute; right: -.45rem; bottom: -.4rem; min-width: 1.6rem; height: 1.45rem; border-width: 2px; border-radius: 7px; font-size: .74rem; }
+/* On a friend's page, theirs: on the corner of their picture */
+.pf-theirs { flex: none; position: relative; display: grid; margin: 0 0 .6rem -.35rem; }
+.pf-theirs .avatar { --size: 1.9rem; }
+.pf-theirs .place { right: -.55rem; bottom: -.95rem; }
 .pf-game-text { display: grid; gap: .1rem; min-width: 0; }
 .pf-game-text .muted { font-size: .82rem; overflow-wrap: anywhere; }
 .place.co-won { background: #d4f0ea; color: var(--good); }
