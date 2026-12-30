@@ -277,7 +277,7 @@ test('Record a game: your expansions start ticked, others’ can be ticked, and 
   await page.reload();
   await go(page, '#mygames');
   const row = page.locator('.pf-game[data-accent="g-hive"]');
-  await row.locator('summary').click();
+  await row.locator('summary').first().click();
   await row.locator('[data-action="edit-result"]').click();
   await page.waitForSelector('[data-role="expansion"]');
   assert.deepEqual(await ticks(), [['Mosquito', false], ['Ladybug', false], ['Pillbug', true]]);

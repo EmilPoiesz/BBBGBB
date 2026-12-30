@@ -166,6 +166,9 @@ export async function signOut() {
   await client.auth.signOut();
 }
 
+/** A recorded game's edits, oldest first: [{ at, person, ops: [{ table, op, person, tournament, was, now }] }]. */
+export const playHistory = (play) => call('play_history', { play }, 'look up its history');
+
 /* ---------- Invites (step 3) ---------- */
 
 async function call(fn, args, doing) {

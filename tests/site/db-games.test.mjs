@@ -39,7 +39,7 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.equal((await azul.locator('summary .muted').first().innerText()).trim(), '23 Dec · game 6');
   assert.equal(await azul.locator('.pf-together').innerText(), 'Ben & you');
   await azul.locator(':scope > details > summary').click();
-  assert.deepEqual((await azul.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['1 A Ada 1.00', '2 B Ben 4.00']);
+  assert.deepEqual((await azul.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['1 A Ada', '2 B Ben']);
   assert.equal(await azul.locator('.snapshot summary').textContent(), 'Leader table after this game');
   assert.match(await azul.locator('.pf-facts').innerText(), /Counted for\s+Weekend · game 6, you 2nd after it/);
   assert.equal(await overflow(page), 0);

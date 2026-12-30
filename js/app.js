@@ -2,7 +2,7 @@ import * as store from './store.js';
 import * as db from './db.js';
 import { changesFor, copyDetailOf, documentFromRows, splitFacts } from './dbshape.js';
 import { findPictures, downloadPicture, webSearchUrl } from './pictures.js';
-import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, resultScore, placesFromPoints, pickedPlaces, RANKINGS } from './scoring.js';
+import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, placesFromPoints, pickedPlaces, RANKINGS } from './scoring.js';
 
 const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#f29bbd', '#9fd07a', '#f3a865'];
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
@@ -1142,9 +1142,9 @@ function myGameHTML(g, personId, { named = true } = {}) {
   </details></li>`;
 }
 
-/** Everything about a game, opened from My games history: everyone's place (and score on the 1–4 scale), what it
- * counted for with your place there after it, the setup, who recorded it and when, the notes, and Edit and Delete for
- * those who may. */
+/** Everything about a game, opened from My games history: everyone's place, when it was played
+ * (tap that for who recorded it and every edit since), the tournaments it counted for (if any) with your place there after
+ * it, the setup, the notes, and Edit and Delete for those who may. */
 function gameDetailsHTML(game, personId, { tag = () => '', extra = '' } = {}) {
   const played = Boolean(personId) && gamePlayers(game).includes(personId);
   const counted = (game.tournaments ?? [])
@@ -1162,16 +1162,15 @@ function gameDetailsHTML(game, personId, { tag = () => '', extra = '' } = {}) {
       ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), scenarioList(game)))}</span>`
       : '';
   const choices = scenario + setupChips(game.setup) + expansionChips(game.expansions ?? []);
-  const recorded = recordedHTML(game);
   const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const facts = [
+    counted.length ? fact('Counted for', counted.join('<br>')) : '',
+    choices ? fact(scenario || setupChips(game.setup) ? 'Setup' : 'Expansions', `<span class="game-choices">${choices}</span>`) : '',
+  ].join('');
   return `<div class="pf-game-more">
-      ${resultListHTML(game, { scores: true, tag })}
-      <dl class="pf-facts">
-        ${fact('Played', esc(fmtDate(game.date, 'long')))}
-        ${fact('Counted for', counted.length ? counted.join('<br>') : 'No tournament: your games and the library only')}
-        ${choices ? fact(scenario || setupChips(game.setup) ? 'Setup' : 'Expansions', `<span class="game-choices">${choices}</span>`) : ''}
-        ${recorded ? fact('Recorded', recorded) : ''}
-      </dl>
+      ${resultListHTML(game, { tag })}
+      ${playedHTML(game)}
+      ${facts ? `<dl class="pf-facts">${facts}</dl>` : ''}
       ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
       ${extra}
       ${
@@ -1182,17 +1181,90 @@ function gameDetailsHTML(game, personId, { tag = () => '', extra = '' } = {}) {
     </div>`;
 }
 
-/** Who recorded a game and when (and when it last changed), from the database. Games from the old data file have no
- * time of their own. */
-function recordedHTML(game) {
+const fmtTime = (ts) => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const youOr = (id) => (id === myPerson() ? 'you' : id ? playerName(id) : 'someone');
+
+/** When a game was played. In the shared database it opens for its history: who recorded it, and every edit since. */
+function playedHTML(game) {
+  const played = `<span class="pl-label">Played</span><span>${esc(fmtDate(game.date, 'long'))}</span>`;
   const row = dbRows()?.plays.find((p) => p.id === game.id);
-  if (!row) return '';
-  const who = row.recorded_by_person ? (row.recorded_by_person === myPerson() ? 'you' : esc(playerName(row.recorded_by_person))) : '';
-  const by = who ? `by ${who}` : '';
-  const at = (ts) => new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  if (!row.created_at || Date.parse(row.created_at) < Date.parse('2001-01-01')) return [by, 'from the old data file'].filter(Boolean).join(', ');
-  const changed = row.version > 1 && row.updated_at ? `; last changed ${at(row.updated_at)}` : '';
-  return `${[by, at(row.created_at)].filter(Boolean).join(', ')}${changed}`;
+  if (!row) return `<p class="pl-line">${played}</p>`;
+  return `<details class="pl-history" data-id="${esc(game.id)}">
+    <summary class="pl-line" title="Who recorded it, and what changed since">${played}<span class="pl-more" aria-hidden="true">›</span></summary>
+    <ol class="pl-log"><li>${esc(recordedText(row))}</li></ol>
+  </details>`;
+}
+/** "Recorded by you, 30 Dec 2026, 16:30". Games from the old data file have no time of their own. */
+function recordedText(row) {
+  const by = row.recorded_by_person ? ` by ${youOr(row.recorded_by_person)}` : '';
+  return `Recorded${by}, ${!row.created_at || Date.parse(row.created_at) < Date.parse('2001-01-01') ? 'from the old data file' : fmtTime(row.created_at)}`;
+}
+// Opened: the edits, from the database's change log. Asked for once per version of the game.
+const playHistories = new Map(); // "id version" → its edits
+document.addEventListener(
+  'toggle',
+  async (e) => {
+    const box = e.target;
+    if (!box.classList?.contains('pl-history') || !box.open || box.dataset.shown) return;
+    const row = dbRows()?.plays.find((p) => p.id === box.dataset.id);
+    if (!row) return;
+    box.dataset.shown = 'yes';
+    const key = `${row.id} ${row.version}`;
+    try {
+      if (!playHistories.has(key)) playHistories.set(key, (await db.playHistory(row.id)) ?? []);
+    } catch {
+      delete box.dataset.shown; // no connection just now: opening it again asks again
+    }
+    const edits = (playHistories.get(key) ?? []).map(playEditHTML).join('');
+    const changed = row.version > 1 && row.updated_at ? `<li>Last changed ${esc(fmtTime(row.updated_at))}</li>` : '';
+    box.querySelector('.pl-log').innerHTML = `<li>${esc(recordedText(row))}</li>${edits || changed}`;
+  },
+  true // 'toggle' doesn't bubble
+);
+/** One save that changed a recorded game: who, when, and what, each as "Ben: 2nd → 1st". '' for recording it. */
+function playEditHTML({ at, person, ops }) {
+  if (ops.some((o) => o.table === 'plays' && o.op === 'insert')) return '';
+  const said = ops.flatMap(playEditLines);
+  return `<li>Changed by ${esc(youOr(person))}, ${esc(fmtTime(at))}${said.length ? `<ul>${said.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</li>`;
+}
+function playEditLines({ table, op, person, tournament, was, now }) {
+  const lines = [];
+  const text = (v, say = String) => (v == null || v === '' || v === false || (Array.isArray(v) && !v.length) ? 'none' : v === true ? 'yes' : say(v));
+  const changed = (col, label, say) => {
+    if (!(col in now) || text(was[col], say) === text(now[col], say)) return;
+    lines.push(`${label}: ${text(was[col], say)} → ${text(now[col], say)}`);
+  };
+  if (table === 'play_tournaments') {
+    const t = tournamentById(tournament);
+    return t ? [`${op === 'insert' ? 'Counts for' : 'No longer counts for'} ${tournamentTitle(t)}`] : [];
+  }
+  if (table === 'results') {
+    const name = playerName(person);
+    const how = (r) => [r.rank ? ordinal(r.rank) : '', r.score != null ? plural(r.score, 'point') : '', r.team ? teamName(r.team) : '', r.role ?? ''].filter(Boolean).join(', ');
+    if (op === 'insert') return [`${name} added${how(now) ? ` (${how(now)})` : ''}`];
+    if (op === 'delete') return [`${name} taken out${how(was) ? ` (${how(was)})` : ''}`];
+    changed('rank', name, ordinal);
+    changed('score', `${name}’s points`);
+    changed('team', `${name}’s side or team`, teamName);
+    changed('role', `${name}’s role`);
+    changed('turn', `${name} went`, ordinal);
+    return lines;
+  }
+  changed('game_id', 'Game', gameName);
+  changed('date', 'Played', (d) => fmtDate(d));
+  if ('nobody_won' in now) lines.push(now.nobody_won ? 'Nobody won' : 'Someone won after all');
+  changed('won_by', 'Won by');
+  if ('coop_won' in now && was.coop_won != null && now.coop_won != null) lines.push(now.coop_won ? 'Lost → won' : 'Won → lost');
+  changed('coop_score', 'Score');
+  changed('scenarios', 'Scenarios', numberRuns);
+  if ('scenario_group_id' in now) lines.push('Counts for another group');
+  for (const label of new Set([...Object.keys(was.setup ?? {}), ...Object.keys(now.setup ?? {})])) {
+    const [a, b] = [was.setup?.[label] ?? 'none', now.setup?.[label] ?? 'none'];
+    if (a !== b) lines.push(`${label}: ${a} → ${b}`);
+  }
+  changed('expansions', 'Expansions', (list) => list.join(', '));
+  if ('notes' in now) lines.push(!was.notes ? 'Notes added' : now.notes ? 'Notes changed' : 'Notes removed');
+  return lines;
 }
 
 function renderMyGames(root) {
@@ -3351,9 +3423,9 @@ function renderHistory(root) {
 
 /**
  * Everyone in a game, best first: their place (turn order, team, role and points beside it) and how it was won if not on
- * points; or for a co-op game, or one nobody won, how it went and who played. tag(id): words after a name. scores: each place on the 1–4 scale the leaderboards use.
+ * points; or for a co-op game, or one nobody won, how it went and who played. tag(id): words after a name.
  */
-function resultListHTML(game, { tag = () => '', scores = false } = {}) {
+function resultListHTML(game, { tag = () => '' } = {}) {
   if (game.coop) {
     return `${coopOutcomeHTML(game)}
     <ul class="result-list coop-list">${game.results
@@ -3376,7 +3448,7 @@ function resultListHTML(game, { tag = () => '', scores = false } = {}) {
       const shown = game.winnerOnly && r.rank > 1 ? 0 : r.rank; // winner-only: the others didn't win
       return `<li><span class="place-wrap">${placeBadge(shown)}${turn}</span>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${
         label ? `<span class="rl-role">${esc(label)}</span>` : ''
-      }${scores ? `<span class="rl-score" title="Counts as ${resultScore(game, r).toFixed(2)} on the 1–4 scale">${resultScore(game, r).toFixed(2)}</span>` : ''}</li>`;
+      }</li>`;
     })
     .join('')}</ol>${game.wonBy ? `<p class="won-by">Won by: <strong>${esc(game.wonBy)}</strong></p>` : ''}`;
 }

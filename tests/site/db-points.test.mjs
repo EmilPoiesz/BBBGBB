@@ -61,6 +61,7 @@ test('points: type them and the places follow, ties too; they’re saved, shown,
   assert.match(await page.locator('.stats').innerText(), /BEST POINTS\s+41/i);
   await page.locator('.pf-games details summary').first().click();
   assert.match(await page.locator('.pf-games .result-list').first().innerText(), /Ben\s+67 points/);
+  assert.doesNotMatch(await page.locator('.pf-game-more').first().innerText(), /Counted for|tournament/, 'for none: nothing about it');
   await record(page, 'Azul', []);
   assert.equal(await page.locator('[data-role="points-on"]').isChecked(), true, 'as last time');
   assert.deepEqual(page.errors, []);
@@ -194,7 +195,7 @@ test('everyone can lose: nobody won, so no places and no leaderboard; in your st
   assert.deepEqual(Object.values(game.results).map((r) => r[0]), [null, null, null, null, null]);
   await go(page, '#tournament/t-weekend');
   assert.equal(await page.locator('.standings').first().innerText(), board, 'the leaderboard stays as it was');
-  await page.locator('.tp-game', { hasText: 'Wingspan' }).first().locator('summary').click();
+  await page.locator('.tp-game', { hasText: 'Wingspan' }).first().locator('summary').first().click();
   assert.match(await page.locator('.tp-game', { hasText: 'Wingspan' }).first().innerText(), /Nobody won/, 'it’s in the tournament’s games');
   await go(page, '#stats');
   assert.deepEqual([Number(await tile('Played')), Number(await tile('Won'))], [played + 1, won]);
@@ -207,5 +208,45 @@ test('everyone can lose: nobody won, so no places and no leaderboard; in your st
   assert.equal(await page.locator('[data-role="nobody-won"]').isChecked(), true);
   await page.locator('[data-role="nobody-won"]').uncheck();
   assert.match(await status(page), /Pick a place for/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a game’s edit history: folded under when it was played, with who changed what; without the database’s history, when it last changed', async () => {
+  const page = await as(ada, '?db=test#home');
+  await record(page, 'Azul', ['Ben', 'Cleo']);
+  for (const [name, place] of [['Ada', 1], ['Ben', 2], ['Cleo', 3]]) await tapPlace(page, name, place);
+  await save(page);
+  const game = await latest();
+  const open = async () => {
+    await go(page, '#mygames');
+    const card = page.locator('.pf-game', { has: page.locator(`.pl-history[data-id="${game.id}"]`) });
+    await card.locator(':scope > details > summary').click();
+    await card.locator('.pl-line').click();
+    return card.locator('.pl-log');
+  };
+  let log = await open();
+  assert.match(await log.innerText(), /^Recorded by you, [^\n]+$/);
+  await page.locator(`[data-action="edit-result"][data-id="${game.id}"]`).click();
+  await page.waitForSelector('#record-form');
+  await tapPlace(page, 'Ada', 2);
+  await tapPlace(page, 'Ben', 1);
+  await page.locator('[data-role="points-on"]').check();
+  await points(page, 'Ben').fill('0');
+  await page.fill('[name="notes"]', 'Counted again');
+  await save(page);
+  log = await open();
+  await log.locator('ul').first().waitFor();
+  const text = (await log.innerText()).split('\n').map((t) => t.trim()).filter(Boolean);
+  assert.match(text[0], /^Recorded by you, /);
+  assert.match(text[1], /^Changed by you, \d{1,2} \w{3} \d{4}, \d{2}:\d{2}$/);
+  assert.deepEqual(text.slice(2).sort(), ['Ada: 1st → 2nd', 'Ben: 2nd → 1st', 'Ben’s points: none → 0', 'Notes added']);
+  assert.equal(await overflow(page), 0);
+  // A database without play_history yet.
+  await db.exec('drop function public.play_history(text)');
+  await page.reload();
+  await page.waitForSelector('.pf-expandable');
+  log = await open();
+  await page.waitForFunction((id) => document.querySelector(`.pl-history[data-id="${id}"] .pl-log`)?.children.length > 1, game.id);
+  assert.match(await log.innerText(), /^Recorded by you, [^\n]+\s+Last changed \d{1,2} \w{3} \d{4}, \d{2}:\d{2}$/);
   assert.deepEqual(page.errors, []);
 });

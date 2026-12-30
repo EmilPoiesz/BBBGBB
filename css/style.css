@@ -1357,10 +1357,18 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-game-more .snapshot { margin-top: .7rem; }
 .tp-game .game-title { font-family: inherit; font-size: inherit; font-weight: 700; letter-spacing: normal; text-transform: none; margin: 0; } /* as in My games history */
 .pf-game-more { padding: 0 .8rem .7rem; border-top: 2px dashed var(--line-soft); }
-.pf-game-more .result-list { margin-top: .7rem; grid-template-columns: auto auto max-content 1fr auto; }
+.pf-game-more .result-list { margin-top: .7rem; }
 .pf-game-more .coop-outcome { margin-top: .7rem; }
-.rl-score { grid-column: 5; justify-self: end; font-size: .8rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pf-facts { display: grid; gap: .45rem; margin: .8rem 0 0; font-size: .88rem; }
+.pf-facts { display: grid; gap: .45rem; margin: .45rem 0 0; font-size: .88rem; }
+/* When it was played; tap it for who recorded it and what changed since */
+.pl-line { display: grid; grid-template-columns: 6.5rem auto 1fr; align-items: center; gap: .5rem; margin: .8rem 0 0; font-size: .88rem; }
+.pl-label { font-weight: 700; color: var(--muted); }
+summary.pl-line { list-style: none; cursor: pointer; }
+summary.pl-line::-webkit-details-marker { display: none; }
+.pl-more { justify-self: start; font-size: 1.1rem; line-height: 1; color: var(--muted); transition: transform .15s; }
+.pl-history[open] .pl-more { transform: rotate(90deg); }
+.pl-log { list-style: none; margin: .4rem 0 .2rem; padding: 0 0 0 .7rem; border-left: 2px solid var(--line-soft); display: grid; gap: .35rem; font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+.pl-log ul { margin: .1rem 0 0; padding-left: 1rem; color: var(--ink); }
 .pf-facts > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .5rem; }
 .pf-facts dt { font-weight: 700; color: var(--muted); }
 .pf-facts dd { margin: 0; overflow-wrap: anywhere; }

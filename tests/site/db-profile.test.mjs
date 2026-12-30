@@ -45,7 +45,7 @@ test('the front page is your page: library, tournaments with your place, friends
   // A co-op session: closed, just when and what for; the missions completed and the crew are in the details.
   const bomb = page.locator('.pf-game', { hasText: 'Bomb Busters' });
   assert.equal((await bomb.locator('summary .muted').innerText()).trim(), '21 Dec · Weekend');
-  await bomb.locator('summary').click();
+  await bomb.locator('summary').first().click();
   assert.match(await bomb.locator('.session-facts').innerText(), /Completed missions: 1–3\s*Group: Crew/);
   assert.equal(await bomb.locator('.coop-list li').count(), 3, 'and who was in it');
   assert.equal(await overflow(page), 0);
@@ -225,9 +225,9 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.deepEqual(games, ['Pairs Game Cleo, Ben, Dev & you 22 Dec · Weekend ›', 'Azul Cleo, Ben & you 20 Dec · Weekend & Season · Season 1 ›'], 'who played; places in the details');
   // Tap one for everything about it, as in My games history.
   const pairs = section('Games together').locator('.pf-game', { hasText: 'Pairs Game' });
-  await pairs.locator('summary').click();
+  await pairs.locator('summary').first().click();
   const results = (await pairs.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(results, ['1 A Ada Team A 1.00', '1 B Ben Team A 1.00', '2 C Cleo Team B 4.00', '2 D Dev Team B 4.00'], 'everyone, teams and scores');
+  assert.deepEqual(results, ['1 A Ada Team A', '1 B Ben Team A', '2 C Cleo Team B', '2 D Dev Team B'], 'everyone, and their teams');
   assert.match(await pairs.locator('.pf-facts').innerText(), /Counted for\s+Weekend · game \d+, you \d\w\w after it/);
   assert.deepEqual(await pairs.locator('.pf-game-actions button').allTextContents(), ['Edit', 'Delete'], 'Ada is admin');
   assert.equal(await overflow(page), 0);
@@ -241,7 +241,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   // How it went is in the details: here the missions Ben's crew completed.
   const bomb = ben.locator('.pf-game', { hasText: 'Bomb Busters' });
   assert.doesNotMatch(await bomb.innerText(), /Crew|missions/);
-  await bomb.locator('summary').click();
+  await bomb.locator('summary').first().click();
   assert.match(await bomb.locator('.session-facts').innerText(), /Completed missions: 1–3\s*Group: Crew/);
   assert.equal(await ben.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
   assert.deepEqual([...page.errors, ...ben.errors], []);
@@ -586,7 +586,7 @@ test('remove a player you added: their games stay, with their name; Remove frien
   assert.equal(await page.evaluate(() => location.hash), '#home');
   assert.deepEqual(await friends(), ['Ada']);
   const azul = page.locator('.pf-game', { hasText: 'Azul' }).first();
-  await azul.locator('summary').click();
+  await azul.locator('summary').first().click();
   assert.match(await azul.locator('.result-list').innerText(), /Xavier/, 'still in the game, by name');
   assert.equal((await db.query(`select removed from public.people where id = 'p-xav'`)).rows[0].removed, true);
   await go(page, '#record');
@@ -637,17 +637,21 @@ test('a game in My games history opens to everything about it: everyone’s plac
   assert.equal(await row.locator('summary .pf-together').innerText(), 'Ben, Cleo & you');
   assert.equal((await row.locator('summary .muted').innerText()).trim(), '20 Dec · Weekend & Season · Season 1');
   assert.equal(await row.locator('.pf-game-more').isVisible(), false);
-  await row.locator('summary').click();
+  await row.locator('summary').first().click();
   const results = (await row.locator('.result-list li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(results, ['1 2 A Ada 1.00', '2 1 B Ben 2.50', '3 3 C Cleo 4.00'], 'everyone (place, turn), with the 1–4 score each counts as');
+  assert.deepEqual(results, ['1 2 A Ada', '2 1 B Ben', '3 3 C Cleo'], 'everyone (place, turn)');
   const facts = Object.fromEntries(
     await row.locator('.pf-facts > div').evaluateAll((divs) => divs.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').innerText.replace(/\s+/g, ' ').trim()]))
   );
   assert.deepEqual(facts, {
-    Played: 'Sun, 20 Dec 2026',
     'Counted for': 'Weekend · game 1, you 1st after it Season · Season 1 · game 1, you 1st after it',
-    Recorded: 'from the old data file', // (on the live site: by the admin, as its migration made them)
   });
+  // When it was played; who recorded it only once you open that.
+  const played = row.locator('.pl-history');
+  assert.equal((await played.locator('.pl-line').innerText()).replace(/\s+/g, ' ').trim(), 'Played Sun, 20 Dec 2026 ›');
+  assert.equal(await played.locator('.pl-log').isVisible(), false);
+  await played.locator('summary').click();
+  assert.match(await played.locator('.pl-log').innerText(), /^Recorded, from the old data file/); // (on the live site: by the admin, as its migration made them)
   assert.equal(await row.locator('.pf-facts a').first().getAttribute('href'), '#tournament/t-weekend');
   assert.equal(await row.locator('.notes').innerText(), '“A close one”');
   assert.deepEqual(await row.locator('.pf-game-actions button').allTextContents(), ['Edit', 'Delete']);
@@ -656,13 +660,14 @@ test('a game in My games history opens to everything about it: everyone’s plac
   await recordGame(page, { tournament: 'Weekend', game: 'Root', places: { Ada: 1, Dev: 2 }, others: ['Ben', 'Cleo', 'Eli', 'Fay'] });
   await go(page, '#mygames');
   const root = page.locator('.pf-game', { hasText: 'Root' }).first();
-  await root.locator('summary').click();
-  assert.match(await root.locator('.pf-facts').innerText(), /Recorded\s+by you, \d{1,2} \w{3} \d{4}, \d{2}:\d{2}/);
+  await root.locator('summary').first().click();
+  await root.locator('.pl-line').click();
+  assert.match(await root.locator('.pl-log').innerText(), /^Recorded by you, \d{1,2} \w{3} \d{4}, \d{2}:\d{2}$/);
   // Ben opens a game he played but didn't record: everything, but no Edit or Delete.
   const bens = await as(ben, '?db=test#mygames');
   await bens.waitForSelector('.pf-expandable');
   const his = bens.locator('.pf-game', { hasText: 'Azul' }).first();
-  await his.locator('summary').click();
+  await his.locator('summary').first().click();
   assert.ok((await his.locator('.result-list li').count()) >= 2);
   assert.equal(await his.locator('.pf-game-actions').count(), 0);
   assert.equal(await overflow(page), 0);
