@@ -494,7 +494,7 @@ test('a choice for one faction: added under Player roles, an expansion adds to i
   assert.deepEqual(page.errors, []);
 });
 
-test('the Vagabond’s character and the Knaves’ three captains: picked beside the faction, shown, counted and corrected', async () => {
+test('the Vagabond’s character and the Knaves’ three captains: picked below the faction, shown, counted and corrected', async () => {
   await vagabonds(['Homeland']);
   await db.query(`update public.games set boxes = jsonb_set(boxes, '{1,setup}', '{"Character":["Ronin"]}'), setup = jsonb_set(setup, '{0,options}', '["Thief","Tinker","Ronin"]') where id = 'g-root'`);
   page = await as(ada, '?db=test#record');
@@ -505,7 +505,9 @@ test('the Vagabond’s character and the Knaves’ three captains: picked beside
   const pick = (name) => row(name).locator('.role-pick');
   assert.equal(await flat(pick('Ada')), '');
   await row('Ada').locator('[data-role="player-role"]').selectOption('Vagabond');
-  assert.deepEqual(await pick('Ada').locator('option').allTextContents(), ['Character…', 'Thief', 'Tinker'], 'nobody here has the Vagabond Pack');
+  assert.deepEqual(await pick('Ada').locator('option').allTextContents(), ['Character (optional)', 'Thief', 'Tinker'], 'nobody here has the Vagabond Pack');
+  const [faction, character] = await Promise.all([row('Ada').locator('[data-role="player-role"]').boundingBox(), pick('Ada').locator('select').boundingBox()]);
+  assert.ok(character.y >= faction.y + faction.height && character.x === faction.x, 'below it');
   await pick('Ada').locator('select').selectOption('Tinker');
   // Another faction: what was picked goes with the first.
   await row('Ada').locator('[data-role="player-role"]').selectOption('Eyrie');
@@ -517,11 +519,11 @@ test('the Vagabond’s character and the Knaves’ three captains: picked beside
   await pick('Ada').locator('select').selectOption('Ronin');
   await row('Ben').locator('[data-role="player-role"]').selectOption('Knaves');
   const says = () => pick('Ben').locator('.picked').textContent();
-  assert.equal(await says(), 'Pick 3 captains');
+  assert.equal(await says(), '3 captains (optional)');
   await pick('Ben').locator('summary').click();
   const chip = (name) => pick('Ben').locator('.owner-opt', { hasText: name });
   await chip('Thief').click();
-  assert.equal(await says(), 'Thief + 2 more');
+  assert.equal(await says(), 'Thief (1 of 3)');
   await chip('Cheat').click();
   await chip('Jailor').click();
   assert.equal(await says(), 'Jailor, Cheat, Thief');
@@ -570,6 +572,127 @@ test('the Vagabond’s character and the Knaves’ three captains: picked beside
   const at = rows.findIndex((r) => r[1] === 'Vagabond');
   assert.deepEqual(rows[at + 1], ['sub', 'Thief', '1', '1']);
   assert.deepEqual(rows.slice(rows.findIndex((r) => r[1] === 'Knaves') + 1).slice(0, 3).map((r) => r[1]).sort(), ['Cheat', 'Master Thief', 'Ronin']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('pictures of factions and characters: a square in front of each name, to find, upload or paste one; it goes with the name', async () => {
+  await vagabonds(['Homeland']);
+  page = await as(ada, '?db=test#mylibrary');
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#roles-section > summary');
+  const square = (scope, name) => page.locator(scope).locator(`.row-pic[aria-label="Picture of ${name}"]`);
+  const upload = async (square) => {
+    await square.click();
+    await page.waitForSelector('#pic-dialog[open]');
+    await page.locator('#pic-file').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG });
+    await page.waitForSelector('#pic-dialog', { state: 'hidden' });
+  };
+  await upload(square('#role-list', 'Eyrie'));
+  assert.equal(await square('#role-list', 'Eyrie').locator('img').count(), 1);
+  assert.equal(await page.locator('#setup-list .row-pic').count(), 0, 'only for what a player picks');
+  // The Thief is a character and, on Homeland, a captain: one picture.
+  await upload(square('#role-picks', 'Thief').first());
+  await page.click('#exp-section > summary');
+  await open(page, 'Homeland');
+  const inBox = (name) => square('.box-item[open]', name);
+  assert.deepEqual([await inBox('Thief').locator('img').count(), await inBox('Ronin').locator('img').count()], [1, 0]);
+  await upload(inBox('Ronin'));
+  assert.equal(await inBox('Ronin').locator('img').count(), 1);
+  assert.equal(await overflow(page), 0);
+  // Another name takes its picture along; and without one again.
+  await page.locator('#role-list input').first().fill('Eyrie Dynasties');
+  await inBox('Ronin').click();
+  assert.equal(await page.locator('#pic-title').textContent(), 'Ronin');
+  await page.click('[data-action="row-picture-clear"]');
+  assert.equal(await inBox('Ronin').locator('img').count(), 0);
+  // Looked for with the game's name; the search goes back to the game's own picture after.
+  await inBox('Cheat').click();
+  await page.click('[data-action="row-picture-find"]');
+  assert.equal(await page.locator('#pic-dialog #picture-query').inputValue(), 'Root Cheat');
+  await page.locator('#pic-dialog button[value="done"]').click();
+  await page.waitForSelector('#picture-home #picture-search', { state: 'attached' });
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  const { pictures } = await game();
+  assert.deepEqual(Object.keys(pictures).sort(), ['Eyrie Dynasties', 'Thief']);
+  assert.match(pictures.Thief.image, /^data:image\/jpeg;base64,/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('recording with pictures: tiles that unfold and fold away again; the captains too; without any it’s a list', async () => {
+  await vagabonds(['Homeland']);
+  const image = `data:image/png;base64,${PNG.toString('base64')}`;
+  await db.query(`update public.games set pictures = $1 where id = 'g-root'`, [JSON.stringify({ Eyrie: { image }, Vagabond: { image }, Knaves: { image }, Thief: { image } })]);
+  page = await as(ada, '?db=test#record');
+  await page.selectOption('#record-game', 'g-root');
+  await onlyAdaAndBen(page);
+  const row = (name) => page.locator('#place-grid .place-row', { hasText: name });
+  const faction = (name) => row(name).locator('.role-slot > details');
+  const pick = (name) => row(name).locator('.role-pick details');
+  const tile = (list, name) => list.locator('.tile', { hasText: new RegExp(`^\\s*(?:[A-Z][a-zA-Z])?\\s*${name}$`) });
+  assert.equal(await faction('Ada').locator('.picked').textContent(), 'Faction…');
+  assert.equal(await tile(faction('Ada'), 'Eyrie').isVisible(), false);
+  await faction('Ada').locator('summary').click();
+  assert.deepEqual(await faction('Ada').locator('.tile input').evaluateAll((all) => all.map((x) => x.value)), ['Eyrie', 'Vagabond', 'Knaves', '']);
+  await tile(faction('Ada'), 'Vagabond').click();
+  assert.equal(await faction('Ada').getAttribute('open'), null, 'folded away');
+  assert.equal(await flat(faction('Ada').locator('.picked')), 'Vagabond');
+  assert.equal(await faction('Ada').locator('.picked img').count(), 1);
+  await pick('Ada').locator('summary').click();
+  assert.equal(await pick('Ada').locator('.tile img').count(), 1, 'the Tinker has none: initials');
+  await tile(pick('Ada'), 'Thief').click();
+  assert.equal(await flat(pick('Ada').locator('.picked')), 'Thief');
+  // With the arrow keys it stays open, to look on.
+  await faction('Ben').locator('summary').click();
+  await faction('Ben').locator('input').first().focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await faction('Ben').getAttribute('open'), '');
+  assert.equal(await flat(faction('Ben').locator('.picked')), 'Vagabond');
+  await tile(faction('Ben'), 'Knaves').click();
+  await pick('Ben').locator('summary').click();
+  for (const name of ['Ronin', 'Thief', 'Cheat']) await tile(pick('Ben'), name).click();
+  assert.equal(await pick('Ben').getAttribute('open'), '');
+  assert.equal(await tile(pick('Ben'), 'Jailor').locator('input').isDisabled(), true);
+  assert.equal(await overflow(page), 0);
+  await pickPlace(page, 'Ada', 1);
+  await pickPlace(page, 'Ben', 2);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show:has-text("Saved!")');
+  assert.deepEqual((await lastPlay()).roles, [['p-ada', 'Vagabond', ['Thief']], ['p-ben', 'Knaves', ['Cheat', 'Thief', 'Ronin']]]);
+  // Corrected: nothing noted after all.
+  await go(page, '#mygames');
+  const played = page.locator('.pf-game[data-accent="g-root"]').first();
+  await played.locator('summary').first().click();
+  await played.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await flat(faction('Ada').locator('.picked')), 'Vagabond');
+  await pick('Ada').locator('summary').click();
+  await tile(pick('Ada'), 'None').click();
+  assert.equal(await flat(pick('Ada').locator('.picked')), 'Character (optional)');
+  await faction('Ben').locator('summary').click();
+  await tile(faction('Ben'), 'None').click();
+  assert.equal(await row('Ben').locator('.role-pick').innerHTML(), '');
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(500);
+  assert.deepEqual((await lastPlay()).roles, [['p-ada', 'Vagabond', null], ['p-ben', null, null]]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('which Vagabond, and the captains, are optional', async () => {
+  await vagabonds(['Homeland']);
+  page = await as(ada, '?db=test#record');
+  await page.selectOption('#record-game', 'g-root');
+  await onlyAdaAndBen(page);
+  const row = (name) => page.locator('#place-grid .place-row', { hasText: name });
+  await row('Ada').locator('[data-role="player-role"]').selectOption('Vagabond');
+  await row('Ben').locator('[data-role="player-role"]').selectOption('Knaves');
+  await row('Ben').locator('.role-pick summary').click();
+  await row('Ben').locator('.role-pick .owner-opt', { hasText: 'Cheat' }).click();
+  await pickPlace(page, 'Ada', 1);
+  await pickPlace(page, 'Ben', 2);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show:has-text("Saved!")');
+  assert.deepEqual((await lastPlay()).roles, [['p-ada', 'Vagabond', null], ['p-ben', 'Knaves', ['Cheat']]]);
   assert.deepEqual(page.errors, []);
 });
 

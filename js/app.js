@@ -8,6 +8,7 @@ const AVATAR_COLORS = ['#ff8a73', '#5cc8b5', '#86aee6', '#f6c453', '#bb93dd', '#
 const GAME_COLORS = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
 const IMAGE_MAX_PX = 320; // pictures are shrunk so their longest side is at most this (plenty for the thumbnails)
 const BOX_MAX_PX = 200; // …and an expansion's, which is shown smaller
+const PIC_MAX_PX = 128; // …and a faction's or character's, smaller still, since a game can have dozens
 
 const state = {
   mode: 'readonly',  // 'db' (the shared database), 'github' (scorekeeper), 'local' (testing on localhost) or 'readonly' (visitors)
@@ -427,6 +428,11 @@ const roleLabelOf = (game) => game?.roleLabel || 'Faction';
 const choicesOf = (game) => game?.setup ?? [];
 const setupOf = (game) => choicesOf(game).filter((c) => !c.for);
 const roleChoice = (game, role) => (role ? choicesOf(game).find((c) => c.for === role) : undefined);
+/** A role's or character's picture: { image, credit }, if it has one. By name: the Thief has one, as a character and as a captain. */
+const pictureOf = (game, name) => (game?.pictures && Object.hasOwn(game.pictures, name) ? game.pictures[name] : null);
+/** It as a small square, or its initials. */
+const picHTML = (pic, name) =>
+  `<span class="pic">${pic ? `<img class="box-img" src="${esc(pic.image)}" alt="" data-name="${esc(name)}" loading="lazy"${pic.credit ? ` title="${esc(pic.credit)}"` : ''}>` : thumbFallback(name)}</span>`;
 /** "Vagabond (Ronin)": someone's role in a recorded game, with what they picked for it. */
 const roleText = (r) => (r.role ? r.role + (r.picks?.length ? ` (${r.picks.join(', ')})` : '') : '');
 /** "Hirelings" → "hireling", for one of several. */
@@ -2825,6 +2831,7 @@ function renderRecord(root) {
       if (t.value) draft.roles[t.dataset.player] = t.value;
       else delete draft.roles[t.dataset.player];
       delete draft.picks[t.dataset.player]; // that was for another role
+      pickedTile(t);
       renderRolePick(t.closest('.role-slot'));
       renderNeededBoxes();
       return;
@@ -2835,7 +2842,10 @@ function renderRecord(root) {
         const others = (draft.picks[player] ?? []).filter((x) => x !== t.value);
         draft.picks[player] = t.checked ? [...others, t.value] : others;
         rolePickFull(t.closest('.role-pick'));
-      } else draft.picks[player] = t.value ? [t.value] : [];
+      } else {
+        draft.picks[player] = t.value ? [t.value] : [];
+        pickedTile(t);
+      }
       renderNeededBoxes();
       return;
     }
@@ -3356,10 +3366,46 @@ function renderScenarioHint() {
 /** The options of a choice with more than one to pick (hirelings), to tap: the game's own, then each expansion's in play.
  * input: the checkboxes' attributes. */
 function manyHTML(game, c, picked, input) {
+  if (c.for && c.options.some((o) => pictureOf(game, o))) return tilesHTML(game, c.options, (o) => optionBox(game, c.label, o), picked, `type="checkbox" ${input}`);
   const of = (box) => c.options.filter((o) => optionBox(game, c.label, o)?.id === box?.id);
   return [...of(null), ...draftBoxes().here.flatMap(of)]
     .map((o) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" ${input} value="${esc(o)}" ${picked.includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`)
     .join('');
+}
+/** What there is to pick, as pictures with their names: the game's own, then each expansion's in play. input: each one's attributes. */
+function tilesHTML(game, names, boxOf, picked, input) {
+  const of = (box) => names.filter((x) => boxOf(x)?.id === box?.id);
+  return [...of(null), ...draftBoxes().here.flatMap(of)]
+    .map((x) => `<label class="tile"><input class="visually-hidden" ${input} value="${esc(x)}" ${picked.includes(x) ? 'checked' : ''}>${picHTML(pictureOf(game, x), x)}<span>${esc(x)}</span></label>`)
+    .join('');
+}
+/** One to pick, by whoever has this row: a list; or when some have a picture, tiles that unfold. blank: what it says with nothing
+ * picked. '' when there's nothing to pick. */
+function pickOneHTML(game, { names, boxOf, current, role, player, what, blank }) {
+  const attrs = `data-role="${role}" data-player="${esc(player)}"`;
+  const label = `${esc(playerName(player))}’s ${esc(what.toLowerCase())}`;
+  const tiles = names.some((x) => pictureOf(game, x)) && tilesHTML(game, names, boxOf, [current], `type="radio" name="${role}-${esc(player)}" ${attrs}`);
+  if (tiles) {
+    return `<details class="pick-many" name="pick-one" data-blank="${esc(blank)}"><summary><span class="visually-hidden">${label}: </span><span class="picked">${pickedHTML(game, [current]) || esc(blank)}</span></summary>
+      <div class="tiles">${tiles}<label class="tile none"><input class="visually-hidden" type="radio" name="${role}-${esc(player)}" ${attrs} value=""><span class="pic"></span><span>None</span></label></div></details>`;
+  }
+  const options = choicesHTML(game, names, boxOf, current);
+  return options && `<select ${attrs} aria-label="${label}"><option value="">${esc(blank)}</option>${options}</select>`;
+}
+/** What's picked, each with its picture if it has one. */
+const pickedHTML = (game, names) => {
+  const list = names.filter(Boolean);
+  if (!list.some((x) => pictureOf(game, x))) return esc(list.join(', '));
+  return list.map((x) => `<span class="pic-name">${picHTML(pictureOf(game, x), x)}${esc(x)}</span>`).join('');
+};
+/** One of the tiles was tapped: it's what the row says now, and they fold away (not with the arrow keys: those go on to the next). */
+function pickedTile(input) {
+  const list = input.closest('details');
+  if (!list) return;
+  list.querySelector('.picked').innerHTML = pickedHTML(sharedGame(draft.gameId), [input.value]) || esc(list.dataset.blank);
+  if (input.matches(':focus-visible')) return;
+  list.open = false;
+  list.querySelector('summary').focus({ preventScroll: true });
 }
 /** Choices made once for the whole game, e.g. Root's map. */
 function renderSetupPicker() {
@@ -3398,39 +3444,31 @@ function renderRolePickers() {
     const pid = row.dataset.player;
     const slot = row.querySelector('.role-slot');
     const current = draft.roles[pid] ?? '';
-    const options = row.classList.contains('is-out') ? '' : choicesHTML(game, roles, (r) => roleBox(game, r), current);
-    if (!options) {
-      slot.innerHTML = '';
-      return;
-    }
-    slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
-      <option value="">${esc(label)}…</option>
-      ${options}
-    </select><div class="role-pick"></div>`;
-    renderRolePick(slot);
+    const pick = row.classList.contains('is-out') ? '' : pickOneHTML(game, { names: roles, boxOf: (r) => roleBox(game, r), current, role: 'player-role', player: pid, what: label, blank: `${label}…` });
+    slot.innerHTML = pick && `${pick}<div class="role-pick"></div>`;
+    if (pick) renderRolePick(slot);
   });
 }
 /** What goes with someone's role, if anything: the Vagabond's character (a list), the Knaves' three captains (to tap). */
 function renderRolePick(slot) {
   const game = sharedGame(draft.gameId);
   const el = slot.querySelector('.role-pick');
-  const { player } = slot.querySelector('select').dataset;
+  const { player } = slot.closest('.place-row').dataset;
   const c = roleChoice(game, draft.roles[player]);
   el.innerHTML = '';
   if (!c) return;
   const picked = draft.picks[player] ?? [];
-  const attrs = `data-role="player-pick" data-player="${esc(player)}"`;
-  const label = `${esc(playerName(player))}’s ${esc(c.label.toLowerCase())}`;
   if (c.pick > 1) {
-    const options = manyHTML(game, c, picked, attrs);
-    if (options) el.innerHTML = `<details class="pick-many" data-pick="${c.pick}" data-what="${esc(c.label.toLowerCase())}"><summary><span class="visually-hidden">${label}: </span><span class="picked"></span></summary><div class="owner-options">${options}</div></details>`;
+    const options = manyHTML(game, c, picked, `data-role="player-pick" data-player="${esc(player)}"`);
+    const what = c.label.toLowerCase();
+    if (options)
+      el.innerHTML = `<details class="pick-many" name="pick-one" data-pick="${c.pick}" data-what="${esc(what)}"><summary><span class="visually-hidden">${esc(playerName(player))}’s ${esc(what)}: </span><span class="picked"></span></summary><div class="${
+        options.includes('class="tile"') ? 'tiles' : 'owner-options'
+      }">${options}</div></details>`;
     rolePickFull(el);
-  } else {
-    const options = choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), picked[0]);
-    if (options) el.innerHTML = `<select ${attrs} aria-label="${label}"><option value="">${esc(c.label)}…</option>${options}</select>`;
-  }
+  } else el.innerHTML = pickOneHTML(game, { names: c.options, boxOf: (o) => optionBox(game, c.label, o), current: picked[0], role: 'player-pick', player, what: c.label, blank: `${c.label} (optional)` });
 }
-/** Three captains: what's picked, how many more to go, and with all of them no other can be tapped. */
+/** Three captains: what's picked, how many of them, and with all three no other can be tapped. */
 function rolePickFull(el) {
   const list = el.querySelector('.pick-many');
   if (!list) return;
@@ -3438,7 +3476,9 @@ function rolePickFull(el) {
   const picked = boxes.filter((x) => x.checked).map((x) => x.value);
   const left = Number(list.dataset.pick) - picked.length;
   for (const x of boxes) x.disabled = !x.checked && left <= 0;
-  list.querySelector('.picked').textContent = picked.length ? picked.join(', ') + (left > 0 ? ` + ${left} more` : '') : `Pick ${left} ${list.dataset.what}`;
+  list.querySelector('.picked').innerHTML = picked.length
+    ? pickedHTML(sharedGame(draft.gameId), picked) + (left > 0 ? ` (${picked.length} of ${list.dataset.pick})` : '')
+    : `${left} ${esc(list.dataset.what)} (optional)`;
 }
 /** Was turn order noted the last time this game was played? Then note it again by default. */
 function usedTurnOrder(gameId) {
@@ -5100,13 +5140,13 @@ function closePictureSearch() {
   $('#picture-status').textContent = '';
 }
 
-/** box: the expansion to find a picture for (then the search opens there); without: the game. */
+/** box: the expansion to find a picture for (then the search opens there), or { row }: a role or character; without: the game. */
 function openPictureSearch(box = null) {
   const game = $('#game-form').elements.name.value.trim();
   pictureBox = box;
-  const home = box ? document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-search`) : $('#picture-home');
+  const home = box?.row ? $('#pic-search-home') : box ? document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-search`) : $('#picture-home');
   home.append($('#picture-search'));
-  const name = box && game ? `${game} ${dialogBoxes.find((b) => b.id === box).name}` : game;
+  const name = box && game ? `${game} ${box.row ? nameInRow(rowOf(box.row)) : dialogBoxes.find((b) => b.id === box).name}` : game;
   if (!name) {
     toast('Type the game’s name first.', 'error');
     $('#game-form').elements.name.focus();
@@ -5164,7 +5204,7 @@ async function choosePicture(button) {
   try {
     // Keep our own small copy, so the picture can't disappear from the site later.
     const file = await downloadPicture(picture.url);
-    if (pictureBox) return setBoxPicture(pictureBox, await shrinkImage(file, BOX_MAX_PX), picture.credit);
+    if (pictureBox) return setBoxPicture(pictureBox, await shrinkImage(file, pictureBox.row ? PIC_MAX_PX : BOX_MAX_PX), picture.credit);
     setDialogImage(await shrinkImage(file), picture.credit);
     $('#image-url').value = '';
   } catch {
@@ -5177,11 +5217,11 @@ async function choosePicture(button) {
   }
 }
 
-/** box: the expansion it's for; without: the game. */
+/** box: the expansion it's for, or { row }: a role or character; without: the game. */
 async function useImageFile(file, box = null) {
   try {
     if (box) {
-      setBoxPicture(box, await shrinkImage(file, BOX_MAX_PX));
+      setBoxPicture(box, await shrinkImage(file, box.row ? PIC_MAX_PX : BOX_MAX_PX));
       return true;
     }
     setDialogImage(await shrinkImage(file));
@@ -5239,10 +5279,71 @@ function addListRow(editor, name, original = '', box = '') {
   const li = document.createElement('li');
   li.dataset.box = box;
   li.dataset.row = String(++rowCount);
+  const pictured = hasPictures(editor.list);
+  const pic = pictured && pictureOf({ pictures: dialogPictures }, original);
+  if (pic) rowPictures.set(li.dataset.row, pic);
   li.innerHTML = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name">
     <button type="button" class="icon-btn" data-action="remove-list-item" aria-label="Remove ${esc(name)}">✕</button>`;
   editor.list.append(li);
+  if (pictured) li.insertAdjacentHTML('afterbegin', rowPicHTML(li.dataset.row, name, rowPicture(li))); // (one with that name may have a picture already)
 }
+
+/* Pictures of roles and what goes with them (characters, captains): what's under Player roles. A picture goes with its row
+   on the list, so it stays when that gets another name; rows with the same name have the same one. */
+let dialogPictures = {}; // the game's, as it was when the dialog opened
+const rowPictures = new Map(); // row → { image, credit }
+const hasPictures = (list) => Boolean(list.closest('#roles-section'));
+const rowOf = (row) => document.querySelector(`#game-form li[data-row="${row}"]`);
+const nameInRow = (li) => li.querySelector('input').value.trim();
+const picturedRows = () => [...document.querySelectorAll('#role-list li, #role-picks li')];
+const sameNamed = (li) => picturedRows().filter((x) => x === li || (nameInRow(li) && sameName(nameInRow(x), nameInRow(li))));
+const rowPicture = (li) => rowPictures.get(li.dataset.row) ?? sameNamed(li).map((x) => rowPictures.get(x.dataset.row)).find(Boolean);
+const rowPicHTML = (row, name, pic) =>
+  `<button type="button" class="row-pic${pic ? '' : ' none'}" data-action="row-picture" data-for="${row}" aria-label="Picture of ${esc(name)}">${pic ? picHTML(pic, name) : ''}</button>`;
+/** The pictures as they're saved, by name. Any for something else stay as they are. */
+function readPictures() {
+  const pictures = Object.fromEntries(Object.entries(dialogPictures).filter(([name]) => !dialogPictured.has(name)));
+  for (const li of picturedRows()) {
+    const pic = nameInRow(li) && rowPicture(li);
+    if (pic && !Object.hasOwn(pictures, nameInRow(li))) pictures[nameInRow(li)] = pic;
+  }
+  return Object.keys(pictures).length ? pictures : undefined;
+}
+let dialogPictured = new Set(); // the names on those lists when the dialog opened
+function setRowPicture(row, pic) {
+  const li = rowOf(row);
+  if (!li) return;
+  for (const x of sameNamed(li)) {
+    if (pic) rowPictures.set(x.dataset.row, pic);
+    else rowPictures.delete(x.dataset.row);
+    x.querySelector('.row-pic').outerHTML = rowPicHTML(x.dataset.row, nameInRow(x), pic);
+  }
+  $('#pic-dialog').close();
+  renderBoxes(); // on an expansion's rows too
+  dialogTouched();
+}
+/** Tapped the square in front of a role or character: find, upload or paste its picture. */
+function openRowPicture(row) {
+  const li = rowOf(row);
+  if (!nameInRow(li)) return li.querySelector('input').focus();
+  const pic = rowPicture(li);
+  pictureBox = { row };
+  $('#pic-title').textContent = nameInRow(li);
+  $('#pic-now').innerHTML = pic ? picHTML(pic, nameInRow(li)) : '';
+  $('[data-action="row-picture-clear"]').hidden = !pic;
+  $('#pic-dialog').showModal();
+}
+$('#pic-dialog').addEventListener('close', () => {
+  if (!$('#pic-dialog').contains($('#picture-search'))) return void (pictureBox = null);
+  closePictureSearch();
+  $('#picture-home').append($('#picture-search'));
+  pictureBox = null;
+});
+$('#pic-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (file) await useImageFile(file, pictureBox);
+  e.target.value = '';
+});
 
 function loadList(editor, names, boxOf = () => '') {
   editor.list.innerHTML = '';
@@ -5366,7 +5467,7 @@ function readSetup() {
 let dialogBoxes = []; // [{ id, name, type, image, credit, players, was: its name when the dialog opened }]
 let ownBoxes = new Set(); // the ids of those in the box
 let openBox = null; // the one unfolded in the list
-let pictureBox = null; // the expansion a picture is being picked for; null: the game itself
+let pictureBox = null; // the expansion a picture is being picked for, or { row } for a role or character; null: the game itself
 
 /* A deck is itself what you pick: an expansion under Decks is an option of the setup choice "Deck". Its row there follows it
    (data-deck-of): added, renamed and taken off with it, and in the list only named. */
@@ -5487,7 +5588,7 @@ function renderBoxes() {
       .map(
         ([l, mine]) => `<p class="exp-label">${esc(l.what)}</p>
           <ul class="exp-list">${mine
-            .map(({ li, name }) => `<li><input data-box-row="${li.dataset.row}" value="${esc(name)}" maxlength="60" autocomplete="off" aria-label="${esc(l.what)} from ${esc(b.name)}"><button type="button" class="icon-btn" data-action="box-row-remove" aria-label="Remove ${esc(name)}">✕</button></li>`)
+            .map(({ li, name }) => `<li>${hasPictures(l.list) ? rowPicHTML(li.dataset.row, name, rowPicture(li)) : ''}<input data-box-row="${li.dataset.row}" value="${esc(name)}" maxlength="60" autocomplete="off" aria-label="${esc(l.what)} from ${esc(b.name)}"><button type="button" class="icon-btn" data-action="box-row-remove" aria-label="Remove ${esc(name)}">✕</button></li>`)
             .join('')}</ul>`
       )
       .join('');
@@ -5614,6 +5715,7 @@ function typeNew(input) {
   input.focus();
 }
 function setBoxPicture(id, image, credit = '') {
+  if (id.row) return setRowPicture(id.row, { image, ...(credit && { credit }) });
   const box = dialogBoxes.find((b) => b.id === id);
   if (!box) return;
   Object.assign(box, { image, credit });
@@ -5830,9 +5932,12 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
   setDialogImage(image, game?.imageCredit ?? '');
   closePictureSearch();
+  dialogPictures = game?.pictures ?? {};
+  rowPictures.clear();
   loadList(editorFor('role'), rolesOf(game), (x) => roleBox(game, x)?.id ?? '');
   $('#setup-list').innerHTML = $('#role-picks').innerHTML = '';
   for (const c of choicesOf(game)) addSetupChoice(c, (o) => optionBox(game, c.label, o)?.id ?? '');
+  dialogPictured = new Set(picturedRows().map(nameInRow));
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
@@ -5889,7 +5994,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
 const FACT_NAMES = {
   name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
   coop: 'Cooperative', team_size: 'Players per team', sides: 'Two sides', winner_only: 'Losers unranked', can_lose: 'Everyone can lose', low_wins: 'Lowest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
-  role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', boxes: 'Expansions', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
+  role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', boxes: 'Expansions', pictures: 'Pictures', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
 };
 /** What changes in a game's expansions: "add Homeland (Lilypad Diaspora, Marsh)", "Underworld: remove Lake, new picture". */
 function boxChangesHTML(from, to) {
@@ -5935,6 +6040,11 @@ function changeListHTML(changes, was) {
     const [from, to] = [was?.[col], changes[col]];
     if (col === 'image') return to ? `<img class="rq-pic" src="${esc(to)}" alt="the new picture">` : 'none';
     if (col === 'boxes') return boxChangesHTML(from ?? [], to ?? []);
+    if (col === 'pictures') {
+      const other = Object.entries(to ?? {}).filter(([name, p]) => from?.[name]?.image !== p.image);
+      const gone = Object.keys(from ?? {}).filter((name) => !to?.[name]);
+      return [...other.map(([name, p]) => `<img class="rq-pic" src="${esc(p.image)}" alt=""> ${esc(name)}`), ...(gone.length ? [`none for ${esc(gone.join(', '))}`] : [])].join(' ');
+    }
     if (col === 'roles' && from?.length && to?.length) {
       // A list: what comes and goes.
       const [plus, minus] = [to.filter((x) => !from.includes(x)), from.filter((x) => !to.includes(x))];
@@ -6178,6 +6288,7 @@ function readGameDialog() {
     image: cards ? '' : typedLink || (dialogImage.startsWith('data:') ? dialogImage : ''),
     imageCredit: cards ? '' : dialogCredit, // reset whenever the picture changes
     boxes: cards ? [] : expansions.boxes,
+    pictures: cards ? undefined : readPictures(),
     expansions: cards ? [] : expansions.owned.map((b) => b.name),
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
@@ -8388,11 +8499,23 @@ document.addEventListener('click', async (e) => {
       addToBox(el.closest('.inline-add').querySelector('.box-new'));
       break;
     case 'box-row-remove':
-      document.querySelector(`#game-form li[data-row="${el.previousElementSibling.dataset.boxRow}"]`).remove();
+      rowOf(el.previousElementSibling.dataset.boxRow).remove();
       renderBoxes();
       break;
     case 'box-find':
       openPictureSearch(el.closest('.box-item').dataset.box);
+      break;
+    case 'row-picture':
+      openRowPicture(el.dataset.for);
+      break;
+    case 'row-picture-find':
+      openPictureSearch(pictureBox);
+      break;
+    case 'row-picture-paste':
+      pastePicture(pictureBox);
+      break;
+    case 'row-picture-clear':
+      setRowPicture(pictureBox.row, null);
       break;
     case 'box-paste':
       pastePicture(el.closest('.box-item').dataset.box);

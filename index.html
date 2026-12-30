@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-30.87">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-30.88">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-30.87",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.87",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.87",
-        "./js/config.js": "./js/config.js?v=2026-12-30.87",
-        "./js/db.js": "./js/db.js?v=2026-12-30.87",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.87"
+        "./js/store.js": "./js/store.js?v=2026-12-30.88",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.88",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.88",
+        "./js/config.js": "./js/config.js?v=2026-12-30.88",
+        "./js/db.js": "./js/db.js?v=2026-12-30.88",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.88"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-30.87"></script>
+  <script type="module" src="js/app.js?v=2026-12-30.88"></script>
 </head>
 <body>
   <header class="site-header">
@@ -219,6 +219,22 @@
         <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
         <button type="submit" class="btn primary" id="game-save">Save game</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- A role's or character's picture (the square in front of its name) -->
+  <dialog id="pic-dialog" class="dialog" aria-labelledby="pic-title">
+    <form method="dialog" class="form">
+      <h2 id="pic-title"></h2>
+      <div id="pic-now"></div>
+      <div class="btn-row tight">
+        <button type="button" class="btn small primary" data-action="row-picture-find">Find a picture</button>
+        <label class="btn small">Upload<input type="file" id="pic-file" class="visually-hidden" accept="image/*"></label>
+        <button type="button" class="btn small" data-action="row-picture-paste">Paste</button>
+        <button type="button" class="btn small ghost danger" data-action="row-picture-clear">Remove</button>
+      </div>
+      <div id="pic-search-home"></div>
+      <div class="dialog-actions"><button class="btn ghost" value="done">Done</button></div>
     </form>
   </dialog>
 

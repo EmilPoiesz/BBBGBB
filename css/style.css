@@ -937,6 +937,30 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pick-many .owner-opt:has(input:checked) { box-shadow: none; }
 .pick-many .owner-opt:has(input:disabled) { opacity: .45; cursor: default; }
 .pick-many .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+/* Pictures of what you pick: tiles to tap; and in the game dialog a small square in front of each name */
+.pic { flex: none; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; overflow: hidden; border-radius: 6px; background: #fff; }
+.pic .lib-fallback { font-size: .7rem; }
+.pic-name { display: inline-flex; align-items: center; gap: .35rem; margin-right: .5rem; }
+.pick-many .picked { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.1rem, 1fr)); gap: .35rem; margin-top: .4rem; }
+.tile { position: relative; display: grid; justify-items: center; align-content: start; gap: .2rem; padding: .25rem 0; border: 2px solid var(--line-soft); border-radius: 10px; background: #fff; font-size: .64rem; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.tile .pic { width: 3rem; height: 3rem; }
+.tile .lib-fallback { font-size: 1rem; }
+.tile:has(input:checked) { border-color: var(--ink); background: var(--yellow); }
+.tile:has(input:disabled) { opacity: .45; cursor: default; }
+.tile:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+.tile.none .pic { border: 2px dashed var(--line-soft); }
+.tiles:not(:has(input:checked:not([value=""]))) > .tile.none:not(:has(input:focus-visible)) { position: absolute; clip-path: inset(50%); } /* nothing picked: nothing to undo */
+@media (min-width: 861px) { .role-slot:has(details[open] > .tiles) { width: 30rem; } }
+@media (min-width: 561px) and (max-width: 860px) { /* no room beside the name: under it */
+  .place-row:has(.role-slot > *) { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "player options out" "role role role"; row-gap: .5rem; }
+  .place-row > .role-slot { width: auto; }
+}
+.row-pic { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border: 1.5px solid var(--line-soft); border-radius: 8px; background: #fff; overflow: hidden; cursor: pointer; }
+.row-pic.none { border-style: dashed; background: none; color: var(--muted); font-weight: 700; }
+.row-pic.none::before { content: '+'; }
+#pic-now .pic { width: 6rem; height: 6rem; border: 2px solid var(--ink); border-radius: 12px; }
+#pic-now:empty, #pic-search-home:empty { display: none; }
 .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .75rem; }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
 .chip.family { background: #fff; border-style: dashed; }
@@ -1217,8 +1241,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
   .role-slot { width: auto; }
-  .role-slot:has(.role-pick > select) { grid-template-columns: 1fr 1fr; } /* Vagabond, and beside it which one */
-  .role-slot:has(.role-pick > select) select { padding: .35rem .3rem; }
   .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }
   .form-grid.three { grid-template-columns: 1fr 1fr; }

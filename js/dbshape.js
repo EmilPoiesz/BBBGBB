@@ -13,7 +13,7 @@ export const TABLES = {
   games: {
     id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
     decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', low_wins: 'bool', scenario_label: 'text',
-    scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb',
+    scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb', pictures: 'jsonb',
     expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
   copies: { id: 'text', game_id: 'text', expansions: 'text[]', notes: 'text', color: 'text', house_rules: 'jsonb', created_at: 'timestamptz' },
@@ -35,7 +35,7 @@ export const TABLES = {
 const GAME_COLUMNS = {
   name: 'name', family: 'family', minPlayers: 'min_players', maxPlayers: 'max_players', playTime: 'play_time',
   decks: 'decks', teamSize: 'team_size', sides: 'sides', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
-  scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', boxes: 'boxes', expansions: 'expansions',
+  scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', boxes: 'boxes', pictures: 'pictures', expansions: 'expansions',
   image: 'image', imageCredit: 'image_credit', notes: 'notes',
 };
 const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', canLose: 'can_lose', lowWins: 'low_wins' };
@@ -103,7 +103,7 @@ delete FACTS.expansions; // each copy's own
 /* A card game's details, by column: everyone may play it their own way, so theirs are on their copy (house_rules) where
    they differ from the game: { decks: 1, notes: 'Aces low' }, null for one they left empty. */
 const HOUSE = { ...FACTS, color: 'color' };
-for (const k of ['image', 'imageCredit', 'roleLabel', 'roles', 'boxes']) delete HOUSE[k]; // card games have none
+for (const k of ['image', 'imageCredit', 'roleLabel', 'roles', 'boxes', 'pictures']) delete HOUSE[k]; // card games have none
 delete FACTS.notes; // a board game's: each copy's own
 /** What differs from the game in how someone plays it (its library fields, as in the game dialog), or null when nothing does. */
 export function houseRulesOf(game, now) {
@@ -133,6 +133,7 @@ const boxHolds = (now, was) =>
  * (as the database says: app_private.only_adds). */
 function onlyAdds(key, was, now, boxes) {
   if (key === 'boxes') return (was ?? []).every((b) => (now ?? []).some((x) => boxHolds(x, b)));
+  if (key === 'pictures') return Object.entries(was ?? {}).every(([name, picture]) => same(picture, now?.[name]));
   if (key === 'roles') return containsAll(now ?? [], was ?? []) && (now ?? []).every((r) => (was ?? []).includes(r) || boxes.some((b) => b.roles?.includes(r)));
   if (key !== 'setup') return false;
   const had = (label, option) => (was ?? []).some((c) => c.label === label && c.options.includes(option));
@@ -191,6 +192,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
     row.roles ??= [];
     row.setup ??= [];
     row.boxes ??= [];
+    row.pictures ??= {};
     row.expansions ??= [];
     row.extra = pick(g, [...Object.keys(GAME_COLUMNS), ...Object.keys(GAME_FLAGS), ...GAME_BY_HAND]);
     if (Object.keys(row.extra).length) warnings.push(`${g.name}: kept extra fields ${Object.keys(row.extra).join(', ')}`);
@@ -304,6 +306,7 @@ export function documentFromRows(rows) {
     const g = { id: row.id, ...(row.extra ?? {}) };
     if (row.kind === 'cards') g.kind = 'cards';
     for (const [key, col] of Object.entries(GAME_COLUMNS)) set(g, key, row[col]);
+    if (g.pictures && !Object.keys(g.pictures).length) delete g.pictures;
     for (const [key, col] of Object.entries(GAME_FLAGS)) if (row[col]) g[key] = true;
     // Owners in the order they were added; copies with two or more owners are shared.
     const gameCopies = (copies.get(row.id) ?? []).map((c) => (owners.get(c.id) ?? []).map((o) => ({ id: o.person_id, at: o.created_at })));

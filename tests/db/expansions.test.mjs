@@ -153,6 +153,29 @@ test('what people had noted on their copies becomes the game’s list: one of ea
   assert.deepEqual(await game(), after, 'twice changes nothing more');
 });
 
+test('pictures of factions and characters: adding one fills in what’s missing, another one takes a vote', async () => {
+  const image = 'data:image/webp;base64,AAAA';
+  const [thief, eyrie] = [{ image, credit: 'Someone' }, { image: 'https://x.test/eyrie.png' }];
+  await set(zed, { pictures: { Thief: thief } });
+  await set(zed, { pictures: { Thief: thief, Eyrie: eyrie } });
+  await assert.rejects(set(zed, { pictures: { Thief: thief } }), /takes a vote/);
+  await assert.rejects(set(zed, { pictures: { Thief: eyrie, Eyrie: eyrie } }), /takes a vote/);
+  for (const wrong of [[], { Thief: 'x' }, { Thief: {} }, { Thief: { image: 'javascript:1' } }, { Thief: { image, more: 1 } }, { '': thief }]) {
+    await assert.rejects(db.query(`update public.games set pictures = $1 where id = 'g-r'`, [JSON.stringify(wrong)]), /check constraint/);
+  }
+  assert.deepEqual((await game()).pictures, { Thief: thief, Eyrie: eyrie });
+  // The site says the same: what fills in, and what's asked.
+  const was = documentFromRows(await db.loadAll(zed)).library.find((g) => g.id === 'g-r');
+  assert.deepEqual(was.pictures, { Thief: thief, Eyrie: eyrie });
+  const split = (pictures) => ((x) => [Object.keys(x.missing), Object.keys(x.changes)])(splitFacts(was, { ...was, pictures }));
+  assert.deepEqual(split({ ...was.pictures, Ronin: thief }), [['pictures'], []]);
+  assert.deepEqual([split({ Thief: thief }), split(undefined), split({ Thief: eyrie, Eyrie: eyrie })], Array(3).fill([[], ['pictures']]));
+  // Asked for: none at all is fine too.
+  assert.ok(await db.value(zed, `select public.propose_change('g-r', '{"pictures": null}')`));
+  assert.deepEqual((await db.query(`select changes from public.game_changes order by id desc limit 1`)).rows[0].changes, { pictures: {} });
+  assert.equal('pictures' in documentFromRows(await db.loadAll(zed)).library.find((g) => g.id !== 'g-r'), false, 'none: not mentioned');
+});
+
 /** supabase/extras/root_expansions.sql: Root filled in. */
 const ROOT_SQL = readFileSync(join(REPO, 'supabase/extras/root_expansions.sql'), 'utf8');
 const rootNow = async () => (await db.query(`select * from public.games where name = 'Root'`)).rows[0];
@@ -222,6 +245,10 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.exec(ROOT_SQL);
   const again = await rootNow();
   assert.deepEqual([again.roles, again.setup, again.boxes], [fresh.roles, fresh.setup, fresh.boxes]);
+  // Saved by a page still open from before characters went with a faction: who picks them is filled in again.
+  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup.map(({ for: _, pick, ...c }) => c))]);
+  await db.exec(ROOT_SQL);
+  assert.deepEqual((await rootNow()).setup, fresh.setup);
   await db.query(`update public.games set name = 'Roots' where name = 'Root'`);
   await assert.rejects(db.exec(ROOT_SQL), /There are 0 board games called Root here/);
   await db.exec('rollback');
