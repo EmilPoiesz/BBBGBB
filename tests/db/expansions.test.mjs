@@ -59,6 +59,12 @@ test('with others: another expansion, its picture and what else it adds is fille
   // More than one per game: filled in; back to one takes a vote.
   await set(zed, { setup: [{ ...now.setup[0], several: true }] });
   await assert.rejects(set(zed, { setup: now.setup }), /takes a vote/);
+  // One that goes with a role: an expansion adds to it; who picks it, or how many, takes a vote.
+  const who = { ...now.setup[0], several: true, for: 'Vagabond', pick: 1 };
+  await db.query(`update public.games set setup = $1 where id = 'g-r'`, [JSON.stringify([who])]);
+  await assert.rejects(set(zed, { setup: [{ ...who, pick: 3 }] }), /takes a vote/);
+  await assert.rejects(set(zed, { setup: [{ ...who, for: 'Eyrie' }] }), /takes a vote/);
+  await db.query(`update public.games set setup = $1 where id = 'g-r'`, [JSON.stringify([{ ...now.setup[0], several: true }])]);
   // Another order takes nothing away.
   await set(zed, { boxes: [home, river, under] });
   assert.deepEqual((await game()).boxes, [home, river, under]);
@@ -108,6 +114,8 @@ test('the site agrees on what only adds, and what takes a vote', () => {
   const many = [{ ...was.setup[0], several: true }];
   assert.deepEqual(split({ setup: many }), [['setup'], []], 'more than one per game');
   assert.deepEqual(Object.keys(splitFacts({ ...was, setup: many }, was).changes), ['setup']);
+  const who = [{ ...was.setup[0], for: 'Vagabond', pick: 1 }];
+  for (const other of [{ pick: 3 }, { for: 'Eyrie' }]) assert.deepEqual(Object.keys(splitFacts({ ...was, setup: who }, { ...was, setup: [{ ...who[0], ...other }] }).changes), ['setup']);
   assert.deepEqual(split({ boxes: [{ id: 'xr', name: 'Riverfolk' }, UNDER] }), [[], ['boxes']]);
   assert.deepEqual(split({ roles: [...was.roles, 'Bears'] }), [[], ['roles']], 'in no expansion: a change to the game');
   assert.deepEqual(split({ roles: ['Cats', 'Lizards', 'Frogs'], boxes: [{ ...RIVER, roles: ['Lizards'] }, UNDER, home] }), [[], ['boxes', 'roles']], 'they go together');
@@ -151,6 +159,8 @@ const rootNow = async () => (await db.query(`select * from public.games where na
 const summary = (g) => g.boxes.map((b) => [b.type ?? '', b.name, ...(b.roles ?? []), ...Object.values(b.setup ?? {}).flat()].join('|'));
 
 const LANDMARKS = { label: 'Landmarks', several: true, options: ['Ferry', 'Tower', 'Foxburrow', 'Mousehold', 'Rabbittown', 'Black Market', 'Lost City', 'Legendary Forge', 'Elder Treetop'] };
+const CHARACTER = { label: 'Character', for: 'Vagabond', pick: 1, options: ['Thief', 'Tinker', 'Ranger', 'Arbiter', 'Scoundrel', 'Vagrant', 'Jailor', 'Gladiator', 'Cheat', 'Ronin', 'Adventurer', 'Harrier'] };
+const CAPTAINS = { label: 'Captains', for: 'Knaves of the Deepwood', pick: 3, options: ['Jailor', 'Gladiator', 'Cheat', 'Thief', 'Tinker', 'Ranger', 'Arbiter', 'Scoundrel', 'Vagrant', 'Ronin', 'Adventurer', 'Harrier'] };
 const HIRELINGS = {
   label: 'Hirelings',
   several: true,
@@ -170,8 +180,8 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   const g = await rootNow();
   assert.deepEqual(summary(g), [
     '|Maurauder|Lord of the Hundreds|Keepers in Iron|Forest Patrol|Last Dynasty|Spring Uprising|The Exile',
-    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge|Foxburrow|Mousehold|Rabbittown',
-    '|Riverfolk|Riverfolk Company|Lizard Cult',
+    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge|Jailor|Gladiator|Cheat|Thief|Tinker|Ranger|Arbiter|Scoundrel|Vagrant|Ronin|Adventurer|Harrier|Jailor|Gladiator|Cheat|Foxburrow|Mousehold|Rabbittown',
+    '|Riverfolk|Riverfolk Company|Lizard Cult|Arbiter|Scoundrel|Vagrant',
     '|Underworld|Underground Duchy|Corvid Conspiracy|Lake|Mountain|Ferry|Tower',
     'Decks|Exiles & Partisans|Exiles & Partisans',
     'Decks|Squires & Disciples|Squires and Diciples',
@@ -180,14 +190,14 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
     'Hirelings|Marauder Hirelings|Flame Bearers|Vault Keepers|Popular Band',
     'Hirelings|Homeland Hirelings|River Roamers|Sunny Advocates|Prosperous Farmers',
     'Bots|Clockwork', 'Bots|Clockwork 2',
-    'Extras|Vagabond Pack', 'Extras|Landmarks|Black Market|Lost City|Legendary Forge|Elder Treetop',
+    'Extras|Vagabond Pack|Ronin|Adventurer|Harrier', 'Extras|Landmarks|Black Market|Lost City|Legendary Forge|Elder Treetop',
     'House rules|Our own box',
   ]);
   assert.deepEqual([g.boxes[0].id, g.boxes[1].id, g.boxes[1].image, g.boxes[2].players], ['x4', 'x1', pic, 6]);
   assert.deepEqual(g.setup, [
     { label: 'Deck', options: ['Standard', 'Squires and Diciples', 'Exiles & Partisans'] },
     { label: 'Map', options: ['Autumn', 'Marsh', 'Winter', 'Lake', 'Mountain', 'Gorge'] },
-    LANDMARKS, HIRELINGS,
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS,
   ]);
   assert.equal(g.roles.length, 13);
   assert.equal(new Set(g.roles).size, 13);
@@ -203,11 +213,11 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(fresh.setup, [
     { label: 'Map', options: ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'] },
     { label: 'Deck', options: ['Standard', 'Exiles & Partisans', 'Squires & Disciples'] },
-    LANDMARKS, HIRELINGS,
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS,
   ]);
   assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
-  // Filled in by the script from before it knew the hirelings and landmarks: those are added, the rest stays.
-  const before = fresh.boxes.map(({ setup: { Hirelings, Landmarks, ...setup } = {}, ...b }) => (Object.keys(setup).length ? { ...b, setup } : b));
+  // Filled in by the script from before it knew the rest: that's added, and what's there stays.
+  const before = fresh.boxes.map(({ setup: { Hirelings, Landmarks, Character, Captains, ...setup } = {}, ...b }) => (Object.keys(setup).length ? { ...b, setup } : b));
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup.slice(0, 2)), JSON.stringify(before)]);
   await db.exec(ROOT_SQL);
   const again = await rootNow();

@@ -72,6 +72,8 @@ Others are the same game on a new map, like the Ticket to Ride standalones (Euro
 
 **More than one per game:** a game can have several hirelings or landmarks at once. Tick **More than one per game** under that choice in **Game setup**, and add each one on the expansion it comes with. When you record a game they're folded away (*None*) until you tap them, and only there when someone playing has an expansion with them: for Root, landmarks come with Underworld, Homeland or the Landmarks pack.
 
+**A choice for one faction:** the Vagabond is also a character (Thief, Ronin…), and the Knaves pick three captains. Under **Player roles** tap **+ A choice for one faction**: who, how many, and what (*Vagabond picks 1 Character*). Expansions add to it like to anything else (**+ character** on the Vagabond Pack). When you record a game it's asked beside the faction, shown with it (*Vagabond (Ronin)*), and counted under it in the statistics.
+
 When you **record a game**, you pick from the factions and maps of the game and of the expansions the players have ticked as theirs, under each one's name. Is there one on the table nobody playing has on their copy? Tap it (**+ Homeland**). The recorded game then lists the expansions it needed: a Lizard Cult means Riverfolk. An expansion that adds nothing to pick, like *Seafarers* for Catan, can't be told that way: tick it when you played with it. Games recorded before you said what each expansion adds follow along by themselves.
 
 **Same names:** each player has their own id, so two players can share a name (the site asks first, in case it's the same person). Where you pick players, a small tag tells them apart: *you*, *joined*, or how many games they have.

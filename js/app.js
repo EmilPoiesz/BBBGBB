@@ -386,6 +386,10 @@ const boxNamed = (names, box) => names.some((n) => sameName(n, box.name));
 const addsChoices = (box) => Boolean(box.roles?.length || Object.values(box.setup ?? {}).some((o) => o.length));
 const optionBox = (game, label, option) => boxesOf(game).find((b) => b.setup?.[label]?.includes(option));
 const roleBox = (game, role) => boxesOf(game).find((b) => b.roles?.includes(role));
+/** Is something from this expansion picked: a role, what goes with a role, or in the game's setup? */
+const boxUsed = (game, b, results, setup) =>
+  results.some((r) => b.roles?.includes(r.role) || (r.picks?.length && r.picks.some((x) => b.setup?.[roleChoice(game, r.role)?.label]?.includes(x)))) ||
+  Object.entries(setup).some(([label, v]) => pickedIn(v).some((x) => b.setup?.[label]?.includes(x)));
 /** The expansions a recorded game was played with: the ones its roles and setup come from, and the ones ticked that add
  * nothing to pick (or where what they add wasn't noted, so all we know is that they were ticked). */
 function playedBoxes(record) {
@@ -394,11 +398,16 @@ function playedBoxes(record) {
   const ticked = record.expansions ?? [];
   const setup = record.setup ?? {};
   const roles = record.results.map((x) => x.role).filter(Boolean);
+  const noted = (label) => {
+    const c = choicesOf(game).find((x) => x.label === label);
+    if (c?.for) return record.results.some((r) => r.role === c.for && r.picks?.length) || null;
+    return c?.several ? null : label in setup; // (no hirelings may be just that, or not noted: that says nothing)
+  };
   const used = (b) => {
-    if (roles.some((x) => b.roles?.includes(x)) || Object.entries(setup).some(([label, v]) => pickedIn(v).some((x) => b.setup?.[label]?.includes(x)))) return true;
-    // Noted, but something else was picked. (No hirelings may be just that, or not noted: that says nothing.)
-    const labels = Object.keys(b.setup ?? {}).filter((label) => !setupOf(game).find((c) => c.label === label)?.several);
-    const known = Boolean(b.roles?.length || labels.length) && (!b.roles?.length || roles.length) && labels.every((label) => label in setup);
+    if (boxUsed(game, b, record.results, setup)) return true;
+    // Noted, but something else was picked.
+    const says = Object.keys(b.setup ?? {}).map(noted).filter((x) => x !== null);
+    const known = Boolean(b.roles?.length || says.length) && (!b.roles?.length || roles.length) && says.every(Boolean);
     return !known && boxNamed(ticked, b);
   };
   return [...boxes.filter(used).map((b) => b.name), ...ticked.filter((name) => !boxes.some((b) => sameName(b.name, name)))];
@@ -412,7 +421,16 @@ const boxThumbHTML = (b) =>
     b.image ? `<img class="box-img" src="${esc(b.image)}" alt="" data-name="${esc(b.name)}" loading="lazy"${b.credit ? ` title="${esc(b.credit)}"` : ''}>` : thumbFallback(b.name)
   }</span>`;
 const roleLabelOf = (game) => game?.roleLabel || 'Faction';
-const setupOf = (game) => game?.setup ?? []; // [{ label: 'Map', options: ['Autumn', …] }, { label: 'Hirelings', options, several: true }]
+/* What there is to pick in a game besides roles. For the whole game (setupOf): { label: 'Map', options: ['Autumn', …] }, or
+   { label: 'Hirelings', options, several: true }. By whoever plays one role (roleChoice): { label: 'Captains', options, for: 'Knaves
+   of the Deepwood', pick: 3 }; that's noted with their result: { role, picks: ['Thief', 'Ronin', 'Cheat'] }. */
+const choicesOf = (game) => game?.setup ?? [];
+const setupOf = (game) => choicesOf(game).filter((c) => !c.for);
+const roleChoice = (game, role) => (role ? choicesOf(game).find((c) => c.for === role) : undefined);
+/** "Vagabond (Ronin)": someone's role in a recorded game, with what they picked for it. */
+const roleText = (r) => (r.role ? r.role + (r.picks?.length ? ` (${r.picks.join(', ')})` : '') : '');
+/** "Hirelings" → "hireling", for one of several. */
+const oneOf = (label) => label.toLowerCase().replace(/([^s])s$/, '$1');
 /** What was picked for a setup choice, as a list: { Map: 'Winter', Hirelings: ['Popular Band', 'Flame Bearers'] }. */
 const pickedIn = (value) => (value == null ? [] : [].concat(value));
 const pickedText = (value) => pickedIn(value).join(', ');
@@ -1361,13 +1379,14 @@ function playEditLines({ table, op, person, tournament, was, now }) {
   }
   if (table === 'results') {
     const name = playerName(person);
-    const how = (r) => [r.rank ? ordinal(r.rank) : '', r.score != null ? plural(r.score, 'point') : '', r.team ? teamName(r.team) : '', r.role ?? ''].filter(Boolean).join(', ');
+    const how = (r) => [r.rank ? ordinal(r.rank) : '', r.score != null ? plural(r.score, 'point') : '', r.team ? teamName(r.team) : '', roleText(r)].filter(Boolean).join(', ');
     if (op === 'insert') return [`${name} added${how(now) ? ` (${how(now)})` : ''}`];
     if (op === 'delete') return [`${name} taken out${how(was) ? ` (${how(was)})` : ''}`];
     changed('rank', name, ordinal);
     changed('score', `${name}’s points`);
     changed('team', `${name}’s side or team`, teamName);
     changed('role', `${name}’s role`);
+    changed('picks', `${name} picked`, (list) => list.join(', '));
     changed('turn', `${name} went`, ordinal);
     return lines;
   }
@@ -2294,6 +2313,7 @@ function newDraft(previous) {
     expansions: [], // expansions ticked: the ones that add nothing to pick (the rest follow from the roles and setup)
     boxes: [], // expansions nobody here has, but that are on the table (names): what they add can be picked too
     roles: {}, // playerId → role (faction, character…) for games that have them
+    picks: {}, // playerId → what they picked for that role, a list of names (the Vagabond's character)
     turnsOn: false, // note turn order for this game?
     turnOrder: [], // players in the order they took their turns (first to play first)
     pointsOn: false, // type everyone's points? Then the places follow from them
@@ -2662,6 +2682,7 @@ function renderRecord(root) {
       draft.expansions = []; // a different game
       draft.boxes = [];
       draft.roles = {};
+      draft.picks = {};
       draft.setup = {};
       resetDraftScenarios();
       draft.turnOrder = [];
@@ -2803,6 +2824,18 @@ function renderRecord(root) {
     if (t.dataset.role === 'player-role') {
       if (t.value) draft.roles[t.dataset.player] = t.value;
       else delete draft.roles[t.dataset.player];
+      delete draft.picks[t.dataset.player]; // that was for another role
+      renderRolePick(t.closest('.role-slot'));
+      renderNeededBoxes();
+      return;
+    }
+    if (t.dataset.role === 'player-pick') {
+      const { player } = t.dataset;
+      if (t.type === 'checkbox') {
+        const others = (draft.picks[player] ?? []).filter((x) => x !== t.value);
+        draft.picks[player] = t.checked ? [...others, t.value] : others;
+        rolePickFull(t.closest('.role-pick'));
+      } else draft.picks[player] = t.value ? [t.value] : [];
       renderNeededBoxes();
       return;
     }
@@ -3190,7 +3223,8 @@ function draftBoxes() {
     if (!dbRows()) return boxNamed(game.expansions ?? [], b);
     return (game.copyDetails ?? []).some((d) => d.owners.some((id) => table.includes(id)) && boxNamed(d.expansions ?? [], b));
   };
-  const picked = (b) => Object.values(draft.roles).some((x) => b.roles?.includes(x)) || Object.entries(draft.setup).some(([label, v]) => pickedIn(v).some((x) => b.setup?.[label]?.includes(x)));
+  const results = Object.entries(draft.roles).map(([pid, role]) => ({ role, picks: draft.picks[pid] }));
+  const picked = (b) => boxUsed(game, b, results, draft.setup);
   const gone = draft.expansions.filter((name) => !boxesOf(game).some((b) => sameName(b.name, name))).map((name) => ({ name })); // noted on an older game
   const all = [...boxesOf(game), ...gone];
   const here = all.filter((b) => boxNamed([...draft.boxes, ...draft.expansions], b) || picked(b) || (!gone.includes(b) && has(b)));
@@ -3224,11 +3258,20 @@ function renderNeededBoxes() {
   const needed = boxesToTell(draftRecord()).filter((name) => boxesOf(sharedGame(draft.gameId)).some((b) => sameName(b.name, name) && addsChoices(b)));
   el.textContent = needed.length ? `Played with ${joinNames(needed)}.` : '';
 }
+/** Someone's role in the game being recorded, and what they picked for it: { role, picks }, each only when noted. */
+function draftRole(pid) {
+  const game = sharedGame(draft.gameId);
+  const role = draft.roles[pid];
+  if (!role || !rolesOf(game).includes(role)) return {};
+  const c = roleChoice(game, role);
+  const picks = c?.options.filter((o) => draft.picks[pid]?.includes(o)) ?? [];
+  return { role, ...(picks.length && { picks }) };
+}
 /** What's picked so far, as far as it says which expansions were used. */
 function draftRecord() {
   const game = sharedGame(draft.gameId);
   const setup = draftSetup();
-  const results = draftPlaying().map((p) => ({ role: rolesOf(game).includes(draft.roles[p.id]) ? draft.roles[p.id] : undefined }));
+  const results = draftPlaying().map((p) => draftRole(p.id));
   return { gameId: draft.gameId, results, setup, expansions: draft.expansions };
 }
 /** The choices in a list: the game's own first, then what each expansion in play adds, under its name. */
@@ -3310,11 +3353,12 @@ function renderScenarioHint() {
   el.textContent = `${picked}${done.size} of ${count} done so far; the ones with a teal background.`;
 }
 
-/** The options of a choice with more than one per game (hirelings), to tap: the game's own, then each expansion's in play. */
-function manyHTML(game, c) {
+/** The options of a choice with more than one to pick (hirelings), to tap: the game's own, then each expansion's in play.
+ * input: the checkboxes' attributes. */
+function manyHTML(game, c, picked, input) {
   const of = (box) => c.options.filter((o) => optionBox(game, c.label, o)?.id === box?.id);
   return [...of(null), ...draftBoxes().here.flatMap(of)]
-    .map((o) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" data-role="setup-many" data-label="${esc(c.label)}" value="${esc(o)}" ${pickedIn(draft.setup[c.label]).includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`)
+    .map((o) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" ${input} value="${esc(o)}" ${picked.includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`)
     .join('');
 }
 /** Choices made once for the whole game, e.g. Root's map. */
@@ -3322,7 +3366,7 @@ function renderSetupPicker() {
   const box = $('#setup-picker');
   if (!box) return;
   const game = gameById(draft.gameId);
-  const optionsOf = (c) => (c.several ? manyHTML(game, c) : choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), pickedIn(draft.setup[c.label])[0]));
+  const optionsOf = (c) => (c.several ? manyHTML(game, c, pickedIn(draft.setup[c.label]), `data-role="setup-many" data-label="${esc(c.label)}"`) : choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), pickedIn(draft.setup[c.label])[0]));
   const open = new Set([...box.querySelectorAll('details[open]')].map((el) => el.dataset.label));
   const choices = setupOf(game).filter((c) => !onlyDeck(game, c) && optionsOf(c)); // (nothing to offer: it all comes with expansions that aren't here)
   box.innerHTML = choices.length
@@ -3362,8 +3406,39 @@ function renderRolePickers() {
     slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
       <option value="">${esc(label)}…</option>
       ${options}
-    </select>`;
+    </select><div class="role-pick"></div>`;
+    renderRolePick(slot);
   });
+}
+/** What goes with someone's role, if anything: the Vagabond's character (a list), the Knaves' three captains (to tap). */
+function renderRolePick(slot) {
+  const game = sharedGame(draft.gameId);
+  const el = slot.querySelector('.role-pick');
+  const { player } = slot.querySelector('select').dataset;
+  const c = roleChoice(game, draft.roles[player]);
+  el.innerHTML = '';
+  if (!c) return;
+  const picked = draft.picks[player] ?? [];
+  const attrs = `data-role="player-pick" data-player="${esc(player)}"`;
+  const label = `${esc(playerName(player))}’s ${esc(c.label.toLowerCase())}`;
+  if (c.pick > 1) {
+    const options = manyHTML(game, c, picked, attrs);
+    if (options) el.innerHTML = `<details class="pick-many" data-pick="${c.pick}" data-what="${esc(c.label.toLowerCase())}"><summary><span class="visually-hidden">${label}: </span><span class="picked"></span></summary><div class="owner-options">${options}</div></details>`;
+    rolePickFull(el);
+  } else {
+    const options = choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), picked[0]);
+    if (options) el.innerHTML = `<select ${attrs} aria-label="${label}"><option value="">${esc(c.label)}…</option>${options}</select>`;
+  }
+}
+/** Three captains: what's picked, how many more to go, and with all of them no other can be tapped. */
+function rolePickFull(el) {
+  const list = el.querySelector('.pick-many');
+  if (!list) return;
+  const boxes = [...list.querySelectorAll('input')];
+  const picked = boxes.filter((x) => x.checked).map((x) => x.value);
+  const left = Number(list.dataset.pick) - picked.length;
+  for (const x of boxes) x.disabled = !x.checked && left <= 0;
+  list.querySelector('.picked').textContent = picked.length ? picked.join(', ') + (left > 0 ? ` + ${left} more` : '') : `Pick ${left} ${list.dataset.what}`;
 }
 /** Was turn order noted the last time this game was played? Then note it again by default. */
 function usedTurnOrder(gameId) {
@@ -3458,7 +3533,6 @@ async function saveRecord() {
   errorEl.textContent = problem;
   if (problem) return;
 
-  const roles = rolesOf(gameById(draft.gameId));
   const tournaments = countsFor();
   const editing = state.editingRecord;
   const coop = draftIsCoop();
@@ -3468,10 +3542,9 @@ async function saveRecord() {
     gameId: draft.gameId,
     tournaments,
     results: check.results.map((r) => {
-      const role = draft.roles[r.playerId];
       const turn = draft.turnsOn && !coop ? draft.turnOrder.indexOf(r.playerId) + 1 : 0;
       const score = draftPoints() ? draftScores()[draftTeamSize() ? r.team : r.playerId] : undefined;
-      return { ...r, ...(score !== undefined && { score }), ...(role && roles.includes(role) && { role }), ...(turn && { turn }) };
+      return { ...r, ...(score !== undefined && { score }), ...draftRole(r.playerId), ...(turn && { turn }) };
     }),
   };
   if (draftNobodyWon()) record.nobodyWon = true;
@@ -3598,6 +3671,7 @@ function editResult(id) {
     expansions: [...(game.expansions ?? [])],
     boxes: [],
     roles: Object.fromEntries(game.results.filter((r) => r.role).map((r) => [r.playerId, r.role])),
+    picks: Object.fromEntries(game.results.filter((r) => r.picks).map((r) => [r.playerId, [...r.picks]])),
     turnsOn: game.results.some((r) => r.turn),
     turnOrder: game.results.filter((r) => r.turn).sort((a, b) => a.turn - b.turn).map((r) => r.playerId),
     setup: { ...(game.setup ?? {}) },
@@ -3673,7 +3747,7 @@ function resultListHTML(game, { tag = () => '' } = {}) {
   if (game.coop) {
     return `${coopOutcomeHTML(game)}
     <ul class="result-list coop-list">${game.results
-      .map((r) => `<li>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</li>`)
+      .map((r) => `<li>${avatar(r.playerId, 'sm')}<span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${r.role ? `<span class="rl-role">${esc(roleText(r))}</span>` : ''}</li>`)
       .join('')}</ul>`;
   }
   const wonBy = game.wonBy ? `<p class="won-by">Won by: <strong>${esc(game.wonBy)}</strong></p>` : '';
@@ -3688,12 +3762,12 @@ function resultListHTML(game, { tag = () => '' } = {}) {
         const side = teamName(team) === team ? `<strong class="tm-side">${esc(team)}</strong>` : ''; // "Team A" says nothing
         const points = results[0].score != null ? `<span class="tm-points">${plural(results[0].score, 'point')}</span>` : '';
         return `<li>${game.nobodyWon ? '' : placeBadge(shownRank(rank))}<div class="tm-box"><div class="tm-players">${side}${results
-          .map((r) => `<span class="tm-who"><span class="place-wrap">${avatar(r.playerId, 'sm')}${turnDot(r)}</span><span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${r.role ? `<span class="rl-role">${esc(r.role)}</span>` : ''}</span>`)
+          .map((r) => `<span class="tm-who"><span class="place-wrap">${avatar(r.playerId, 'sm')}${turnDot(r)}</span><span>${esc(playerName(r.playerId))}${tag(r.playerId)}</span>${r.role ? `<span class="rl-role">${esc(roleText(r))}</span>` : ''}</span>`)
           .join('')}</div>${points}</div></li>`;
       })
       .join('')}</ol>${wonBy}`;
   }
-  const about = (r) => [r.team ? teamName(r.team) : '', r.role ?? '', r.score != null ? plural(r.score, 'point') : ''].filter(Boolean).join(' · ');
+  const about = (r) => [r.team ? teamName(r.team) : '', roleText(r), r.score != null ? plural(r.score, 'point') : ''].filter(Boolean).join(' · ');
   if (game.nobodyWon) {
     return `<p class="coop-outcome lost">Nobody won</p>
     <ul class="result-list coop-list">${game.results
@@ -4461,21 +4535,29 @@ function roleStatsHTML(game, games) {
   for (const record of versus(games)) {
     for (const r of record.results) {
       if (!r.role) continue;
-      const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0 };
-      s.played += 1;
-      if (r.rank === 1) s.wins += 1;
+      const s = stats.get(r.role) ?? { role: r.role, played: 0, wins: 0, picks: new Map() };
+      const picks = (r.picks ?? []).map((x) => {
+        if (!s.picks.has(x)) s.picks.set(x, { role: x, played: 0, wins: 0 });
+        return s.picks.get(x);
+      });
+      for (const x of [s, ...picks]) {
+        x.played += 1;
+        if (r.rank === 1) x.wins += 1;
+      }
       stats.set(r.role, s);
     }
   }
   if (!stats.size) return '';
-  const rows = [...stats.values()].sort((a, b) => b.wins - a.wins || b.played - a.played || a.role.localeCompare(b.role));
+  const best = (list) => [...list].sort((a, b) => b.wins - a.wins || b.played - a.played || a.role.localeCompare(b.role));
+  // Under a role, what was picked for it: the Vagabond's characters.
+  const rows = best(stats.values()).flatMap((s) => [s, ...best(s.picks.values()).map((x) => ({ ...x, sub: true }))]);
   const label = roleLabelOf(game);
   return `<details class="role-stats">
     <summary>By ${esc(label.toLowerCase())}</summary>
     <table class="mini">
       <thead><tr><th>${esc(label)}</th><th class="c-num">Played</th><th class="c-num">Wins</th></tr></thead>
       <tbody>${rows
-        .map((s) => `<tr><td>${esc(s.role)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td></tr>`)
+        .map((s) => `<tr${s.sub ? ' class="sub"' : ''}><td>${esc(s.role)}</td><td class="c-num">${s.played}</td><td class="c-num">${s.wins}</td></tr>`)
         .join('')}</tbody>
     </table>
   </details>`;
@@ -4914,7 +4996,7 @@ function updateSectionCounts() {
     family: family ? ` · ${family}` : '',
     expansions: dialogBoxes.length + (typedBox() ? 1 : 0) ? ` · ${dialogBoxes.length + (typedBox() ? 1 : 0)}` : '',
     roles: count(roles, roleWord),
-    setup: count(readSetup().choices.length, 'choice'),
+    setup: count(readSetup().choices.filter((c) => !c.for).length, 'choice'),
     scenarios: count(scenarios, scenarioWord),
   };
   for (const el of form.querySelectorAll('.sum-count')) el.textContent = texts[el.dataset.count] ?? '';
@@ -4928,6 +5010,7 @@ $('#rules-section').addEventListener('change', (e) => {
   dialogTouched();
 });
 const dialogTouched = () => {
+  rolesFollow();
   boxesFollowLists();
   updateSectionCounts();
   updateVoteNote();
@@ -5195,27 +5278,55 @@ function readList(editor) {
   return { names, duplicate, renamed };
 }
 
-/* ---------- Game setup choices in the dialog (e.g. Root's map) ---------- */
-function addSetupChoice(label = '', options = [], boxOf = () => '', several = false) {
+/* ---------- Game setup choices in the dialog (e.g. Root's map) ----------
+   Under Player roles are the ones that go with one role (`for`: its name, or '' for a new one; see choicesOf). */
+function addSetupChoice({ label = '', options = [], several = false, for: role, pick = 1 } = {}, boxOf = () => '') {
+  const forRole = role !== undefined;
   const div = document.createElement('div');
-  div.className = 'setup-choice';
+  div.className = `setup-choice${forRole ? ' role-choice' : ''}`;
   div.dataset.originalLabel = label;
+  const name = (say, example) => `<input class="setup-label" value="${esc(label)}" placeholder="${example}" maxlength="30" autocomplete="off" aria-label="${say}">`;
+  const remove = '<button type="button" class="icon-btn" data-action="remove-setup-choice" aria-label="Remove this choice">✕</button>';
   div.innerHTML = `
-    <div class="setup-head">
-      <input class="setup-label" value="${esc(label)}" placeholder="Name it, e.g. Map" maxlength="30" autocomplete="off" aria-label="Setup choice name">
-      <button type="button" class="icon-btn" data-action="remove-setup-choice" aria-label="Remove this choice">✕</button>
-    </div>
-    <label class="setup-several"><input type="checkbox" ${several ? 'checked' : ''}><span>More than one per game</span></label>
+    ${
+      forRole
+        ? `<div class="setup-head"><select class="choice-for" aria-label="Who picks it"></select>${remove}</div>
+    <div class="setup-head choice-pick"><span>picks</span><input type="number" min="1" max="20" value="${Number(pick) || 1}" inputmode="numeric" aria-label="How many">${name('What they pick', 'What? E.g. Character')}</div>`
+        : `<div class="setup-head">${name('Setup choice name', 'Name it, e.g. Map')}${remove}</div>
+    <label class="setup-several"><input type="checkbox" ${several ? 'checked' : ''}><span>More than one per game</span></label>`
+    }
     <ul class="exp-list setup-options"></ul>
     <p class="muted small from-boxes"></p>
     <div class="inline-add">
       <input class="setup-new list-new" placeholder="Add an option, e.g. Autumn" maxlength="60" autocomplete="off" aria-label="New option">
       <button type="button" class="btn small" data-action="add-to-list">Add</button>
     </div>`;
-  $('#setup-list').append(div);
+  $(forRole ? '#role-picks' : '#setup-list').append(div);
+  if (forRole) {
+    rolesFollow();
+    div.querySelector('.choice-for').value = roleRows().find((x) => role && x.name === role)?.row ?? '';
+  }
   const editor = editorOf(div);
   for (const o of options) addListRow(editor, o, o, boxOf(o));
   return div;
+}
+/** The roles in the dialog, the game's own and the expansions': { row: the row on the list, name }. */
+const roleRows = () => [...$('#role-list').children].map((li) => ({ row: li.dataset.row, name: li.querySelector('input').value.trim() }));
+/** Who picks it: a list of the roles there are now. (By row: a role that gets another name keeps its choice.) */
+function rolesFollow() {
+  const rows = roleRows();
+  const what = ($('#role-label').value.trim() || 'Faction').toLowerCase();
+  const html = `<option value="">Which ${esc(what)}?</option>${rows.map((x) => `<option value="${x.row}">${esc(x.name || '…')}</option>`).join('')}`;
+  for (const select of document.querySelectorAll('.choice-for')) {
+    if (select.dataset.shown === html) continue;
+    const { value } = select;
+    select.innerHTML = html;
+    select.dataset.shown = html;
+    select.value = rows.some((x) => x.row === value) ? value : '';
+  }
+  const more = $('[data-action="add-role-choice"]');
+  more.hidden = !rows.length;
+  more.textContent = `+ A choice for one ${what}`;
 }
 
 /** All setup choices in the dialog, checked, plus what was renamed (to update past results). */
@@ -5224,22 +5335,29 @@ function readSetup() {
   const renamedLabels = new Map();
   const renamedOptions = new Map(); // new label → Map(old option → new option)
   let problem = '';
-  for (const div of document.querySelectorAll('#setup-list .setup-choice')) {
+  let where = null; // the section with the problem
+  for (const div of document.querySelectorAll('#role-picks .setup-choice, #setup-list .setup-choice')) {
     const label = div.querySelector('.setup-label').value.trim();
     const { names, duplicate, renamed } = readList(editorOf(div));
     if (!names.length && (!label || 'forBoxes' in div.dataset)) continue; // an empty choice is simply dropped
-    if (!label) problem ||= 'Give each game setup choice a name, like “Map”.';
+    const who = div.querySelector('.choice-for');
+    const role = who && roleRows().find((x) => x.row === who.value)?.name;
+    const pick = who && Math.min(20, Math.max(1, Math.round(Number(div.querySelector('.choice-pick input[type=number]').value)) || 1));
+    if (!label) problem ||= who ? `Say what ${role ? `the ${role}` : 'they'} picks, like “Character”.` : 'Give each game setup choice a name, like “Map”.';
+    else if (who && !role) problem ||= `Say who picks “${label}”, or remove it.`;
+    else if (who && choices.some((c) => c.for === role)) problem ||= `${role} has two choices: make it one.`;
     else if (!names.length) problem ||= `Add at least one option for “${label}”.`;
     else if (duplicate) problem ||= `“${duplicate}” is listed twice under ${label}.`;
     else if (choices.some((c) => sameName(c.label, label))) problem ||= `There are two setup choices called “${label}”.`;
     else {
-      choices.push({ label, options: names, ...(div.querySelector('.setup-several input').checked && { several: true }) });
+      choices.push({ label, options: names, ...(who ? { for: role, pick } : div.querySelector('.setup-several input').checked && { several: true }) });
       const original = div.dataset.originalLabel;
       if (original && original !== label) renamedLabels.set(original, label);
       if (renamed.size) renamedOptions.set(label, renamed);
     }
+    if (problem) where ??= div.closest('.plus-section');
   }
-  return { choices, renamedLabels, renamedOptions, problem };
+  return { choices, renamedLabels, renamedOptions, problem, where };
 }
 
 /* ---------- Expansions in the dialog ----------
@@ -5294,13 +5412,14 @@ function decksFollow() {
 function boxLists() {
   const rows = (list) => [...list.children].map((li) => ({ li, name: li.querySelector('input').value.trim() })).filter((x) => x.name);
   const roles = { kind: '', what: $('#role-label').value.trim() || 'Faction', list: $('#role-list'), rows: rows($('#role-list')) };
-  const setup = [...document.querySelectorAll('#setup-list .setup-choice')].map((div) => {
+  const setup = [...document.querySelectorAll('#role-picks .setup-choice, #setup-list .setup-choice')].map((div) => {
     const list = div.querySelector('.setup-options');
-    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list), several: div.querySelector('.setup-several input').checked, decks: Boolean(list.querySelector('li[data-deck-of]')) };
+    const several = div.querySelector('.setup-several input')?.checked || Number(div.querySelector('.choice-pick input[type=number]')?.value) > 1;
+    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list), several, decks: Boolean(list.querySelector('li[data-deck-of]')) };
   });
   return [roles, ...setup.filter((x) => x.kind).map((x) => ({ ...x, what: x.kind }))].map((x) => ({
     ...x,
-    one: x.several ? x.what.toLowerCase().replace(/([^s])s$/, '$1') : x.what.toLowerCase(), // Hirelings: "+ hireling"
+    one: x.several ? oneOf(x.what) : x.what.toLowerCase(), // Hirelings: "+ hireling"
   }));
 }
 const typedBox = () => $('#exp-new').value.trim(); // typed but "Add" not tapped yet
@@ -5345,6 +5464,7 @@ function renderBoxes() {
     pictureBox = null;
   }
   decksFollow();
+  rolesFollow();
   boxListsShown = boxListsNow(); // first: taking away a field that's being typed in says "changed" halfway, which mustn't draw it again
   const lists = boxLists();
   const groups = boxGroups(dialogBoxes);
@@ -5711,8 +5831,8 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   setDialogImage(image, game?.imageCredit ?? '');
   closePictureSearch();
   loadList(editorFor('role'), rolesOf(game), (x) => roleBox(game, x)?.id ?? '');
-  $('#setup-list').innerHTML = '';
-  for (const c of setupOf(game)) addSetupChoice(c.label, c.options, (o) => optionBox(game, c.label, o)?.id ?? '', c.several);
+  $('#setup-list').innerHTML = $('#role-picks').innerHTML = '';
+  for (const c of choicesOf(game)) addSetupChoice(c, (o) => optionBox(game, c.label, o)?.id ?? '');
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
@@ -5773,7 +5893,11 @@ const FACT_NAMES = {
 };
 /** What changes in a game's expansions: "add Homeland (Lilypad Diaspora, Marsh)", "Underworld: remove Lake, new picture". */
 function boxChangesHTML(from, to) {
-  const adds = (b) => [...(b.roles ?? []), ...Object.values(b.setup ?? {}).flat()];
+  // What one adds, by list: Homeland's Jailor is a character for the Vagabond, and a captain for the Knaves.
+  const all = (b) => [...(b.roles ?? []).map((x) => ['', x]), ...Object.entries(b.setup ?? {}).flatMap(([label, options]) => options.map((x) => [label, x]))];
+  const names = (list) => [...new Set(list.map(([, x]) => x))];
+  const adds = (b) => names(all(b));
+  const beyond = (b, other) => names(all(b).filter(([l, x]) => !all(other).some(([m, y]) => l === m && x === y)));
   const pic = (b) => (b.image ? ` <img class="rq-pic" src="${esc(b.image)}" alt="its picture">` : '');
   const lines = [
     ...to.filter((b) => !from.some((x) => x.id === b.id)).map((b) => `add <strong>${esc(b.name)}</strong>${adds(b).length ? ` (${esc(adds(b).join(', '))})` : ''}${pic(b)}`),
@@ -5781,7 +5905,7 @@ function boxChangesHTML(from, to) {
     ...to.flatMap((b) => {
       const was = from.find((x) => x.id === b.id);
       if (!was) return [];
-      const [plus, minus] = [adds(b).filter((x) => !adds(was).includes(x)), adds(was).filter((x) => !adds(b).includes(x))];
+      const [plus, minus] = [beyond(b, was), beyond(was, b)];
       const what = [
         was.name !== b.name ? `now called ${esc(b.name)}` : '',
         (was.type ?? '') !== (b.type ?? '') ? (b.type ? `under ${esc(b.type)}` : 'a main expansion') : '',
@@ -5804,7 +5928,7 @@ function changeListHTML(changes, was) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
     if (col === 'play_time') return `${v} min`;
     if (col === 'sides') return v.join(' vs ');
-    if (col === 'setup') return v.map((c) => `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''})`).join('; ');
+    if (col === 'setup') return v.map((c) => `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''}${c.for ? `; ${c.for} picks ${c.pick}` : ''})`).join('; ');
     return Array.isArray(v) ? v.join(', ') : String(v);
   };
   const row = (col) => {
@@ -6057,7 +6181,7 @@ function readGameDialog() {
     expansions: cards ? [] : expansions.owned.map((b) => b.name),
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
-    setup: setup.choices,
+    setup: cards ? setup.choices.filter((c) => !c.for) : setup.choices,
     minPlayers: num(f.minPlayers),
     maxPlayers: num(f.maxPlayers),
     playTime: num(f.playTime),
@@ -6100,7 +6224,7 @@ async function saveGameFromDialog() {
   if (problem) {
     // A problem in a folded section: open it, so it can be fixed.
     if (problem === SIDES_PROBLEM) $('#rules-section').open = true;
-    else if (problem === setup.problem) $('#setup-section').open = true;
+    else if (problem === setup.problem) setup.where.open = true;
     else if (expansions.duplicate && problem.includes(expansions.duplicate)) $('#exp-section').open = true;
     else if (roles.duplicate && problem.includes(roles.duplicate)) $('#roles-section').open = true;
     return;
@@ -6169,6 +6293,12 @@ async function saveGameFromDialog() {
       if (record.expansions && expansions.renamed.size && !split?.keep.includes('boxes')) record.expansions = record.expansions.map((e) => expansions.renamed.get(e) ?? e);
       for (const r of record.results) if (sideNames.has(r.team)) r.team = sideNames.get(r.team);
       if (renames.roles && roles.renamed.size) for (const r of record.results) if (r.role && roles.renamed.has(r.role)) r.role = roles.renamed.get(r.role);
+      if (renames.setup) {
+        for (const r of record.results) {
+          const now = r.picks && setup.renamedOptions.get(setup.choices.find((c) => c.for && c.for === r.role)?.label);
+          if (now) r.picks = r.picks.map((x) => now.get(x) ?? x);
+        }
+      }
       if (renames.setup && record.setup && (setup.renamedLabels.size || setup.renamedOptions.size)) {
         const next = {};
         for (const [label, value] of Object.entries(record.setup)) {
@@ -6206,6 +6336,7 @@ async function saveGameFromDialog() {
     draft.expansions = [];
     draft.boxes = [];
     draft.roles = {};
+    draft.picks = {};
     draft.setup = {};
     location.hash = '#record';
   } else {
@@ -8092,7 +8223,9 @@ document.addEventListener('click', async (e) => {
       if (!box) break;
       draft[addsChoices(box) ? 'boxes' : 'expansions'].push(id);
       const adds = Object.entries(box.setup ?? {});
-      if (!box.roles?.length && adds.length === 1 && adds[0][1].length === 1) draft.setup[adds[0][0]] = [...pickedIn(setupOf(sharedGame(draft.gameId)).find((c) => c.label === adds[0][0])?.several ? draft.setup[adds[0][0]] : null), adds[0][1][0]]; // a deck: it's there to play with
+      const [label, options] = adds.length === 1 && !box.roles?.length ? adds[0] : [];
+      const choice = options?.length === 1 && setupOf(sharedGame(draft.gameId)).find((c) => c.label === label);
+      if (choice) draft.setup[label] = choice.several ? [...pickedIn(draft.setup[label]), options[0]] : options[0]; // a deck: it's there to play with
       renderPlaceGrid();
       break;
     }
@@ -8274,6 +8407,9 @@ document.addEventListener('click', async (e) => {
     }
     case 'add-setup-choice':
       addSetupChoice().querySelector('.setup-label').focus();
+      break;
+    case 'add-role-choice':
+      addSetupChoice({ for: '' }).querySelector('.choice-for').focus();
       break;
     case 'remove-setup-choice':
       el.closest('.setup-choice').remove();

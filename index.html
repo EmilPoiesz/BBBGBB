@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-30.86">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-30.87">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-30.86",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.86",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.86",
-        "./js/config.js": "./js/config.js?v=2026-12-30.86",
-        "./js/db.js": "./js/db.js?v=2026-12-30.86",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.86"
+        "./js/store.js": "./js/store.js?v=2026-12-30.87",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.87",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.87",
+        "./js/config.js": "./js/config.js?v=2026-12-30.87",
+        "./js/db.js": "./js/db.js?v=2026-12-30.87",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.87"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-30.86"></script>
+  <script type="module" src="js/app.js?v=2026-12-30.87"></script>
 </head>
 <body>
   <header class="site-header">
@@ -149,6 +149,8 @@
               <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
               <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
             </div>
+            <div id="role-picks" class="setup-list"></div>
+            <button type="button" class="link-btn" data-action="add-role-choice" hidden></button>
           </div>
         </details>
         <details class="plus-section" id="setup-section">

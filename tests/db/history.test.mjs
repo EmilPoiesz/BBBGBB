@@ -2,6 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../helpers/database.mjs';
+import { changesFor, documentFromRows } from '../../js/dbshape.js';
 
 let db, ada, ben;
 beforeEach(async () => {
@@ -40,13 +41,28 @@ test('every edit: who, when, and only what changed, before and after; notes with
     [
       ['plays', 'update', null, { date: '2026-12-28', notes: true }, { date: '2026-12-27', notes: false }],
       ['results', 'update', 'p-ben', { rank: 1, score: null }, { rank: 2, score: 40 }],
-      ['results', 'delete', 'p-ada', { rank: 2, role: null, team: null, turn: null, score: null }, {}],
+      ['results', 'delete', 'p-ada', { rank: 2, role: null, team: null, turn: null, picks: null, score: null }, {}],
       ['results', 'insert', 'p-cleo', { rank: null }, { rank: 1 }],
       ['play_tournaments', 'insert', 't-weekend', {}, {}],
     ],
     'nothing of the other game in the same save'
   );
   assert.doesNotMatch(JSON.stringify([recorded, edited]), /Secret|Another|recorded_by|account/);
+});
+
+test('what someone picked with their role: saved, loaded, and in the history', async () => {
+  await recordAzul();
+  await db.applyChanges(ben, [{ table: 'results', op: 'update', key: result('r-h', 'p-ada'), row: { role: 'Vagabond', picks: ['Ronin'] } }]);
+  const loaded = await db.loadAll(ben);
+  const doc = documentFromRows(loaded);
+  const mine = doc.games.find((g) => g.id === 'r-h').results;
+  assert.deepEqual(mine.map((r) => [r.playerId, r.role, r.picks]), [['p-ben', undefined, undefined], ['p-ada', 'Vagabond', ['Ronin']]]);
+  mine[1].picks = ['Thief'];
+  const ops = changesFor(loaded, doc, { groupId: 'grp-bbbgbb', newId: (p) => `${p}-new` });
+  assert.deepEqual(ops.filter((o) => o.table === 'results').map((o) => o.row), [{ picks: ['Thief'] }]);
+  await db.applyChanges(ben, ops);
+  const last = (await history(ada, 'r-h')).at(-1).ops[0];
+  assert.deepEqual([last.person, last.was, last.now], ['p-ada', { picks: ['Ronin'] }, { picks: ['Thief'] }]);
 });
 
 test('only for those who can see the game: not a visitor, not someone who has nothing to do with it', async () => {

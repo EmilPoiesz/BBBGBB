@@ -1,5 +1,6 @@
 -- Root with everything there is for it: the four main expansions, the two decks, the hirelings, the bots and the extras,
--- each with what it adds (factions, maps, decks, hirelings, landmarks) and its type. (As of December 2026, from Wikipedia and the Root wiki.)
+-- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type. (As of December 2026, from
+-- Wikipedia, the Root wiki, the Law of Root and Homeland's rulebook.)
 --
 -- Only fills in: expansions, factions, maps and so on that Root already has keep their names, pictures and order, and what's
 -- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. Running it again
@@ -18,14 +19,19 @@ declare
   -- players it makes the game, and what it adds.
   all_of constant jsonb := '[
     {"base": true, "roles": [["Marquise de Cat", "marquise"], ["Eyrie Dynasties", "eyrie"], ["Woodland Alliance", "alliance"], ["Vagabond", "^(the )?vagabond$"]],
-     "setup": {"Map": [["Autumn", "autumn|^fall"], ["Winter", "winter"]], "Deck": [["Standard", "standard|base|original"]]}},
-    {"name": "Riverfolk", "is": "^(the )?riverfolk( expansion)?$", "players": 6, "roles": [["Riverfolk Company", "riverfolk"], ["Lizard Cult", "lizard"]]},
+     "setup": {"Map": [["Autumn", "autumn|^fall"], ["Winter", "winter"]], "Deck": [["Standard", "standard|base|original"]],
+       "Character": [["Thief", "thief"], ["Tinker", "tinker"], ["Ranger", "ranger"]]}},
+    {"name": "Riverfolk", "is": "^(the )?riverfolk( expansion)?$", "players": 6, "roles": [["Riverfolk Company", "riverfolk"], ["Lizard Cult", "lizard"]],
+     "setup": {"Character": [["Arbiter", "arbiter"], ["Scoundrel", "scoundrel"], ["Vagrant", "vagrant"]]}},
     {"name": "Underworld", "is": "^(the )?underworld( expansion)?$", "players": 6, "roles": [["Underground Duchy", "duchy"], ["Corvid Conspiracy", "corvid"]],
      "setup": {"Map": [["Lake", "lake"], ["Mountain", "mountain"]], "Landmarks": [["Ferry", "ferry"], ["Tower", "tower"]]}},
     {"name": "Marauder", "is": "^(the )?m[aur]+ders?( expansion)?$", "roles": [["Lord of the Hundreds", "hundreds"], ["Keepers in Iron", "keepers"]],
      "setup": {"Hirelings": [["Forest Patrol", "forest patrol"], ["Last Dynasty", "last dynasty"], ["Spring Uprising", "spring uprising"], ["The Exile", "exile"]]}},
     {"name": "Homeland", "is": "^(the )?homelands?( expansion)?$", "roles": [["Lilypad Diaspora", "diaspora"], ["Twilight Council", "twilight"], ["Knaves of the Deepwood", "knaves"]],
-     "setup": {"Map": [["Marsh", "marsh"], ["Gorge", "gorge"]], "Landmarks": [["Foxburrow", "fox ?burrow"], ["Mousehold", "mouse ?hold"], ["Rabbittown", "rabbit.?town"]]}},
+     "setup": {"Map": [["Marsh", "marsh"], ["Gorge", "gorge"]], "Landmarks": [["Foxburrow", "fox ?burrow"], ["Mousehold", "mouse ?hold"], ["Rabbittown", "rabbit.?town"]],
+       "Character": [["Jailor", "jail[oe]r"], ["Gladiator", "gladiator"], ["Cheat", "cheat"]],
+       "Captains": [["Jailor", "jail[oe]r"], ["Gladiator", "gladiator"], ["Cheat", "cheat"], ["Thief", "thief"], ["Tinker", "tinker"], ["Ranger", "ranger"],
+                    ["Arbiter", "arbiter"], ["Scoundrel", "scoundrel"], ["Vagrant", "vagrant"], ["Ronin", "ronin"], ["Adventurer", "adventurer"], ["Harrier", "harrier"]]}},
     {"name": "Exiles & Partisans", "is": "exiles", "type": "Decks", "setup": {"Deck": [["Exiles & Partisans", "exiles"]]}},
     {"name": "Squires & Disciples", "is": "squires", "type": "Decks", "setup": {"Deck": [["Squires & Disciples", "squires"]]}},
     {"name": "Riverfolk Hirelings", "is": "riverfolk hireling", "type": "Hirelings",
@@ -38,12 +44,16 @@ declare
      "setup": {"Hirelings": [["River Roamers", "roamers"], ["Sunny Advocates", "advocates"], ["Prosperous Farmers", "farmers"]]}},
     {"name": "Clockwork", "is": "^(the )?clockwork( expansion)?( 1)?$", "type": "Bots"},
     {"name": "Clockwork 2", "is": "clockwork.* 2$", "type": "Bots"},
-    {"name": "Vagabond Pack", "is": "vagabond pack", "type": "Extras"},
+    {"name": "Vagabond Pack", "is": "vagabond pack", "type": "Extras",
+     "setup": {"Character": [["Ronin", "ronin"], ["Adventurer", "adventurer"], ["Harrier", "harrier"]]}},
     {"name": "Landmarks", "is": "landmark", "type": "Extras",
      "setup": {"Landmarks": [["Black Market", "black market"], ["Lost City", "lost city"], ["Legendary Forge", "forge"], ["Elder Treetop", "treetop"]]}}
   ]';
   types constant text[] := '{"",decks,hirelings,bots,extras}';
   several constant text := '^(hireling|landmark)s?$';   -- more than one of them per game
+  -- The ones that go with a faction, not with the whole game: the Vagabond's character, and the Knaves' three captains
+  -- (all twelve cards are in the Homeland box; for a pawn you don't have, take another).
+  one_picks constant jsonb := '{"character": ["^(the )?vagabond$", 1], "captain": ["knaves", 3]}';
   g      public.games;
   many   integer;
   roles  text[];
@@ -92,7 +102,7 @@ begin
     end loop;
     if box is not null and cardinality(mine) > 0 then box := box || jsonb_build_object('roles', mine); end if;
 
-    -- Its maps, deck, landmarks and hirelings: the same.
+    -- Its maps, deck, landmarks, hirelings, characters and captains: the same.
     for k in select jsonb_object_keys(coalesce(e -> 'setup', '{}')) order by 1 desc loop
       label := pg_temp.known(labels, '^' || rtrim(k, 's') || 's?$');
       if label is null then
@@ -131,7 +141,9 @@ begin
   update public.games t
   set boxes = root.boxes, roles = root.roles, setup = root.setup, role_label = coalesce(t.role_label, 'Faction')
   from (select boxes, roles,
-               (select jsonb_agg(coalesce((select c from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')
+               (select jsonb_agg(coalesce((select jsonb_build_object('for', pg_temp.known(roles, p ->> 0), 'pick', p -> 1)
+                                           from (select one_picks -> rtrim(lower(l), 's') as p) who where p is not null), '{}')
+                                 || coalesce((select c from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')
                                  || jsonb_build_object('label', l, 'options', setup -> l)
                                  || case when l ~* several then '{"several": true}' else '{}' end::jsonb order by i) from unnest(labels) with ordinality s(l, i)) as setup) root
   where t.id = g.id and (t.boxes, t.roles, t.setup) is distinct from (root.boxes, root.roles, root.setup);
