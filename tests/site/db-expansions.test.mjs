@@ -346,6 +346,88 @@ test('an expansion adds what the game itself has no choice of; taken off, what i
   assert.deepEqual(page.errors, []);
 });
 
+test('hirelings and landmarks: more than one per game, offered with the expansions that have them; counted one by one', async () => {
+  const LM = 'Landmarks';
+  await root(
+    [
+      { id: 'xu', name: 'Underworld', roles: ['Underground Duchy'], setup: { Map: ['Lake'], [LM]: ['Ferry', 'Tower'] } },
+      { id: 'xm', name: 'Marauder Hirelings', type: 'Hirelings' },
+      { id: 'xl', name: 'Landmarks', type: 'Extras', setup: { [LM]: ['Black Market', 'Lost City'] } },
+    ],
+    { ada: ['Underworld', 'Marauder Hirelings'] }
+  );
+  await db.query(`update public.games set setup = setup || '[{"label":"Landmarks","options":["Ferry","Tower","Black Market","Lost City"],"several":true}]' where id = 'g-root'`);
+  // The hirelings are added on their expansion; that there's more than one, under Game setup.
+  page = await as(ada, '?db=test#mylibrary');
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  assert.equal(await flat(box(page, 'Underworld').locator('summary small')), '1 faction · 1 map · 2 landmarks');
+  await open(page, 'Marauder Hirelings');
+  assert.deepEqual(await box(page, 'Marauder Hirelings').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ map', '+ landmark', '+ something else']);
+  await add(page, 'Marauder Hirelings', 'something else', 'Hirelings', 'Flame Bearers', 'Vault Keepers', 'Popular Bnad');
+  await page.click('#setup-section > summary');
+  await page.locator('.setup-choice').last().locator('.setup-several').click();
+  assert.equal(await flat(box(page, 'Marauder Hirelings').locator('summary small')), '3 hirelings');
+  assert.equal(await overflow(page), 0);
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  assert.deepEqual((await game()).setup.slice(1), [
+    { label: LM, options: ['Ferry', 'Tower', 'Black Market', 'Lost City'], several: true },
+    { label: 'Hirelings', options: ['Flame Bearers', 'Vault Keepers', 'Popular Bnad'], several: true },
+  ]);
+  // Recording: what's owned, folded until you want it.
+  await go(page, '#record');
+  await page.selectOption('#record-game', 'g-root');
+  const many = (label) => page.locator(`.pick-many[data-label="${label}"]`);
+  const chips = (label) => many(label).locator('.owner-opt').allTextContents();
+  assert.deepEqual([await chips(LM), await chips('Hirelings')], [['Ferry', 'Tower'], ['Flame Bearers', 'Vault Keepers', 'Popular Bnad']]);
+  assert.equal(await page.locator('[data-role="expansion"]').count(), 0, 'nothing to tick');
+  assert.equal(await many('Hirelings').locator('summary').textContent(), 'None');
+  await many('Hirelings').locator('summary').click();
+  for (const name of ['Popular Bnad', 'Vault Keepers', 'Flame Bearers']) await many('Hirelings').locator('.owner-opt', { hasText: name }).click();
+  await many('Hirelings').locator('.owner-opt', { hasText: 'Vault Keepers' }).click(); // not that one
+  assert.equal(await many('Hirelings').locator('summary').textContent(), 'Flame Bearers, Popular Bnad');
+  assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Marauder Hirelings.');
+  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+  }
+  assert.equal(await many('Hirelings').getAttribute('open'), '', 'still open');
+  await pickPlace(page, 'Ada', 1);
+  await pickPlace(page, 'Ben', 2);
+  assert.equal(await overflow(page), 0);
+  const last = async () => (await db.query(`select id, setup, expansions from public.plays where game_id = 'g-root' order by created_at desc limit 1`)).rows[0];
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show:has-text("Saved!")');
+  const saved = await last();
+  assert.deepEqual([saved.setup, saved.expansions], [{ Hirelings: ['Flame Bearers', 'Popular Bnad'] }, ['Marauder Hirelings']], 'no landmarks: nothing about them');
+  // The spelling corrected on the expansion: the recorded game follows.
+  await go(page, '#mylibrary');
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  await open(page, 'Marauder Hirelings');
+  await box(page, 'Marauder Hirelings').locator('[data-box-row]').nth(2).fill('Popular Band');
+  await page.keyboard.press('Enter');
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  assert.deepEqual((await last()).setup, { Hirelings: ['Flame Bearers', 'Popular Band'] });
+  // Shown, edited (a landmark too), and what changed.
+  await go(page, '#mygames');
+  const row = page.locator('.pf-game[data-accent="g-root"]').first();
+  await row.locator('summary').first().click();
+  assert.deepEqual(await row.locator('.game-choices .chip').allTextContents(), ['Hirelings: Flame Bearers, Popular Band', 'Marauder Hirelings']);
+  await row.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await many('Hirelings').locator('summary').textContent(), 'Flame Bearers, Popular Band');
+  await many(LM).locator('summary').click();
+  await many(LM).locator('.owner-opt', { hasText: 'Tower' }).click();
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(500);
+  assert.deepEqual([(await last()).setup, (await last()).expansions], [{ Landmarks: ['Tower'], Hirelings: ['Flame Bearers', 'Popular Band'] }, ['Underworld', 'Marauder Hirelings']]);
+  await go(page, '#mygames');
+  assert.match(await page.locator('body').innerHTML(), /Hirelings:<\/b> Flame Bearers, Popular Band/);
+  assert.deepEqual(page.errors, []);
+});
+
 test('recording without a deck expansion at the table: the standard deck, nothing to pick; one put on the table is picked', async () => {
   const deck = { id: 'xe', name: 'Exiles & Partisans', type: 'Decks', setup: { Deck: ['Exiles & Partisans'] } };
   await root([...BOXES, deck], { cleo: ['Exiles & Partisans'] });

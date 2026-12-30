@@ -137,7 +137,7 @@ function onlyAdds(key, was, now, boxes) {
   if (key !== 'setup') return false;
   const had = (label, option) => (was ?? []).some((c) => c.label === label && c.options.includes(option));
   return (
-    (was ?? []).every((c) => (now ?? []).some((x) => x.label === c.label && containsAll(x.options, c.options))) &&
+    (was ?? []).every((c) => (now ?? []).some((x) => x.label === c.label && (x.several || !c.several) && containsAll(x.options, c.options))) &&
     (now ?? []).every((c) => c.options.every((o) => had(c.label, o) || boxes.some((b) => b.setup?.[c.label]?.includes(o))))
   );
 }

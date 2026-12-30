@@ -915,6 +915,18 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-head { display: flex; gap: .4rem; align-items: center; }
 .setup-head input { font-weight: 700; }
 .setup-options, .setup-choice .inline-add { padding-left: .9rem; } /* its options, under its name */
+.setup-several { display: flex; align-items: center; gap: .4rem; padding-left: .9rem; font-size: .82rem; color: var(--muted); cursor: pointer; }
+.setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
+.setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */
+/* More than one to pick (hirelings): looks like the lists beside it, and unfolds to things to tap */
+.pick-many > summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; list-style: none; font-weight: 400; cursor: pointer; }
+.pick-many > summary::-webkit-details-marker { display: none; }
+.pick-many > summary::after { content: '›'; margin-left: auto; font-weight: 800; transform: rotate(90deg); }
+.pick-many[open] > summary::after { transform: rotate(-90deg); }
+.pick-many .owner-options { gap: .35rem; margin-top: .4rem; }
+.pick-many .owner-opt { position: relative; padding: .15rem .65rem; border-width: 2px; font-size: .85rem; }
+.pick-many .owner-opt:has(input:checked) { box-shadow: none; }
+.pick-many .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .75rem; }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
 .chip.family { background: #fff; border-style: dashed; }

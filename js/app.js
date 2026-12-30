@@ -389,13 +389,16 @@ const roleBox = (game, role) => boxesOf(game).find((b) => b.roles?.includes(role
 /** The expansions a recorded game was played with: the ones its roles and setup come from, and the ones ticked that add
  * nothing to pick (or where what they add wasn't noted, so all we know is that they were ticked). */
 function playedBoxes(record) {
-  const boxes = boxesOf(sharedGame(record.gameId));
+  const game = sharedGame(record.gameId);
+  const boxes = boxesOf(game);
   const ticked = record.expansions ?? [];
   const setup = record.setup ?? {};
   const roles = record.results.map((x) => x.role).filter(Boolean);
   const used = (b) => {
-    if (roles.some((x) => b.roles?.includes(x)) || Object.entries(setup).some(([label, v]) => b.setup?.[label]?.includes(v))) return true;
-    const known = addsChoices(b) && (!b.roles?.length || roles.length) && Object.keys(b.setup ?? {}).every((label) => label in setup);
+    if (roles.some((x) => b.roles?.includes(x)) || Object.entries(setup).some(([label, v]) => pickedIn(v).some((x) => b.setup?.[label]?.includes(x)))) return true;
+    // Noted, but something else was picked. (No hirelings may be just that, or not noted: that says nothing.)
+    const labels = Object.keys(b.setup ?? {}).filter((label) => !setupOf(game).find((c) => c.label === label)?.several);
+    const known = Boolean(b.roles?.length || labels.length) && (!b.roles?.length || roles.length) && labels.every((label) => label in setup);
     return !known && boxNamed(ticked, b);
   };
   return [...boxes.filter(used).map((b) => b.name), ...ticked.filter((name) => !boxes.some((b) => sameName(b.name, name)))];
@@ -409,16 +412,19 @@ const boxThumbHTML = (b) =>
     b.image ? `<img class="box-img" src="${esc(b.image)}" alt="" data-name="${esc(b.name)}" loading="lazy"${b.credit ? ` title="${esc(b.credit)}"` : ''}>` : thumbFallback(b.name)
   }</span>`;
 const roleLabelOf = (game) => game?.roleLabel || 'Faction';
-const setupOf = (game) => game?.setup ?? []; // [{ label: 'Map', options: ['Autumn', …] }]
+const setupOf = (game) => game?.setup ?? []; // [{ label: 'Map', options: ['Autumn', …] }, { label: 'Hirelings', options, several: true }]
+/** What was picked for a setup choice, as a list: { Map: 'Winter', Hirelings: ['Popular Band', 'Flame Bearers'] }. */
+const pickedIn = (value) => (value == null ? [] : [].concat(value));
+const pickedText = (value) => pickedIn(value).join(', ');
 function setupChips(setup) {
   return Object.entries(setup ?? {})
-    .map(([label, value]) => `<span class="chip setup"><b>${esc(label)}:</b> ${esc(value)}</span>`)
+    .map(([label, value]) => `<span class="chip setup"><b>${esc(label)}:</b> ${esc(pickedText(value))}</span>`)
     .join('');
 }
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 /** The expansions a recorded game needed, but for one that's what was picked: with "Deck: Exiles & Partisans" that says it. */
-const boxesToTell = (record) => playedBoxes(record).filter((name) => !Object.values(record.setup ?? {}).some((v) => sameName(v, name)));
+const boxesToTell = (record) => playedBoxes(record).filter((name) => !Object.values(record.setup ?? {}).flatMap(pickedIn).some((v) => sameName(v, name)));
 function expansionChips(names) {
   return names.map((n) => `<span class="chip exp">${esc(n)}</span>`).join('');
 }
@@ -1374,7 +1380,7 @@ function playEditLines({ table, op, person, tournament, was, now }) {
   changed('scenarios', 'Scenarios', numberRuns);
   if ('scenario_group_id' in now) lines.push('Counts for another group');
   for (const label of new Set([...Object.keys(was.setup ?? {}), ...Object.keys(now.setup ?? {})])) {
-    const [a, b] = [was.setup?.[label] ?? 'none', now.setup?.[label] ?? 'none'];
+    const [a, b] = [was, now].map((x) => pickedText(x.setup?.[label]) || 'none');
     if (a !== b) lines.push(`${label}: ${a} → ${b}`);
   }
   changed('expansions', 'Expansions', (list) => list.join(', '));
@@ -2786,6 +2792,14 @@ function renderRecord(root) {
       renderNeededBoxes();
       return;
     }
+    if (t.dataset.role === 'setup-many') {
+      const { label } = t.dataset;
+      const others = pickedIn(draft.setup[label]).filter((x) => x !== t.value);
+      draft.setup[label] = t.checked ? [...others, t.value] : others;
+      t.closest('details').querySelector('summary').textContent = pickedText(draftSetup()[label]) || 'None';
+      renderNeededBoxes();
+      return;
+    }
     if (t.dataset.role === 'player-role') {
       if (t.value) draft.roles[t.dataset.player] = t.value;
       else delete draft.roles[t.dataset.player];
@@ -3176,7 +3190,7 @@ function draftBoxes() {
     if (!dbRows()) return boxNamed(game.expansions ?? [], b);
     return (game.copyDetails ?? []).some((d) => d.owners.some((id) => table.includes(id)) && boxNamed(d.expansions ?? [], b));
   };
-  const picked = (b) => Object.values(draft.roles).some((x) => b.roles?.includes(x)) || Object.entries(draft.setup).some(([label, v]) => b.setup?.[label]?.includes(v));
+  const picked = (b) => Object.values(draft.roles).some((x) => b.roles?.includes(x)) || Object.entries(draft.setup).some(([label, v]) => pickedIn(v).some((x) => b.setup?.[label]?.includes(x)));
   const gone = draft.expansions.filter((name) => !boxesOf(game).some((b) => sameName(b.name, name))).map((name) => ({ name })); // noted on an older game
   const all = [...boxesOf(game), ...gone];
   const here = all.filter((b) => boxNamed([...draft.boxes, ...draft.expansions], b) || picked(b) || (!gone.includes(b) && has(b)));
@@ -3240,8 +3254,11 @@ function onlyDeck(game, c) {
 /** The game setup as it's picked, or can only be. */
 function draftSetup() {
   const game = sharedGame(draft.gameId);
-  const value = (c) => (c.options.includes(draft.setup[c.label]) ? draft.setup[c.label] : onlyDeck(game, c));
-  return Object.fromEntries(setupOf(game).map((c) => [c.label, value(c)]).filter(([, v]) => v));
+  const value = (c) => {
+    const picked = c.options.filter((o) => pickedIn(draft.setup[c.label]).includes(o));
+    return c.several || picked.length > 1 ? picked : (picked[0] ?? onlyDeck(game, c));
+  };
+  return Object.fromEntries(setupOf(game).map((c) => [c.label, value(c)]).filter(([, v]) => v?.length));
 }
 
 /** Scenario-driven games: the campaign (if the game has them) and a grid of numbers to tap: the scenarios played
@@ -3293,19 +3310,31 @@ function renderScenarioHint() {
   el.textContent = `${picked}${done.size} of ${count} done so far; the ones with a teal background.`;
 }
 
+/** The options of a choice with more than one per game (hirelings), to tap: the game's own, then each expansion's in play. */
+function manyHTML(game, c) {
+  const of = (box) => c.options.filter((o) => optionBox(game, c.label, o)?.id === box?.id);
+  return [...of(null), ...draftBoxes().here.flatMap(of)]
+    .map((o) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" data-role="setup-many" data-label="${esc(c.label)}" value="${esc(o)}" ${pickedIn(draft.setup[c.label]).includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`)
+    .join('');
+}
 /** Choices made once for the whole game, e.g. Root's map. */
 function renderSetupPicker() {
   const box = $('#setup-picker');
   if (!box) return;
   const game = gameById(draft.gameId);
-  const optionsOf = (c) => choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), draft.setup[c.label]);
+  const optionsOf = (c) => (c.several ? manyHTML(game, c) : choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), pickedIn(draft.setup[c.label])[0]));
+  const open = new Set([...box.querySelectorAll('details[open]')].map((el) => el.dataset.label));
   const choices = setupOf(game).filter((c) => !onlyDeck(game, c) && optionsOf(c)); // (nothing to offer: it all comes with expansions that aren't here)
   box.innerHTML = choices.length
     ? `<fieldset class="plain setup-pick">
         <legend>Game setup</legend>
         <div class="setup-grid">${choices
-          .map(
-            (c) => `<label class="field"><span>${esc(c.label)}</span>
+          .map((c) =>
+            c.several
+              ? `<div class="field"><span>${esc(c.label)}</span>
+              <details class="pick-many" data-label="${esc(c.label)}" ${open.has(c.label) ? 'open' : ''}><summary aria-label="${esc(c.label)}">${esc(pickedText(draftSetup()[c.label])) || 'None'}</summary>
+                <div class="owner-options">${optionsOf(c)}</div></details></div>`
+              : `<label class="field"><span>${esc(c.label)}</span>
               <select data-role="setup" data-label="${esc(c.label)}">
                 <option value="">Choose…</option>
                 ${optionsOf(c)}
@@ -4480,7 +4509,7 @@ function turnStatsHTML(games) {
 function setupStatsHTML(games) {
   const byLabel = new Map(); // label → Map(option → { option, played, wins: Map(playerId → n) })
   for (const record of games) {
-    for (const [label, option] of Object.entries(record.setup ?? {})) {
+    for (const [label, option] of Object.entries(record.setup ?? {}).flatMap(([l, v]) => pickedIn(v).map((o) => [l, o]))) {
       if (!byLabel.has(label)) byLabel.set(label, new Map());
       const options = byLabel.get(label);
       if (!options.has(option)) options.set(option, { option, played: 0, wins: new Map() });
@@ -5167,7 +5196,7 @@ function readList(editor) {
 }
 
 /* ---------- Game setup choices in the dialog (e.g. Root's map) ---------- */
-function addSetupChoice(label = '', options = [], boxOf = () => '') {
+function addSetupChoice(label = '', options = [], boxOf = () => '', several = false) {
   const div = document.createElement('div');
   div.className = 'setup-choice';
   div.dataset.originalLabel = label;
@@ -5176,6 +5205,7 @@ function addSetupChoice(label = '', options = [], boxOf = () => '') {
       <input class="setup-label" value="${esc(label)}" placeholder="Name it, e.g. Map" maxlength="30" autocomplete="off" aria-label="Setup choice name">
       <button type="button" class="icon-btn" data-action="remove-setup-choice" aria-label="Remove this choice">✕</button>
     </div>
+    <label class="setup-several"><input type="checkbox" ${several ? 'checked' : ''}><span>More than one per game</span></label>
     <ul class="exp-list setup-options"></ul>
     <p class="muted small from-boxes"></p>
     <div class="inline-add">
@@ -5203,7 +5233,7 @@ function readSetup() {
     else if (duplicate) problem ||= `“${duplicate}” is listed twice under ${label}.`;
     else if (choices.some((c) => sameName(c.label, label))) problem ||= `There are two setup choices called “${label}”.`;
     else {
-      choices.push({ label, options: names });
+      choices.push({ label, options: names, ...(div.querySelector('.setup-several input').checked && { several: true }) });
       const original = div.dataset.originalLabel;
       if (original && original !== label) renamedLabels.set(original, label);
       if (renamed.size) renamedOptions.set(label, renamed);
@@ -5266,9 +5296,12 @@ function boxLists() {
   const roles = { kind: '', what: $('#role-label').value.trim() || 'Faction', list: $('#role-list'), rows: rows($('#role-list')) };
   const setup = [...document.querySelectorAll('#setup-list .setup-choice')].map((div) => {
     const list = div.querySelector('.setup-options');
-    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list), decks: Boolean(list.querySelector('li[data-deck-of]')) };
+    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list), several: div.querySelector('.setup-several input').checked, decks: Boolean(list.querySelector('li[data-deck-of]')) };
   });
-  return [roles, ...setup.filter((x) => x.kind).map((x) => ({ ...x, what: x.kind }))];
+  return [roles, ...setup.filter((x) => x.kind).map((x) => ({ ...x, what: x.kind }))].map((x) => ({
+    ...x,
+    one: x.several ? x.what.toLowerCase().replace(/([^s])s$/, '$1') : x.what.toLowerCase(), // Hirelings: "+ hireling"
+  }));
 }
 const typedBox = () => $('#exp-new').value.trim(); // typed but "Add" not tapped yet
 /** The expansions as they're saved: `boxes`, with what each adds; the names of the ones in the box; what was renamed. */
@@ -5299,7 +5332,7 @@ function readBoxes() {
 }
 /** "2 factions · 1 map · up to 6 players": what an expansion adds. */
 function boxAddsText(box) {
-  const counts = boxLists().map((l) => [l.rows.filter((x) => x.li.dataset.box === box.id && !x.li.dataset.deckOf).length, l.what.toLowerCase()]);
+  const counts = boxLists().map((l) => [l.rows.filter((x) => x.li.dataset.box === box.id && !x.li.dataset.deckOf).length, l.one]);
   return [...counts.filter(([n]) => n).map(([n, what]) => plural(n, what)), box.players ? `up to ${plural(box.players, 'player')}` : ''].filter(Boolean).join(' · ');
 }
 /** Under its name: what it adds; a new one, with nothing filled in yet, says where to do that. */
@@ -5344,9 +5377,9 @@ function renderBoxes() {
       `<div class="inline-add" hidden><input class="box-new" ${attrs} maxlength="${max}" autocomplete="off" placeholder="${esc(what)}" aria-label="${esc(label)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
     return `${rows}
           <p class="box-adds"><span class="exp-label">Adds</span> ${more
-            .map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.what.toLowerCase())}</button>`)
+            .map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.one)}</button>`)
             .join(' ')} <button type="button" class="link-btn" data-action="box-new" data-new-choice>+ something else</button></p>
-          ${more.map((l) => add(`data-kind="${esc(l.kind)}"`, `Name of the ${l.what.toLowerCase()}`, `Another ${l.what.toLowerCase()} from ${b.name}`, 60)).join('')}
+          ${more.map((l) => add(`data-kind="${esc(l.kind)}"`, `Name of the ${l.one}`, `Another ${l.one} from ${b.name}`, 60)).join('')}
           ${add('data-new-choice', 'What is it? E.g. Map', `Something else to pick, from ${b.name}`, 30)}`;
   };
   const addsAny = (b) => lists.some((l) => l.rows.some((x) => x.li.dataset.box === b.id && !x.li.dataset.deckOf));
@@ -5387,7 +5420,7 @@ function renderOwnBoxes() {
 }
 /** The lists above changed (a role added, renamed, removed): so did what an expansion can add. */
 let boxListsShown = '';
-const boxListsNow = () => JSON.stringify(boxLists().map((l) => [l.kind, l.what, l.rows.map((x) => x.name)]));
+const boxListsNow = () => JSON.stringify(boxLists().map((l) => [l.kind, l.one, l.rows.map((x) => x.name)]));
 function boxesFollowLists() {
   if (boxListsNow() !== boxListsShown && !$('#box-list').contains(document.activeElement)) renderBoxes();
 }
@@ -5679,7 +5712,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   closePictureSearch();
   loadList(editorFor('role'), rolesOf(game), (x) => roleBox(game, x)?.id ?? '');
   $('#setup-list').innerHTML = '';
-  for (const c of setupOf(game)) addSetupChoice(c.label, c.options, (o) => optionBox(game, c.label, o)?.id ?? '');
+  for (const c of setupOf(game)) addSetupChoice(c.label, c.options, (o) => optionBox(game, c.label, o)?.id ?? '', c.several);
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
@@ -5771,7 +5804,7 @@ function changeListHTML(changes, was) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
     if (col === 'play_time') return `${v} min`;
     if (col === 'sides') return v.join(' vs ');
-    if (col === 'setup') return v.map((c) => `${c.label} (${(c.options ?? []).join(', ')})`).join('; ');
+    if (col === 'setup') return v.map((c) => `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''})`).join('; ');
     return Array.isArray(v) ? v.join(', ') : String(v);
   };
   const row = (col) => {
@@ -6140,7 +6173,8 @@ async function saveGameFromDialog() {
         const next = {};
         for (const [label, value] of Object.entries(record.setup)) {
           const newLabel = setup.renamedLabels.get(label) ?? label;
-          next[newLabel] = setup.renamedOptions.get(newLabel)?.get(value) ?? value;
+          const now = (x) => setup.renamedOptions.get(newLabel)?.get(x) ?? x;
+          next[newLabel] = Array.isArray(value) ? value.map(now) : now(value);
         }
         record.setup = next;
       }
@@ -8058,7 +8092,7 @@ document.addEventListener('click', async (e) => {
       if (!box) break;
       draft[addsChoices(box) ? 'boxes' : 'expansions'].push(id);
       const adds = Object.entries(box.setup ?? {});
-      if (!box.roles?.length && adds.length === 1 && adds[0][1].length === 1) draft.setup[adds[0][0]] = adds[0][1][0]; // a deck: it's there to play with
+      if (!box.roles?.length && adds.length === 1 && adds[0][1].length === 1) draft.setup[adds[0][0]] = [...pickedIn(setupOf(sharedGame(draft.gameId)).find((c) => c.label === adds[0][0])?.several ? draft.setup[adds[0][0]] : null), adds[0][1][0]]; // a deck: it's there to play with
       renderPlaceGrid();
       break;
     }

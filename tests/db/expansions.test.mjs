@@ -56,6 +56,9 @@ test('with others: another expansion, its picture and what else it adds is fille
   await set(zed, { boxes: [river, { ...under, type: 'Extras' }, home] });
   for (const other of [{ ...under, type: 'Decks' }, under]) await assert.rejects(set(zed, { boxes: [river, other, home] }), /takes a vote/);
   await db.query(`update public.games set boxes = $1 where id = 'g-r'`, [JSON.stringify(now.boxes)]);
+  // More than one per game: filled in; back to one takes a vote.
+  await set(zed, { setup: [{ ...now.setup[0], several: true }] });
+  await assert.rejects(set(zed, { setup: now.setup }), /takes a vote/);
   // Another order takes nothing away.
   await set(zed, { boxes: [home, river, under] });
   assert.deepEqual((await game()).boxes, [home, river, under]);
@@ -102,6 +105,9 @@ test('the site agrees on what only adds, and what takes a vote', () => {
   was.boxes = [{ ...RIVER, type: 'Decks' }, UNDER];
   assert.deepEqual([split({ boxes: [{ ...RIVER, type: 'Extras' }, UNDER] }), split({ boxes: [RIVER, UNDER] })], [[[], ['boxes']], [[], ['boxes']]], 'then changed, or taken off');
   was.boxes = [RIVER, UNDER];
+  const many = [{ ...was.setup[0], several: true }];
+  assert.deepEqual(split({ setup: many }), [['setup'], []], 'more than one per game');
+  assert.deepEqual(Object.keys(splitFacts({ ...was, setup: many }, was).changes), ['setup']);
   assert.deepEqual(split({ boxes: [{ id: 'xr', name: 'Riverfolk' }, UNDER] }), [[], ['boxes']]);
   assert.deepEqual(split({ roles: [...was.roles, 'Bears'] }), [[], ['roles']], 'in no expansion: a change to the game');
   assert.deepEqual(split({ roles: ['Cats', 'Lizards', 'Frogs'], boxes: [{ ...RIVER, roles: ['Lizards'] }, UNDER, home] }), [[], ['boxes', 'roles']], 'they go together');
@@ -144,6 +150,13 @@ const ROOT_SQL = readFileSync(join(REPO, 'supabase/extras/root_expansions.sql'),
 const rootNow = async () => (await db.query(`select * from public.games where name = 'Root'`)).rows[0];
 const summary = (g) => g.boxes.map((b) => [b.type ?? '', b.name, ...(b.roles ?? []), ...Object.values(b.setup ?? {}).flat()].join('|'));
 
+const LANDMARKS = { label: 'Landmarks', several: true, options: ['Ferry', 'Tower', 'Foxburrow', 'Mousehold', 'Rabbittown', 'Black Market', 'Lost City', 'Legendary Forge', 'Elder Treetop'] };
+const HIRELINGS = {
+  label: 'Hirelings',
+  several: true,
+  options: ['Forest Patrol', 'Last Dynasty', 'Spring Uprising', 'The Exile', 'Riverfolk Flotilla', 'Warm Sun Prophets', 'Highway Bandits', 'Sunward Expedition', 'Corvid Spies', 'Furious Protector',
+    'Flame Bearers', 'Vault Keepers', 'Popular Band', 'River Roamers', 'Sunny Advocates', 'Prosperous Farmers'],
+};
 test('Root’s expansions: the script fills in what’s missing, keeps what’s there, and twice changes nothing more', async () => {
   const pic = 'https://x.test/homeland.jpg';
   await db.query(
@@ -156,21 +169,25 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.exec(ROOT_SQL);
   const g = await rootNow();
   assert.deepEqual(summary(g), [
-    '|Maurauder|Lord of the Hundreds|Keepers in Iron',
-    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge',
+    '|Maurauder|Lord of the Hundreds|Keepers in Iron|Forest Patrol|Last Dynasty|Spring Uprising|The Exile',
+    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge|Foxburrow|Mousehold|Rabbittown',
     '|Riverfolk|Riverfolk Company|Lizard Cult',
-    '|Underworld|Underground Duchy|Corvid Conspiracy|Lake|Mountain',
+    '|Underworld|Underground Duchy|Corvid Conspiracy|Lake|Mountain|Ferry|Tower',
     'Decks|Exiles & Partisans|Exiles & Partisans',
     'Decks|Squires & Disciples|Squires and Diciples',
-    'Hirelings|Riverfolk Hirelings', 'Hirelings|Underworld Hirelings', 'Hirelings|Marauder Hirelings', 'Hirelings|Homeland Hirelings',
+    'Hirelings|Riverfolk Hirelings|Riverfolk Flotilla|Warm Sun Prophets|Highway Bandits',
+    'Hirelings|Underworld Hirelings|Sunward Expedition|Corvid Spies|Furious Protector',
+    'Hirelings|Marauder Hirelings|Flame Bearers|Vault Keepers|Popular Band',
+    'Hirelings|Homeland Hirelings|River Roamers|Sunny Advocates|Prosperous Farmers',
     'Bots|Clockwork', 'Bots|Clockwork 2',
-    'Extras|Vagabond Pack', 'Extras|Landmarks',
+    'Extras|Vagabond Pack', 'Extras|Landmarks|Black Market|Lost City|Legendary Forge|Elder Treetop',
     'House rules|Our own box',
   ]);
   assert.deepEqual([g.boxes[0].id, g.boxes[1].id, g.boxes[1].image, g.boxes[2].players], ['x4', 'x1', pic, 6]);
   assert.deepEqual(g.setup, [
     { label: 'Deck', options: ['Standard', 'Squires and Diciples', 'Exiles & Partisans'] },
     { label: 'Map', options: ['Autumn', 'Marsh', 'Winter', 'Lake', 'Mountain', 'Gorge'] },
+    LANDMARKS, HIRELINGS,
   ]);
   assert.equal(g.roles.length, 13);
   assert.equal(new Set(g.roles).size, 13);
@@ -186,8 +203,15 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(fresh.setup, [
     { label: 'Map', options: ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'] },
     { label: 'Deck', options: ['Standard', 'Exiles & Partisans', 'Squires & Disciples'] },
+    LANDMARKS, HIRELINGS,
   ]);
   assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
+  // Filled in by the script from before it knew the hirelings and landmarks: those are added, the rest stays.
+  const before = fresh.boxes.map(({ setup: { Hirelings, Landmarks, ...setup } = {}, ...b }) => (Object.keys(setup).length ? { ...b, setup } : b));
+  await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup.slice(0, 2)), JSON.stringify(before)]);
+  await db.exec(ROOT_SQL);
+  const again = await rootNow();
+  assert.deepEqual([again.roles, again.setup, again.boxes], [fresh.roles, fresh.setup, fresh.boxes]);
   await db.query(`update public.games set name = 'Roots' where name = 'Root'`);
   await assert.rejects(db.exec(ROOT_SQL), /There are 0 board games called Root here/);
   await db.exec('rollback');
