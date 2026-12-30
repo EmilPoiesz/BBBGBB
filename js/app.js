@@ -375,6 +375,7 @@ const byTypeHTML = (boxes, html, main = 'Main') =>
   boxGroups(boxes)
     .map(([type, list]) => (boxes.some((b) => b.type) ? `<span class="exp-label type-label">${esc(type || main)}</span>` : '') + list.map(html).join(''))
     .join('');
+const isDeck = (b) => /^decks?$/i.test(b.type ?? '');
 /** Its name under its type's heading, which needn't say it again: "Riverfolk Hirelings" → "Riverfolk". */
 const nameUnderType = (b) => (b.type && b.name.toLowerCase().endsWith(` ${b.type.toLowerCase()}`) ? b.name.slice(0, -b.type.length - 1) : b.name);
 /** One to tick. input: the checkbox's attributes. */
@@ -3165,15 +3166,14 @@ function bindReorder(list, { item, grip = item, lists = null, moved, dropped = (
   });
 }
 
-/** The expansions of the game being recorded. here: in play, as someone at the table has them (or, when nobody has the
- * game, whoever's it is), they were put on the table by hand, or something from them is picked. What those add can be
+/** The expansions of the game being recorded. here: in play, as someone at the table has them, they were put on the
+ * table by hand, or something from them is picked. What those add can be
  * picked. plain: the ones that add nothing to pick, to tick. others: nobody's here, to put on the table. */
 function draftBoxes() {
   const game = sharedGame(draft.gameId);
   const table = [myPerson(), ...draftPlaying().map((p) => p.id)];
   const has = (b) => {
     if (!dbRows()) return boxNamed(game.expansions ?? [], b);
-    if (!ownersOf(game).some((id) => table.includes(id))) return true;
     return (game.copyDetails ?? []).some((d) => d.owners.some((id) => table.includes(id)) && boxNamed(d.expansions ?? [], b));
   };
   const picked = (b) => Object.values(draft.roles).some((x) => b.roles?.includes(x)) || Object.entries(draft.setup).some(([label, v]) => b.setup?.[label]?.includes(v));
@@ -3187,9 +3187,14 @@ function renderExpansionPicker() {
   const box = $('#expansion-picker');
   if (!box) return;
   const { plain, others } = draftBoxes();
-  const more = others.length
-    ? `<p class="muted small box-more">Someone else’s expansion on the table? ${others.map((b) => `<button type="button" class="link-btn" data-action="box-on-table" data-id="${esc(b.name)}">+ ${esc(b.name)}</button>`).join(' ')}</p>`
-    : '';
+  const ask = 'Someone else’s expansion on the table?';
+  const links = others.map((b) => `<button type="button" class="link-btn" data-action="box-on-table" data-id="${esc(b.name)}">+ ${esc(b.name)}</button>`).join(' ');
+  const more =
+    others.length > 3
+      ? `<details class="muted small box-more"><summary>${ask}</summary>${links}</details>` // a long list: folded
+      : others.length
+        ? `<p class="muted small box-more">${ask} ${links}</p>`
+        : '';
   box.innerHTML = plain.length
     ? `<fieldset class="plain exp-pick">
     <legend>Expansions played with</legend>
@@ -3208,7 +3213,7 @@ function renderNeededBoxes() {
 /** What's picked so far, as far as it says which expansions were used. */
 function draftRecord() {
   const game = sharedGame(draft.gameId);
-  const setup = Object.fromEntries(setupOf(game).filter((c) => c.options.includes(draft.setup[c.label])).map((c) => [c.label, draft.setup[c.label]]));
+  const setup = draftSetup();
   const results = draftPlaying().map((p) => ({ role: rolesOf(game).includes(draft.roles[p.id]) ? draft.roles[p.id] : undefined }));
   return { gameId: draft.gameId, results, setup, expansions: draft.expansions };
 }
@@ -3217,9 +3222,26 @@ function choicesHTML(game, names, boxOf, current) {
   const { here } = draftBoxes();
   const option = (x) => `<option value="${esc(x)}" ${x === current ? 'selected' : ''}>${esc(x)}</option>`;
   const own = names.filter((x) => !boxOf(x));
-  const groups = here.map((b) => [b.name, names.filter((x) => boxOf(x)?.id === b.id)]).filter(([, list]) => list.length);
-  if (!groups.length) return own.map(option).join('');
-  return [...(own.length ? [[game.name, own]] : []), ...groups].map(([label, list]) => `<optgroup label="${esc(label)}">${list.map(option).join('')}</optgroup>`).join('');
+  const all = here.map((b) => [b.name, names.filter((x) => boxOf(x)?.id === b.id)]).filter(([, list]) => list.length);
+  const itself = ([name, list]) => list.length === 1 && sameName(list[0], name); // a deck: no heading that says the same
+  const groups = all.filter((g) => !itself(g));
+  const decks = all.filter(itself).map(([, list]) => option(list[0])).join('');
+  if (!groups.length) return own.map(option).join('') + decks;
+  return [...(own.length ? [[game.name, own]] : []), ...groups].map(([label, list]) => `<optgroup label="${esc(label)}">${list.map(option).join('')}</optgroup>`).join('') + decks;
+}
+/** The deck when there's nothing to choose: the others are expansions that aren't on the table, so it's the game's own.
+ * Not in a game recorded before: what wasn't noted then stays that way. (null for any other setup choice.) */
+function onlyDeck(game, c) {
+  if (state.editingRecord || !boxesOf(game).some((b) => isDeck(b) && b.setup?.[c.label]?.length)) return null;
+  const { here } = draftBoxes();
+  const own = c.options.filter((o) => !optionBox(game, c.label, o));
+  return own.length === 1 && !here.some((b) => b.setup?.[c.label]?.length) ? own[0] : null;
+}
+/** The game setup as it's picked, or can only be. */
+function draftSetup() {
+  const game = sharedGame(draft.gameId);
+  const value = (c) => (c.options.includes(draft.setup[c.label]) ? draft.setup[c.label] : onlyDeck(game, c));
+  return Object.fromEntries(setupOf(game).map((c) => [c.label, value(c)]).filter(([, v]) => v));
 }
 
 /** Scenario-driven games: the campaign (if the game has them) and a grid of numbers to tap: the scenarios played
@@ -3276,7 +3298,8 @@ function renderSetupPicker() {
   const box = $('#setup-picker');
   if (!box) return;
   const game = gameById(draft.gameId);
-  const choices = setupOf(game);
+  const optionsOf = (c) => choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), draft.setup[c.label]);
+  const choices = setupOf(game).filter((c) => !onlyDeck(game, c) && optionsOf(c)); // (nothing to offer: it all comes with expansions that aren't here)
   box.innerHTML = choices.length
     ? `<fieldset class="plain setup-pick">
         <legend>Game setup</legend>
@@ -3285,7 +3308,7 @@ function renderSetupPicker() {
             (c) => `<label class="field"><span>${esc(c.label)}</span>
               <select data-role="setup" data-label="${esc(c.label)}">
                 <option value="">Choose…</option>
-                ${choicesHTML(game, c.options, (o) => optionBox(game, c.label, o), draft.setup[c.label])}
+                ${optionsOf(c)}
               </select></label>`
           )
           .join('')}</div>
@@ -3301,14 +3324,15 @@ function renderRolePickers() {
   document.querySelectorAll('#place-grid .place-row').forEach((row) => {
     const pid = row.dataset.player;
     const slot = row.querySelector('.role-slot');
-    if (!roles.length || row.classList.contains('is-out')) {
+    const current = draft.roles[pid] ?? '';
+    const options = row.classList.contains('is-out') ? '' : choicesHTML(game, roles, (r) => roleBox(game, r), current);
+    if (!options) {
       slot.innerHTML = '';
       return;
     }
-    const current = draft.roles[pid] ?? '';
     slot.innerHTML = `<select data-role="player-role" data-player="${esc(pid)}" aria-label="${esc(playerName(pid))}’s ${esc(label.toLowerCase())}">
       <option value="">${esc(label)}…</option>
-      ${choicesHTML(game, roles, (r) => roleBox(game, r), current)}
+      ${options}
     </select>`;
   });
 }
@@ -3428,8 +3452,7 @@ async function saveRecord() {
     const score = draft.coopScore === '' ? null : Number(draft.coopScore);
     record.coop = draftCompletes() ? { won: true } : { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
   }
-  const setup = {};
-  for (const c of setupOf(gameById(draft.gameId))) if (c.options.includes(draft.setup[c.label])) setup[c.label] = draft.setup[c.label];
+  const setup = draftSetup();
   const played = gameById(draft.gameId);
   const scenarios = draft.scenarios.filter((n) => n >= 1 && n <= (played?.scenarioCount ?? 0));
   let groupPlan = null;
@@ -5098,11 +5121,13 @@ function editorOf(el) {
   return { list: choice.querySelector('.setup-options'), input: choice.querySelector('.setup-new'), what: 'option' };
 }
 
-/** box: the id of the expansion it comes with, if any. */
+/** box: the id of the expansion it comes with, if any: then it's shown there, not on this list (see addsHTML). */
+let rowCount = 0;
 function addListRow(editor, name, original = '', box = '') {
   const li = document.createElement('li');
   li.dataset.box = box;
-  li.innerHTML = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name"><span class="row-box"></span>
+  li.dataset.row = String(++rowCount);
+  li.innerHTML = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name">
     <button type="button" class="icon-btn" data-action="remove-list-item" aria-label="Remove ${esc(name)}">✕</button>`;
   editor.list.append(li);
 }
@@ -5117,10 +5142,11 @@ function addFromInput(editor) {
   const { input, list } = editor;
   const name = input.value.trim();
   if (!name) return input.focus();
-  const exists = [...list.querySelectorAll('input')].some((el) => sameName(el.value, name));
-  if (exists) {
+  const there = [...list.children].find((li) => sameName(li.querySelector('input').value, name));
+  if (there) {
     input.value = ''; // it's already there, so nothing is lost
-    return toast(`${name} is already on the list.`, 'error');
+    const box = dialogBoxes.find((b) => b.id === there.dataset.box);
+    return toast(box ? `${name} comes with ${box.name}: it’s under Expansions.` : `${name} is already on the list.`, 'error');
   }
   addListRow(editor, name);
   input.value = '';
@@ -5151,6 +5177,7 @@ function addSetupChoice(label = '', options = [], boxOf = () => '') {
       <button type="button" class="icon-btn" data-action="remove-setup-choice" aria-label="Remove this choice">✕</button>
     </div>
     <ul class="exp-list setup-options"></ul>
+    <p class="muted small from-boxes"></p>
     <div class="inline-add">
       <input class="setup-new list-new" placeholder="Add an option, e.g. Autumn" maxlength="60" autocomplete="off" aria-label="New option">
       <button type="button" class="btn small" data-action="add-to-list">Add</button>
@@ -5170,7 +5197,7 @@ function readSetup() {
   for (const div of document.querySelectorAll('#setup-list .setup-choice')) {
     const label = div.querySelector('.setup-label').value.trim();
     const { names, duplicate, renamed } = readList(editorOf(div));
-    if (!label && !names.length) continue; // an empty choice is simply dropped
+    if (!names.length && (!label || 'forBoxes' in div.dataset)) continue; // an empty choice is simply dropped
     if (!label) problem ||= 'Give each game setup choice a name, like “Map”.';
     else if (!names.length) problem ||= `Add at least one option for “${label}”.`;
     else if (duplicate) problem ||= `“${duplicate}” is listed twice under ${label}.`;
@@ -5193,15 +5220,55 @@ let ownBoxes = new Set(); // the ids of those in the box
 let openBox = null; // the one unfolded in the list
 let pictureBox = null; // the expansion a picture is being picked for; null: the game itself
 
-/** What an expansion can add to: the lists there are, each as { kind: '' for the roles or the setup choice's name, what, rows }. */
+/* A deck is itself what you pick: an expansion under Decks is an option of the setup choice "Deck". Its row there follows it
+   (data-deck-of): added, renamed and taken off with it, and in the list only named. */
+const deckChoice = () => {
+  const all = [...document.querySelectorAll('#setup-list .setup-choice')];
+  return all.find((c) => c.querySelector('li[data-deck-of]')) ?? all.find((c) => /^decks?$/i.test(c.querySelector('.setup-label').value.trim()));
+};
+/** The first deck: a choice to put it in, with the deck in the game itself. */
+function addDeckChoice() {
+  const choice = addSetupChoice();
+  choice.dataset.forDecks = '';
+  choice.querySelector('.setup-label').value = 'Deck';
+  addListRow(editorOf(choice), 'Standard');
+  return choice;
+}
+function decksFollow() {
+  const nameIn = (li) => li.querySelector('input').value.trim();
+  for (const li of document.querySelectorAll('#setup-list li[data-deck-of]')) {
+    const box = dialogBoxes.find((b) => b.id === li.dataset.deckOf);
+    if (box && isDeck(box)) li.querySelector('input').value = box.name;
+    else li.remove();
+  }
+  for (const b of dialogBoxes.filter(isDeck)) {
+    if (document.querySelector(`#setup-list li[data-deck-of="${CSS.escape(b.id)}"]`)) continue;
+    const rows = [...(deckChoice()?.querySelectorAll('.setup-options li') ?? [])];
+    let row = rows.find((li) => sameName(nameIn(li), b.name) && ['', b.id].includes(li.dataset.box));
+    if (!row && rows.some((li) => li.dataset.box === b.id)) continue; // it goes by another name there: that stays, in the list
+    if (!row) {
+      const choice = deckChoice() ?? addDeckChoice();
+      addListRow(editorOf(choice), b.name);
+      row = choice.querySelector('.setup-options').lastElementChild;
+    }
+    if (row.contains(document.activeElement)) continue; // still being typed
+    row.dataset.box = row.dataset.deckOf = b.id;
+    row.querySelector('input').value = b.name;
+  }
+  for (const choice of document.querySelectorAll('#setup-list .setup-choice')) {
+    if ('forDecks' in choice.dataset && !choice.querySelector('li[data-deck-of]') && choice.querySelectorAll('.setup-options li').length < 2) choice.remove(); // only made for them
+  }
+}
+
+/** What an expansion can add to: the roles, and each setup choice, as { kind: '' or the setup choice's name, what, rows }. */
 function boxLists() {
   const rows = (list) => [...list.children].map((li) => ({ li, name: li.querySelector('input').value.trim() })).filter((x) => x.name);
   const roles = { kind: '', what: $('#role-label').value.trim() || 'Faction', list: $('#role-list'), rows: rows($('#role-list')) };
   const setup = [...document.querySelectorAll('#setup-list .setup-choice')].map((div) => {
     const list = div.querySelector('.setup-options');
-    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list) };
+    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list), decks: Boolean(list.querySelector('li[data-deck-of]')) };
   });
-  return [...(roles.rows.length ? [roles] : []), ...setup.filter((x) => x.kind && x.rows.length).map((x) => ({ ...x, what: x.kind }))];
+  return [roles, ...setup.filter((x) => x.kind).map((x) => ({ ...x, what: x.kind }))];
 }
 const typedBox = () => $('#exp-new').value.trim(); // typed but "Add" not tapped yet
 /** The expansions as they're saved: `boxes`, with what each adds; the names of the ones in the box; what was renamed. */
@@ -5232,7 +5299,7 @@ function readBoxes() {
 }
 /** "2 factions · 1 map · up to 6 players": what an expansion adds. */
 function boxAddsText(box) {
-  const counts = boxLists().map((l) => [l.rows.filter((x) => x.li.dataset.box === box.id).length, l.what.toLowerCase()]);
+  const counts = boxLists().map((l) => [l.rows.filter((x) => x.li.dataset.box === box.id && !x.li.dataset.deckOf).length, l.what.toLowerCase()]);
   return [...counts.filter(([n]) => n).map(([n, what]) => plural(n, what)), box.players ? `up to ${plural(box.players, 'player')}` : ''].filter(Boolean).join(' · ');
 }
 /** Under its name: what it adds; a new one, with nothing filled in yet, says where to do that. */
@@ -5244,6 +5311,7 @@ function renderBoxes() {
     $('#picture-home').append(panel);
     pictureBox = null;
   }
+  decksFollow();
   boxListsShown = boxListsNow(); // first: taking away a field that's being typed in says "changed" halfway, which mustn't draw it again
   const lists = boxLists();
   const groups = boxGroups(dialogBoxes);
@@ -5258,17 +5326,30 @@ function renderBoxes() {
             .join('')}<button type="button" class="link-btn" data-action="box-new" aria-label="Another type for ${esc(b.name)}">+ new</button></div>
           <div class="inline-add" hidden><input class="box-new" data-new-type maxlength="30" autocomplete="off" placeholder="e.g. Hirelings" aria-label="Another type for ${esc(b.name)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
   const grip = (what, name) => `<button type="button" class="${what}" aria-label="Move ${esc(name)}: drag it, or use the up and down arrow keys"><span class="turn-grip"></span></button>`;
-  const adds = (b) =>
-    lists
-      .map((l) => {
-        const free = l.rows.filter((x) => !x.li.dataset.box || x.li.dataset.box === b.id); // the rest come with another one
-        return `<p class="exp-label">${esc(l.what)}</p>
-          <div class="owner-options">${free
-            .map((x) => `<label class="owner-opt"><input type="checkbox" class="visually-hidden" data-box-adds="${esc(l.kind)}" value="${esc(x.name)}" ${x.li.dataset.box === b.id ? 'checked' : ''}><span>${esc(x.name)}</span></label>`)
-            .join('')}<button type="button" class="link-btn" data-action="box-new" aria-label="Another ${esc(l.what.toLowerCase())} from ${esc(b.name)}">+ new</button></div>
-          <div class="inline-add" hidden><input class="box-new" data-kind="${esc(l.kind)}" maxlength="60" autocomplete="off" placeholder="Another ${esc(l.what.toLowerCase())}" aria-label="Another ${esc(l.what.toLowerCase())} from ${esc(b.name)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
-      })
+  // What it adds, to change right there: each row stands for the one on the list of roles or options (data-box-row).
+  const addsHTML = (b) => {
+    const rows = lists
+      .map((l) => [l, l.rows.filter((x) => x.li.dataset.box === b.id && !x.li.dataset.deckOf)])
+      .filter(([, mine]) => mine.length)
+      .map(
+        ([l, mine]) => `<p class="exp-label">${esc(l.what)}</p>
+          <ul class="exp-list">${mine
+            .map(({ li, name }) => `<li><input data-box-row="${li.dataset.row}" value="${esc(name)}" maxlength="60" autocomplete="off" aria-label="${esc(l.what)} from ${esc(b.name)}"><button type="button" class="icon-btn" data-action="box-row-remove" aria-label="Remove ${esc(name)}">✕</button></li>`)
+            .join('')}</ul>`
+      )
       .join('');
+    if (isDeck(b)) return rows || '<p class="muted small">You can pick it as the deck when you record a game.</p>';
+    const more = lists.filter((l) => !l.decks); // decks are expansions of their own
+    const add = (attrs, what, label, max) =>
+      `<div class="inline-add" hidden><input class="box-new" ${attrs} maxlength="${max}" autocomplete="off" placeholder="${esc(what)}" aria-label="${esc(label)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
+    return `${rows}
+          <p class="box-adds"><span class="exp-label">Adds</span> ${more
+            .map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.what.toLowerCase())}</button>`)
+            .join(' ')} <button type="button" class="link-btn" data-action="box-new" data-new-choice>+ something else</button></p>
+          ${more.map((l) => add(`data-kind="${esc(l.kind)}"`, `Name of the ${l.what.toLowerCase()}`, `Another ${l.what.toLowerCase()} from ${b.name}`, 60)).join('')}
+          ${add('data-new-choice', 'What is it? E.g. Map', `Something else to pick, from ${b.name}`, 30)}`;
+  };
+  const addsAny = (b) => lists.some((l) => l.rows.some((x) => x.li.dataset.box === b.id && !x.li.dataset.deckOf));
   const itemHTML = (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
         <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxLineText(b))}</small></span>${dialogBoxes.length > 1 ? grip('box-grip', b.name) : ''}</summary>
         <div class="box-body">
@@ -5280,9 +5361,9 @@ function renderBoxes() {
           </div>
           <div class="box-search"></div>
           ${typeOf(b)}
-          ${lists.length ? `<p class="muted small">Tap what comes in this box:</p>${adds(b)}` : '<p class="muted small">Does it add factions, maps…? Put those under Player roles or Game setup first, then say here which come with it.</p>'}
-          <label class="field beside box-players"><span>Players, up to</span><input type="number" data-box-field="players" value="${b.players ?? ''}" min="1" max="30" inputmode="numeric" placeholder="as before"></label>
-          <button type="button" class="link-btn danger" data-action="box-remove">Remove ${esc(b.name)}</button>
+          ${addsHTML(b)}
+          ${isDeck(b) && !b.players ? '' : `<label class="field beside box-players"><span>Players, up to</span><input type="number" data-box-field="players" value="${b.players ?? ''}" min="1" max="30" inputmode="numeric" placeholder="as before"></label>`}
+          <button type="button" class="link-btn danger" data-action="box-remove">Remove ${esc(b.name)}${addsAny(b) ? ' and what it adds' : ''}</button>
         </div>
       </details>`;
   $('#box-list').innerHTML = groups
@@ -5294,9 +5375,10 @@ function renderBoxes() {
     )
     .join('');
   renderOwnBoxes();
-  // On the lists of roles and options: which expansion each comes with.
-  for (const li of document.querySelectorAll('#role-list li, #setup-list .setup-options li')) {
-    li.querySelector('.row-box').textContent = dialogBoxes.find((b) => b.id === li.dataset.box)?.name ?? '';
+  // The lists of roles and options show the game's own: how many more come with expansions.
+  for (const l of boxLists()) {
+    const n = l.rows.filter((x) => x.li.dataset.box).length;
+    l.list.parentElement.querySelector('.from-boxes').textContent = n ? `+ ${n} from expansions` : '';
   }
 }
 function renderOwnBoxes() {
@@ -5325,7 +5407,8 @@ function addBox() {
     toast(`${name} is already on the list.`, 'error');
   } else {
     const id = store.newId('x');
-    dialogBoxes.push({ id, name });
+    const deck = [...(deckChoice()?.querySelectorAll('.setup-options li:not([data-deck-of]) input') ?? [])].find((el) => sameName(el.value, name)); // there already, as an option
+    dialogBoxes.push(deck ? { id, name: deck.value.trim(), type: dialogBoxes.find(isDeck)?.type ?? 'Decks' } : { id, name });
     ownBoxes.add(id); // most likely added because it's in the box (only saved where there's a copy)
     renderBoxes();
     dialogTouched();
@@ -5338,6 +5421,17 @@ function addToBox(input) {
   const { box } = input.closest('.box-item').dataset;
   if (!name) return input.focus();
   if ('newType' in input.dataset) return setBoxType(box, dialogBoxes.find((b) => sameName(b.type ?? '', name))?.type ?? name);
+  if ('newChoice' in input.dataset) {
+    // Something the game itself has no choice of: a setup choice for it.
+    if (!boxLists().some((l) => sameName(l.what, name))) {
+      const choice = addSetupChoice();
+      choice.dataset.forBoxes = '';
+      choice.querySelector('.setup-label').value = name;
+    }
+    renderBoxes();
+    dialogTouched();
+    return typeNew(newInBox(box, boxLists().find((l) => sameName(l.what, name)).kind));
+  }
   const { kind } = input.dataset;
   const list = boxLists().find((l) => l.kind === kind);
   const there = list.rows.find((x) => sameName(x.name, name));
@@ -5348,8 +5442,9 @@ function addToBox(input) {
   } else addListRow({ list: list.list, what: kind ? 'option' : 'role' }, name, '', box);
   renderBoxes();
   dialogTouched();
-  typeNew(document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-new[data-kind="${CSS.escape(kind)}"]`)); // maybe one more
+  typeNew(newInBox(box, kind)); // maybe one more
 }
+const newInBox = (box, kind) => document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-new[data-kind="${CSS.escape(kind)}"]`);
 /** Another type: it goes to the end of those. */
 function setBoxType(id, type) {
   const box = dialogBoxes.find((b) => b.id === id);
@@ -5361,6 +5456,7 @@ function setBoxType(id, type) {
 }
 /** "+ new": the box to type it in. */
 function typeNew(input) {
+  for (const el of input.closest('.box-body').querySelectorAll('.inline-add')) if (!el.querySelector('input').value.trim()) el.hidden = true; // one at a time
   input.closest('.inline-add').hidden = false;
   input.focus();
 }
@@ -5415,6 +5511,10 @@ $('#box-list').addEventListener('input', (e) => {
   const box = dialogBoxes.find((b) => b.id === e.target.closest('.box-item')?.dataset.box);
   const { boxField } = e.target.dataset;
   if (!box) return;
+  if (e.target.dataset.boxRow) {
+    document.querySelector(`#game-form li[data-row="${e.target.dataset.boxRow}"] input`).value = e.target.value;
+    boxListsShown = boxListsNow(); // it's what is shown
+  }
   if (boxField === 'name') box.name = e.target.value.trim() || box.name;
   if (boxField === 'players') box.players = e.target.value ? Math.min(30, Math.max(1, Math.round(Number(e.target.value)))) : undefined;
 });
@@ -5425,14 +5525,9 @@ $('#box-list').addEventListener('change', async (e) => {
   if (!box) return;
   if ('boxType' in t.dataset) {
     return setBoxType(id, t.value);
-  } else if ('boxAdds' in t.dataset) {
-    const row = boxLists().find((l) => l.kind === t.dataset.boxAdds)?.rows.find((x) => x.name === t.value);
-    if (row) row.li.dataset.box = t.checked ? id : '';
-    t.closest('.box-item').querySelector('summary small').textContent = boxLineText(box);
-    row.li.querySelector('.row-box').textContent = t.checked ? box.name : '';
   } else if (t.dataset.boxField === 'name') {
     renderBoxes();
-  } else if (t.dataset.boxField === 'players') {
+  } else if (t.dataset.boxField === 'players' || t.dataset.boxRow) {
     t.closest('.box-item').querySelector('summary small').textContent = boxLineText(box);
   } else if (t.dataset.boxField === 'file' && t.files[0]) {
     await useImageFile(t.files[0], id);
@@ -7962,6 +8057,8 @@ document.addEventListener('click', async (e) => {
       const box = boxesOf(sharedGame(draft.gameId)).find((b) => b.name === id);
       if (!box) break;
       draft[addsChoices(box) ? 'boxes' : 'expansions'].push(id);
+      const adds = Object.entries(box.setup ?? {});
+      if (!box.roles?.length && adds.length === 1 && adds[0][1].length === 1) draft.setup[adds[0][0]] = adds[0][1][0]; // a deck: it's there to play with
       renderPlaceGrid();
       break;
     }
@@ -8118,10 +8215,14 @@ document.addEventListener('click', async (e) => {
       else addFromInput(editorOf(el));
       break;
     case 'box-new':
-      typeNew(el.closest('.owner-options').nextElementSibling.querySelector('.box-new'));
+      typeNew(el.closest('.box-item').querySelector(`.box-new${'kind' in el.dataset ? `[data-kind="${CSS.escape(el.dataset.kind)}"]` : 'newChoice' in el.dataset ? '[data-new-choice]' : '[data-new-type]'}`));
       break;
     case 'box-add':
       addToBox(el.closest('.inline-add').querySelector('.box-new'));
+      break;
+    case 'box-row-remove':
+      document.querySelector(`#game-form li[data-row="${el.previousElementSibling.dataset.boxRow}"]`).remove();
+      renderBoxes();
       break;
     case 'box-find':
       openPictureSearch(el.closest('.box-item').dataset.box);
@@ -8133,7 +8234,7 @@ document.addEventListener('click', async (e) => {
       const { box } = el.closest('.box-item').dataset;
       dialogBoxes = dialogBoxes.filter((b) => b.id !== box);
       ownBoxes.delete(box);
-      for (const li of document.querySelectorAll(`#game-form li[data-box="${CSS.escape(box)}"]`)) li.dataset.box = ''; // they stay, as the game's own
+      for (const li of document.querySelectorAll(`#game-form li[data-box="${CSS.escape(box)}"]`)) li.remove(); // what it added goes with it
       renderBoxes();
       break;
     }
@@ -8217,7 +8318,7 @@ $('#game-form').addEventListener('keydown', (e) => {
   if (e.target.matches('.box-new')) {
     e.preventDefault();
     addToBox(e.target);
-  } else if (e.target.matches('[data-box-field="name"]')) {
+  } else if (e.target.matches('[data-box-field="name"], [data-box-row]')) {
     e.preventDefault();
     e.target.blur();
   } else if (e.target.matches('.list-new')) {

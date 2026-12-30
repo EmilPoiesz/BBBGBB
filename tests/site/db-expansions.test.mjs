@@ -31,7 +31,21 @@ const open = async (page, name) => {
   await box(page, name).locator('> summary').click();
   await page.waitForSelector(`.box-item[open] strong:text-is("${name}")`);
 };
-const opt = (page, name, text) => box(page, name).locator('.box-body .owner-opt', { hasText: text });
+/** On an expansion's page: what it adds, as { Faction: [names], Map: [names] }; and add some more. */
+const added = (page, name) =>
+  box(page, name).locator('.box-body').evaluate((el) => Object.fromEntries([...el.querySelectorAll('.exp-list')].map((ul) => [ul.previousElementSibling.textContent, [...ul.querySelectorAll('input')].map((i) => i.value)])));
+const add = async (page, name, what, ...names) => {
+  await box(page, name).locator('.box-adds .link-btn', { hasText: `+ ${what}` }).click();
+  for (const n of names) {
+    await page.keyboard.type(n);
+    await page.keyboard.press('Enter');
+  }
+};
+const removeAdded = (page, name, what) => box(page, name).locator(`[data-action="box-row-remove"][aria-label="Remove ${what}"]`).click();
+/** The game's own lists: what's on them to see. */
+const own = (page) =>
+  page.evaluate(() => Object.fromEntries([['Roles', document.querySelector('#roles-section')], ...[...document.querySelectorAll('.setup-choice')].map((c) => [c.querySelector('.setup-label').value, c])]
+    .map(([label, el]) => [label, [...el.querySelectorAll('.exp-list li')].filter((li) => getComputedStyle(li).display !== 'none').map((li) => li.querySelector('input').value).concat(el.querySelector('.from-boxes').textContent || [])])));
 /** What a list offers: { group: [options] }. */
 const offered = (loc) =>
   loc.evaluate((el) => Object.fromEntries([...el.querySelectorAll('optgroup')].map((g) => [g.label, [...g.children].map((o) => o.value)])));
@@ -47,8 +61,9 @@ test('editing a game: each expansion with its picture and what it adds, one open
   await page.click('#exp-section > summary');
   assert.deepEqual(await page.locator('.box-item summary small').allInnerTexts(), Array(2).fill('Tap for its picture and what it adds'));
   await open(page, 'Riverfolk');
-  await opt(page, 'Riverfolk', 'Riverfolk Company').click();
-  await opt(page, 'Riverfolk', 'Lizard Cult').click();
+  // They were on the game's own list (from before it had expansions): typed here, they move.
+  await add(page, 'Riverfolk', 'faction', 'riverfolk company', 'Lizard Cult');
+  assert.deepEqual(await added(page, 'Riverfolk'), { Faction: ['Riverfolk Company', 'Lizard Cult'] });
   await box(page, 'Riverfolk').locator('[data-box-field="players"]').fill('6');
   await box(page, 'Riverfolk').locator('[data-box-field="file"]').setInputFiles({ name: 'box.png', mimeType: 'image/png', buffer: PNG });
   await box(page, 'Riverfolk').locator('summary .box-img').waitFor();
@@ -56,13 +71,9 @@ test('editing a game: each expansion with its picture and what it adds, one open
   // Another one folds the first; what comes with the first isn't offered here.
   await open(page, 'Underworld');
   assert.equal(await page.locator('.box-item[open]').count(), 1);
-  assert.deepEqual(await box(page, 'Underworld').locator('.box-body .owner-opt:has([data-box-adds])').allInnerTexts(), ['Marquise de Cat', 'Eyrie', 'Underground Duchy', 'Lilypad Diaspora', 'Autumn', 'Lake', 'Marsh']);
-  await opt(page, 'Underworld', 'Underground Duchy').click();
-  await opt(page, 'Underworld', 'Lake').click();
-  // One that isn't on the game's list yet.
-  await box(page, 'Underworld').locator('[data-action="box-new"][aria-label^="Another faction"]').click();
-  await page.keyboard.type('Corvid Conspiracy');
-  await page.keyboard.press('Enter');
+  assert.deepEqual(await added(page, 'Underworld'), {});
+  await add(page, 'Underworld', 'map', 'Lake');
+  await add(page, 'Underworld', 'faction', 'Underground Duchy', 'Corvid Conspiracy');
   assert.equal(await flat(box(page, 'Underworld').locator('summary small')), '2 factions · 1 map');
   await page.keyboard.type('Lizard Cult');
   await page.keyboard.press('Enter');
@@ -72,10 +83,16 @@ test('editing a game: each expansion with its picture and what it adds, one open
   await page.keyboard.press('Enter');
   await page.locator('#own-boxes .owner-opt', { hasText: 'Homeland' }).click();
   await page.click('#roles-section > summary');
-  assert.deepEqual(await page.locator('#role-list .row-box').allTextContents(), ['', '', 'Riverfolk', 'Riverfolk', 'Underworld', '', 'Underworld']);
-  // Renaming a faction there, it still comes with the same expansion.
-  await page.locator('#role-list input').nth(3).fill('Lizards');
-  await page.locator('#role-list input').nth(3).press('Tab');
+  await page.click('#setup-section > summary');
+  assert.deepEqual(await own(page), { Roles: ['Marquise de Cat', 'Eyrie', 'Lilypad Diaspora', '+ 4 from expansions'], Map: ['Autumn', 'Marsh', '+ 1 from expansions'] });
+  await page.fill('#role-new', 'lizard cult');
+  await page.keyboard.press('Enter');
+  assert.equal(await toast(page), 'lizard cult comes with Riverfolk: it’s under Expansions.');
+  // Renamed on its expansion's page.
+  await open(page, 'Riverfolk');
+  await box(page, 'Riverfolk').locator('[data-box-row]').nth(1).fill('Lizards');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await added(page, 'Riverfolk'), { Faction: ['Riverfolk Company', 'Lizards'] });
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
@@ -148,10 +165,9 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
 });
 
 test('types: decks, hirelings… under their own heading, set by a tap or by dragging; on the card and when recording too', async () => {
-  const deck = { id: 'xe', name: 'Exiles & Partisans', setup: { Deck: ['Exiles & Partisans'] } };
+  const deck = { id: 'xe', name: 'Exiles & Partisans' };
   const all = [...BOXES, deck, { id: 'x1', name: 'Riverfolk Hirelings' }, { id: 'x2', name: 'Marauder Hirelings' }];
   await root(all, { ada: all.map((b) => b.name) });
-  await db.query(`update public.games set setup = setup || '[{"label":"Deck","options":["Standard","Exiles & Partisans"]}]' where id = 'g-root'`);
   page = await as(ada, '?db=test#mylibrary');
   assert.deepEqual(await card(page).locator('.exp-line > .exp-label').allTextContents(), ['Expansions']);
   await card(page).locator('[data-action="edit-game"]').click();
@@ -196,7 +212,7 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   await page.click('#game-save');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
-  assert.deepEqual((await game()).boxes, [...BOXES, { ...all[4], type: 'Hirelings' }, { ...all[5], type: 'Hirelings' }, { ...deck, type: 'Decks' }]);
+  assert.deepEqual((await game()).boxes, [...BOXES, { ...all[4], type: 'Hirelings' }, { ...all[5], type: 'Hirelings' }, { ...deck, type: 'Decks', setup: { Deck: ['Exiles & Partisans'] } }]);
   assert.deepEqual(await card(page).locator('.exp-line').evaluateAll((els) => els.map((el) => [el.querySelector('.exp-label').textContent, el.querySelectorAll('li').length])), [['Expansions', 3], ['Hirelings', 2], ['Decks', 1]]);
   assert.equal(await overflow(page), 0);
   // Recording: the hirelings to tick, under their heading; the deck is one to pick, and then says it all.
@@ -222,6 +238,161 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   const row = page.locator('.pf-game[data-accent="g-root"]').first();
   await row.locator('summary').first().click();
   assert.deepEqual(await row.locator('.chip.exp').allTextContents(), ['Underworld', 'Marauder Hirelings']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a deck is added once: under Decks it’s an option of Deck too, renamed and taken off along with it', async () => {
+  await root(BOXES, { ada: ['Riverfolk'] });
+  page = await as(ada, '?db=test#mylibrary');
+  const edit = async () => {
+    await card(page).locator('[data-action="edit-game"]').click();
+    await page.click('#exp-section > summary');
+    await page.click('#setup-section > summary');
+  };
+  /** The setup choices as they read: { Map: ['Autumn', …], Deck: ['Standard', '+ …'] }. */
+  const shown = async () => { const { Roles, ...setup } = await own(page); return setup; };
+  const save = async () => {
+    await page.click('#game-save');
+    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  };
+  const type = (name, text) => box(page, name).locator('.owner-opt:has([data-box-type])', { hasText: text }).click();
+  const Map = ['Autumn', '+ 2 from expansions'];
+  await edit();
+  await page.fill('#exp-new', 'Exiles');
+  await page.keyboard.press('Enter');
+  await open(page, 'Exiles');
+  await type('Exiles', 'Decks');
+  assert.deepEqual(await shown(), { Map, Deck: ['Standard', '+ 1 from expansions'] });
+  assert.equal(await box(page, 'Exiles').locator('[data-box-row], .box-adds').count(), 0, 'nothing more to say about it');
+  // Tapped by mistake: nothing stays behind.
+  await type('Exiles', 'Main');
+  assert.deepEqual(await shown(), { Map });
+  await type('Exiles', 'Decks');
+  await open(page, 'Riverfolk');
+  assert.deepEqual(await box(page, 'Riverfolk').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ map', '+ something else'], 'a deck is an expansion of its own');
+  await save();
+  const deck = async () => { const g = await game(); return [g.setup.find((c) => c.label === 'Deck')?.options, g.boxes.at(-1).setup]; };
+  assert.deepEqual(await deck(), [['Standard', 'Exiles'], { Deck: ['Exiles'] }]);
+  // Renamed: the option too, and in the games recorded with it.
+  await db.query(`update public.plays set setup = '{"Deck":"Exiles"}' where id in (select id from public.plays where game_id = 'g-root' limit 1)`);
+  await page.reload();
+  await edit();
+  await open(page, 'Exiles');
+  await box(page, 'Exiles').locator('[data-box-field="name"]').fill('Exiles & Partisans');
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await shown()).Deck, ['Standard', '+ 1 from expansions']);
+  // An option that was already there becomes one of them when it's added as an expansion.
+  await page.locator('.setup-choice').last().locator('.setup-new').fill('Squires & Disciples');
+  await page.keyboard.press('Enter');
+  await page.fill('#exp-new', 'squires & disciples');
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await shown()).Deck, ['Standard', '+ 2 from expansions']);
+  assert.equal(await overflow(page), 0);
+  await save();
+  assert.deepEqual(await deck(), [['Standard', 'Exiles & Partisans', 'Squires & Disciples'], { Deck: ['Squires & Disciples'] }]);
+  assert.equal((await db.query(`select count(*)::int n from public.plays where setup ->> 'Deck' = 'Exiles & Partisans'`)).rows[0].n, 1);
+  // Taken off the list, it's no option any more.
+  await edit();
+  await open(page, 'Squires & Disciples');
+  await box(page, 'Squires & Disciples').locator('[data-action="box-remove"]').click();
+  await save();
+  assert.deepEqual(await deck(), [['Standard', 'Exiles & Partisans'], { Deck: ['Exiles & Partisans'] }]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('an expansion adds what the game itself has no choice of; taken off, what it added goes too; recording offers only what someone has', async () => {
+  await db.query(`update public.games set role_label = null, roles = '{}', setup = '[]', boxes = '[{"id":"xs","name":"Seafarers"}]' where id = 'g-root'`);
+  await db.query('update public.copies set expansions = null');
+  await db.value(ada.id, `select public.own_game('g-root')`);
+  page = await as(ada, '?db=test#mylibrary');
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  await open(page, 'Seafarers');
+  // Thought better of it: a choice without anything in it isn't saved.
+  await add(page, 'Seafarers', 'something else', 'Harbour');
+  await add(page, 'Seafarers', 'something else', 'Island', 'Pirate', 'Desert');
+  await add(page, 'Seafarers', 'faction', 'Sailors');
+  assert.deepEqual(await added(page, 'Seafarers'), { Faction: ['Sailors'], Island: ['Pirate', 'Desert'] });
+  assert.equal(await flat(box(page, 'Seafarers').locator('[data-action="box-remove"]')), 'Remove Seafarers and what it adds');
+  assert.equal(await overflow(page), 0);
+  const save = async () => {
+    await page.click('#game-save');
+    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  };
+  await save();
+  let now = await game();
+  assert.deepEqual([now.roles, now.setup], [['Sailors'], [{ label: 'Island', options: ['Pirate', 'Desert'] }]]);
+  assert.deepEqual(now.boxes, [{ id: 'xs', name: 'Seafarers', roles: ['Sailors'], setup: { Island: ['Pirate', 'Desert'] } }]);
+  // Nobody has it ticked: it's not offered, but can be put on the table.
+  await go(page, '#record');
+  await page.selectOption('#record-game', 'g-root');
+  const island = page.locator('[data-role="setup"][data-label="Island"]');
+  assert.deepEqual([await island.count(), await page.locator('[data-role="player-role"]').count()], [0, 0]);
+  assert.equal(await flat(page.locator('#expansion-picker')), 'Someone else’s expansion on the table? + Seafarers');
+  await page.click('[data-action="box-on-table"][data-id="Seafarers"]');
+  assert.deepEqual(await offered(page.locator('[data-role="player-role"]').first()), { Seafarers: ['Sailors'] });
+  assert.deepEqual(await offered(island), { Seafarers: ['Pirate', 'Desert'] });
+  // Off the list, with what it added.
+  await go(page, '#mylibrary');
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  await open(page, 'Seafarers');
+  await page.click('[data-action="box-remove"]');
+  await page.click('#setup-section > summary');
+  await page.click('[data-action="remove-setup-choice"]');
+  await save();
+  now = await game();
+  assert.deepEqual([now.roles, now.setup, now.boxes], [[], [], []]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('recording without a deck expansion at the table: the standard deck, nothing to pick; one put on the table is picked', async () => {
+  const deck = { id: 'xe', name: 'Exiles & Partisans', type: 'Decks', setup: { Deck: ['Exiles & Partisans'] } };
+  await root([...BOXES, deck], { cleo: ['Exiles & Partisans'] });
+  await db.query(`update public.games set setup = setup || '[{"label":"Deck","options":["Standard","Exiles & Partisans"]}]' where id = 'g-root'`);
+  page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#record-form');
+  await page.selectOption('#record-game', 'g-root');
+  const pick = page.locator('[data-role="setup"][data-label="Deck"]');
+  assert.deepEqual(await pick.locator('option').allTextContents(), ['Choose…', 'Standard', 'Exiles & Partisans'], 'Cleo has it');
+  assert.equal(await pick.locator('optgroup').count(), 0);
+  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+  }
+  assert.equal(await pick.count(), 0);
+  assert.equal(await page.locator('[data-role="setup"][data-label="Map"]').inputValue(), '', 'a map isn’t filled in, also with one to pick');
+  await page.click('.box-more summary'); // four of them: folded
+  await page.click('[data-action="box-on-table"][data-id="Exiles & Partisans"]');
+  assert.equal(await pick.inputValue(), 'Exiles & Partisans');
+  await pick.selectOption('');
+  const save = async () => {
+    await page.click('#record-form button[type=submit]');
+    await page.waitForSelector('#toast.show:has-text("Saved!")');
+    return (await db.query(`select id, setup, expansions from public.plays where game_id = 'g-root' order by created_at desc limit 1`)).rows[0];
+  };
+  // Again, without it.
+  await page.reload();
+  await page.waitForSelector('#record-form');
+  await page.selectOption('#record-game', 'g-root');
+  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+  }
+  await pickPlace(page, 'Ada', 1);
+  await pickPlace(page, 'Ben', 2);
+  const saved = await save();
+  assert.deepEqual([saved.setup, saved.expansions ?? []], [{ Deck: 'Standard' }, []]);
+  // A game recorded before without a word about the deck: opened and saved again, it still says nothing.
+  await db.query('update public.plays set setup = null where id = $1', [saved.id]).catch(() => db.query(`update public.plays set setup = '{}' where id = $1`, [saved.id]));
+  await page.reload();
+  await go(page, '#mygames');
+  const row = page.locator('.pf-game[data-accent="g-root"]').first();
+  await row.locator('summary').first().click();
+  await row.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await pick.count(), 1);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(500);
+  assert.deepEqual((await db.query('select setup from public.plays where id = $1', [saved.id])).rows[0].setup ?? {}, {});
   assert.deepEqual(page.errors, []);
 });
 
@@ -353,15 +524,14 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await page.fill('#exp-new', 'Homeland');
   await page.keyboard.press('Enter');
   await open(page, 'Homeland');
-  await opt(page, 'Homeland', 'Marsh').click();
-  await box(page, 'Homeland').locator('[data-action="box-new"][aria-label^="Another faction"]').click();
-  await page.keyboard.type('Knaves');
-  await page.keyboard.press('Enter');
+  await add(page, 'Homeland', 'map', 'Marsh');
+  await add(page, 'Homeland', 'faction', 'Knaves');
   assert.equal(await page.locator('#vote-note').isVisible(), false, 'only adding: nothing to ask');
   await open(page, 'Underworld');
-  await opt(page, 'Underworld', 'Lake').click();
+  await removeAdded(page, 'Underworld', 'Lake');
+  await page.locator('#vote-note').waitFor();
   assert.match(await flat(page.locator('#vote-note')), /^Goes to a vote: .*Expansions: add Homeland \(Knaves, Marsh\); Underworld: without Lake$/);
-  await opt(page, 'Underworld', 'Lake').click();
+  await add(page, 'Underworld', 'map', 'Lake');
   assert.equal(await page.locator('#vote-note').isVisible(), false);
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("Root updated.")');

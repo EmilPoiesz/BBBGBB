@@ -836,6 +836,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-tick.small .box-thumb, .box-group:not([data-type=""]) .box-thumb { width: 1.6rem; height: 1.6rem; border-radius: 6px; }
 .box-tick.small .lib-fallback, .box-group:not([data-type=""]) .lib-fallback { font-size: .58rem; }
 .box-more { margin: 0; }
+.box-more summary { cursor: pointer; }
+.box-more .link-btn { margin: .15rem .5rem .15rem 0; }
 #expansion-picker:empty { display: none; }
 #setup-picker + #expansion-picker > .box-more { margin-top: -.35rem; } /* goes with the lists above it */
 #boxes-needed:empty { display: none; }
@@ -866,9 +868,13 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:checked) { box-shadow: none; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
-.box-body .link-btn.danger { font-size: .85rem; color: var(--red); }
-.row-box { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; font-weight: 700; color: var(--muted); }
-.row-box:empty { display: none; }
+.box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
+/* What comes with an expansion: only counted under the game's own lists, and changed under Expansions */
+.exp-list li[data-box]:not([data-box=""]), .from-boxes:empty, .setup-choice:has(li[data-box]:not([data-box=""])) [data-action="remove-setup-choice"] { display: none; }
+.plus-body > .from-boxes, .setup-choice .from-boxes { margin: 0; }
+.setup-choice .from-boxes { padding-left: .9rem; }
+.box-adds .link-btn { font-size: .88rem; }
+.box-adds { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; }
 /* Things to add in the game dialog: a small + in front of each heading (a − while it's open), and slim fields under it */
 .plus-list { display: grid; gap: .15rem; }
 .plus-section > summary { display: flex; align-items: center; gap: .5rem; min-height: 2rem; list-style: none; cursor: pointer; font-weight: 700; font-size: .9rem; }

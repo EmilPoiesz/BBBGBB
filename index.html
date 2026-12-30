@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-30.84">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-30.85">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-30.84",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.84",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.84",
-        "./js/config.js": "./js/config.js?v=2026-12-30.84",
-        "./js/db.js": "./js/db.js?v=2026-12-30.84",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.84"
+        "./js/store.js": "./js/store.js?v=2026-12-30.85",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.85",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.85",
+        "./js/config.js": "./js/config.js?v=2026-12-30.85",
+        "./js/db.js": "./js/db.js?v=2026-12-30.85",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.85"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-30.84"></script>
+  <script type="module" src="js/app.js?v=2026-12-30.85"></script>
 </head>
 <body>
   <header class="site-header">
@@ -141,9 +141,10 @@
         <details class="plus-section board-only" id="roles-section">
           <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
           <div class="plus-body">
-            <p>What each player picks, like the factions in Root.</p>
+            <p>What each player picks, like the factions in Root. Those from an expansion go under Expansions.</p>
             <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
             <ul class="exp-list" id="role-list"></ul>
+            <p class="muted small from-boxes"></p>
             <div class="inline-add">
               <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
               <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
@@ -153,7 +154,7 @@
         <details class="plus-section" id="setup-section">
           <summary><span class="plus" aria-hidden="true"></span><span>Game setup <em>map, variant…</em><span class="sum-count" data-count="setup"></span></span></summary>
           <div class="plus-body">
-            <p>Picked once per game, like the map in Root.</p>
+            <p>Picked once per game, like the map in Root. Those from an expansion go under Expansions.</p>
             <div id="setup-list" class="setup-list"></div>
             <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
           </div>
