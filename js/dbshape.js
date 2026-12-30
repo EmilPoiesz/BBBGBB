@@ -12,7 +12,7 @@ export const TABLES = {
   roster: { tournament_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   games: {
     id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
-    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', low_wins: 'bool', scenario_label: 'text',
+    decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', scores_points: 'bool', low_wins: 'bool', scenario_label: 'text',
     scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb', pictures: 'jsonb',
     expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
@@ -34,7 +34,7 @@ export const TABLES = {
 // Library fields that map one-to-one onto a games column; true-or-absent flags; and the rest handled by hand.
 const GAME_COLUMNS = {
   name: 'name', family: 'family', minPlayers: 'min_players', maxPlayers: 'max_players', playTime: 'play_time',
-  decks: 'decks', teamSize: 'team_size', sides: 'sides', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
+  decks: 'decks', teamSize: 'team_size', sides: 'sides', scoresPoints: 'scores_points', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
   scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', boxes: 'boxes', pictures: 'pictures', expansions: 'expansions',
   image: 'image', imageCredit: 'image_credit', notes: 'notes',
 };
@@ -122,7 +122,7 @@ export function withHouseRules(game, rules) {
   }
   return mine;
 }
-const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
+const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['scoresPoints', 'lowWins'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
 const containsAll = (list, part) => part.every((x) => list.includes(x));
 /** Everything in one expansion still in the other? (Its name, type, picture and players as they were; its lists may have grown.) */
 const boxHolds = (now, was) =>

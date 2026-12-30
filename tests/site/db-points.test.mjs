@@ -1,4 +1,4 @@
-// The site on the shared database: points in a recorded game (the places follow, unless someone won another way), games
+// The site on the shared database: points in a game that scores them (the places follow, unless someone won another way), games
 // with two sides, and games that can beat everyone. (Shared setup: helpers/site-db.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,11 +41,25 @@ async function rules(page, game, fill) {
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
 }
 
-test('points: type them and the places follow, ties too; they’re saved, shown, and asked for again next time', async () => {
+/** Say that a game scores points, before the site loads. */
+const scoring = (...ids) => db.query('update public.games set scores_points = true where id = any ($1)', [ids]);
+
+test('points: said once on the game; then everyone has a box for theirs, and the places follow, ties too', async () => {
   const page = await as(ada, '?db=test#home');
   await record(page, 'Azul', ['Ben', 'Cleo']);
-  assert.equal(await page.locator('.points-in').count(), 0, 'not unless you want them');
-  await page.locator('[data-role="points-on"]').check();
+  assert.equal(await page.locator('.points-in').count(), 0, 'the game doesn’t say so');
+  await go(page, '#mylibrary');
+  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Azul' }) }).locator('[data-action="edit-game"]').click();
+  const low = page.locator('#game-form [name="lowWins"]');
+  assert.equal(await low.isVisible(), false, 'only for a game with points');
+  await page.locator('#game-form [name="scoresPoints"]').check();
+  assert.equal(await low.isVisible(), true);
+  assert.equal(await overflow(page), 0);
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  assert.deepEqual((await db.query(`select scores_points, low_wins from public.games where id = 'g-azul'`)).rows, [{ scores_points: true, low_wins: false }]);
+  await record(page, 'Azul', []); // still with Ben and Cleo
+  assert.equal(await page.locator('.points-in').count(), 3);
   assert.match(await status(page), /Type the points of Ada, Ben & Cleo, or pick a place/);
   await points(page, 'Ada').fill('41');
   await points(page, 'Ben').fill('67');
@@ -62,15 +76,49 @@ test('points: type them and the places follow, ties too; they’re saved, shown,
   await page.locator('.pf-games details summary').first().click();
   assert.match(await page.locator('.pf-games .result-list').first().innerText(), /Ben\s+67 points/);
   assert.doesNotMatch(await page.locator('.pf-game-more').first().innerText(), /\bFor\b|tournament/, 'for none: nothing about it');
+  assert.deepEqual(page.errors, []);
+});
+
+test('points are optional: places alone will do, with nothing to explain; a co-op game’s score is there when it scores points', async () => {
+  await scoring('g-azul');
+  const page = await as(ada, '?db=test#home');
+  await record(page, 'Azul', ['Ben', 'Cleo']);
+  for (const [name, place] of [['Ada', 2], ['Ben', 1], ['Cleo', 3]]) await tapPlace(page, name, place);
+  assert.equal(await status(page), 'Ben takes the win!');
+  assert.equal((await page.locator('#points-note').innerText()).trim(), '');
+  await tapPlace(page, 'Ada', 1);
+  assert.equal(await status(page), 'Ada & Ben share the win!');
+  await tapPlace(page, 'Ada', 2);
+  await save(page);
+  assert.deepEqual((await latest()).results, { Ada: [2, null, null], Ben: [1, null, null], Cleo: [3, null, null] });
+  // Noted later: the places stay as they were picked.
+  await go(page, '#mygames');
+  const played = page.locator('.pf-game[data-accent="g-azul"]').first();
+  await played.locator('summary').first().click();
+  await played.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  await points(page, 'Ada').fill('40');
+  assert.deepEqual(await places(page), { Ada: 2, Ben: 1, Cleo: 3 });
+  await save(page);
+  assert.deepEqual((await latest()).results.Ada, [2, 40, null]);
+
+  await db.query(`update public.games set coop = true where id = 'g-azul'`);
+  await page.reload();
   await record(page, 'Azul', []);
-  assert.equal(await page.locator('[data-role="points-on"]').isChecked(), true, 'as last time');
+  assert.equal(await page.locator('[name="coop-score"]').count(), 1);
+  assert.equal(await page.locator('.points-in').count(), 0);
+  await db.query(`update public.games set scores_points = null where id = 'g-azul'`);
+  await page.reload();
+  await record(page, 'Azul', []);
+  assert.equal(await page.locator('[name="coop-won"]').count(), 2);
+  assert.equal(await page.locator('[name="coop-score"]').count(), 0);
   assert.deepEqual(page.errors, []);
 });
 
 test('points: someone who won another way is put 1st by hand, with how; the rest go by their points, and editing keeps it', async () => {
+  await scoring('g-azul');
   const page = await as(ada, '?db=test#home');
   await record(page, 'Azul', ['Ben', 'Cleo']);
-  await page.locator('[data-role="points-on"]').check();
   for (const [name, n] of [['Ada', '34'], ['Ben', '12'], ['Cleo', '20']]) await points(page, name).fill(n);
   await tapPlace(page, 'Ben', 1);
   assert.deepEqual(await places(page), { Ada: 2, Ben: 1, Cleo: 3 });
@@ -99,9 +147,9 @@ test('points: someone who won another way is put 1st by hand, with how; the rest
 });
 
 test('points: a coalition shares the win, and whoever has no points gets a place by hand', async () => {
+  await scoring('g-root');
   const page = await as(ada, '?db=test#home');
   await record(page, 'Root', ['Ben', 'Cleo']);
-  await page.locator('[data-role="points-on"]').check();
   await points(page, 'Ada').fill('30');
   await points(page, 'Cleo').fill('22');
   assert.match(await status(page), /Type the points of Ben, or pick a place/);
@@ -115,9 +163,9 @@ test('points: a coalition shares the win, and whoever has no points gets a place
 });
 
 test('points: in a team game they’re the team’s; where the lowest win, and only the winner is noted, the winner follows too', async () => {
+  await scoring('g-pairs');
   const page = await as(ada, '?db=test#home');
   await record(page, 'Pairs Game', ['Ben', 'Cleo', 'Dev']);
-  await page.locator('[data-role="points-on"]').check();
   for (const [name, team] of [['Ada', 'A'], ['Ben', 'B'], ['Cleo', 'B'], ['Dev', 'A']]) await tapPlace(page, name, team);
   assert.equal(await page.locator('#place-grid .points-in').count(), 0);
   await page.locator('.team-row[data-team="A"] .points-in').fill('8');
@@ -126,11 +174,11 @@ test('points: in a team game they’re the team’s; where the lowest win, and o
   await save(page);
   assert.deepEqual((await latest()).results, { Ada: [2, 8, 'A'], Ben: [1, 10, 'B'], Cleo: [1, 10, 'B'], Dev: [2, 8, 'A'] });
   await rules(page, 'Wingspan', async (r) => {
-    await r.locator('[name="lowWins"]').check();
+    await page.locator('#game-form [name="scoresPoints"]').check();
+    await page.locator('#game-form [name="lowWins"]').check();
     await r.locator('[name="winnerOnly"]').check();
   });
   await record(page, 'Wingspan', []); // still with Ben, Cleo and Dev
-  await page.locator('[data-role="points-on"]').check();
   for (const [name, n] of [['Ada', '9'], ['Ben', '4'], ['Cleo', '7']]) await points(page, name).fill(n);
   assert.match(await status(page), /Type everyone’s points, or tap who won/);
   await points(page, 'Dev').fill('11');
@@ -212,6 +260,7 @@ test('everyone can lose: nobody won, so no places and no leaderboard; in your st
 });
 
 test('a game’s edit history: folded under when it was played, with who changed what; without the database’s history, when it last changed', async () => {
+  await scoring('g-azul');
   const page = await as(ada, '?db=test#home');
   await record(page, 'Azul', ['Ben', 'Cleo']);
   for (const [name, place] of [['Ada', 1], ['Ben', 2], ['Cleo', 3]]) await tapPlace(page, name, place);
@@ -230,7 +279,6 @@ test('a game’s edit history: folded under when it was played, with who changed
   await page.waitForSelector('#record-form');
   await tapPlace(page, 'Ada', 2);
   await tapPlace(page, 'Ben', 1);
-  await page.locator('[data-role="points-on"]').check();
   await points(page, 'Ben').fill('0');
   await page.fill('[name="notes"]', 'Counted again');
   await save(page);

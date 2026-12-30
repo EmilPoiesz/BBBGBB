@@ -106,6 +106,8 @@ test('on a game others have too: lowest points win and everyone can lose take a 
   const was = { id: 'g', name: 'X' };
   assert.deepEqual(splitFacts(was, { ...was, sides: ['Good', 'Evil'] }), { missing: { sides: ['Good', 'Evil'] }, changes: {}, keep: [] });
   assert.deepEqual(splitFacts(was, { ...was, lowWins: true }).changes, { low_wins: true });
+  assert.deepEqual(splitFacts(was, { ...was, scoresPoints: true }), { missing: { scores_points: true }, changes: {}, keep: [] }, 'that it scores points: fills it in');
+  assert.deepEqual(splitFacts({ ...was, scoresPoints: true, lowWins: true }, was).changes, { scores_points: null, low_wins: false });
   assert.deepEqual(splitFacts(was, { ...was, canLose: true, sides: ['Good', 'Evil'] }).changes, { can_lose: true, sides: ['Good', 'Evil'] }, 'how it’s played goes together');
 });
 
@@ -142,4 +144,28 @@ test('a backup from before this migration can still be restored', async () => {
   const after = await db.rows(['games', 'plays']);
   assert.equal(after.games.length, rows.games.length);
   assert.ok(after.games.every((g) => g.can_lose === false && g.sides === null) && after.plays.every((p) => p.nobody_won === false));
+});
+
+test('that a game scores points: anyone who has it may say so, taking it off takes a vote; games that had points before do', async () => {
+  const { db } = await withAda();
+  const ben = await db.login();
+  await db.link(ben, 'Ben');
+  const now = async () => Object.fromEntries((await db.query('select id, scores_points from public.games')).rows.map((g) => [g.id, g.scores_points]));
+  await db.query(`update public.games set created_by = null where id = 'g-azul'`);
+  const set = (v) => db.as(ben, `update public.games set scores_points = $1 where id = 'g-azul'`, [v]);
+  await set(true);
+  await assert.rejects(set(null), /takes a vote/);
+  await assert.rejects(db.query(`update public.games set scores_points = false where id = 'g-azul'`), /check constraint/);
+  await db.value(ben, `select public.propose_change('g-azul', '{"scores_points": null}')`);
+  assert.deepEqual((await db.query('select changes from public.game_changes order by id desc limit 1')).rows, [{ changes: { scores_points: null } }]);
+  // The migration, on a database with games that had points.
+  await db.query('update public.games set scores_points = null');
+  await db.query(`update public.games set low_wins = true where id = 'g-wing'`);
+  await db.query(`update public.results set score = 12 where play_id = (select id from public.plays where game_id = 'g-root' order by id limit 1)`);
+  const sql = readFileSync(join(REPO, 'supabase/migrations/20261231000026_scores_points.sql'), 'utf8');
+  await db.exec(sql);
+  const after = await now();
+  assert.deepEqual(Object.keys(after).filter((id) => after[id]).sort(), ['g-cab', 'g-root', 'g-wing'], 'one played alone with a score, too');
+  await db.exec(sql);
+  assert.deepEqual(await now(), after, 'running it again changes nothing');
 });

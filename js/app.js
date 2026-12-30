@@ -2322,9 +2322,8 @@ function newDraft(previous) {
     picks: {}, // playerId → what they picked for that role, a list of names (the Vagabond's character)
     turnsOn: false, // note turn order for this game?
     turnOrder: [], // players in the order they took their turns (first to play first)
-    pointsOn: false, // type everyone's points? Then the places follow from them
-    scores: {}, // playerId (or in a team game the team) → the points typed
-    picked: {}, // points on: playerId (or team) → place picked by hand, whatever the points say
+    scores: {}, // in a game that scores points: playerId (or in a team game the team) → the points typed; the places follow
+    picked: {}, // the same games: playerId (or team) → place picked by hand, whatever the points say
     winnersPicked: false, // the same for games where only the winner is noted: who won was picked by hand
     wonBy: '', // how, when it wasn't on points: "4 mermaids"
     nobodyWon: false, // games that can beat everyone: they did
@@ -2467,8 +2466,10 @@ function placeCount() {
 /** A game that can beat everyone: "Nobody won" can be ticked. (An edited one that nobody won stays so.) */
 const draftCanLose = () => !draftIsCoop() && (gameById(draft.gameId)?.canLose === true || Boolean(state.editingRecord?.nobodyWon && draft.gameId === state.editingRecord.gameId));
 const draftNobodyWon = () => draftCanLose() && draft.nobodyWon;
-/** Points can be typed in any game against each other. (Co-op games have their team score.) */
-const draftPoints = () => draft.pointsOn && !draftIsCoop();
+/** Does this game score points? It says so on the game. (An edited one that had them keeps them.) */
+const draftHasPoints = () => gameById(draft.gameId)?.scoresPoints === true || Boolean(state.editingRecord?.hadPoints && draft.gameId === state.editingRecord.gameId);
+/** Then there's a box for everyone's, to fill in or not. (Co-op games have their team score.) */
+const draftPoints = () => draftHasPoints() && !draftIsCoop();
 /** Is only who won noted, not every place? Then the winner is ticked: "losers unranked" games, and games with two sides. */
 const draftPicksWinner = () => draftWinnerOnly() || Boolean(draftSides());
 /** Who the points and places are for: the players, or in a team game the teams with someone in them. */
@@ -2490,7 +2491,7 @@ function draftWinnerIds() {
   if (draftPicksWinner()) return draftIds().filter((id) => (teams ? draft.teamWinners : draft.winners).includes(id));
   return draftIds().filter((id) => (teams ? draft.teamPlaces : draft.places)[id] === 1);
 }
-/** With points on, the places (or who won) follow from them, except what's been picked by hand. */
+/** In a game with points, the places (or who won) follow from them, except what's been picked by hand. */
 function applyPoints() {
   if (!draftPoints() || draftNobodyWon()) return;
   const ids = draftIds();
@@ -2508,6 +2509,7 @@ function applyPoints() {
 /** Who won without having the best points (four mermaids, dominance, a coalition), once the form is complete. */
 function wonAnotherWay() {
   if (!draftPoints() || draftNobodyWon() || !checkPlaces().results) return [];
+  if (!Object.keys(draftScores()).length && !draft.wonBy) return []; // no points filled in: nothing to explain
   const places = placesOnPoints();
   return draftWinnerIds().filter((id) => places[id] !== 1);
 }
@@ -2637,7 +2639,6 @@ function renderRecord(root) {
         <legend id="places-legend">Finishing places</legend>
         <div id="coop-result"></div>
         <div class="rec-toggles" id="rec-toggles">
-          <label class="turn-toggle"><input type="checkbox" data-role="points-on" ${draft.pointsOn ? 'checked' : ''}><span>Points <em>they set the places</em></span></label>
           <label class="turn-toggle"><input type="checkbox" data-role="turns-on" ${draft.turnsOn ? 'checked' : ''}><span>Turn order <em>who went first</em></span></label>
         </div>
         <div class="turn-box" id="turn-box" hidden>
@@ -2699,14 +2700,12 @@ function renderRecord(root) {
       draft.teamPlaces = {};
       draft.winners = [];
       draft.teamWinners = [];
-      draft.pointsOn = usedPoints(value);
       draft.scores = {};
       draft.picked = {};
       draft.winnersPicked = false;
       draft.wonBy = '';
       draft.nobodyWon = false;
       $('[data-role="turns-on"]').checked = draft.turnsOn;
-      $('[data-role="points-on"]').checked = draft.pointsOn;
       renderScenarioPicker();
       renderPlaceGrid(); // its player limit can change the places, and its roles the pickers
     }
@@ -2757,16 +2756,6 @@ function renderRecord(root) {
       renderScenarioPicker();
       $('#record-error').textContent = '';
       updatePlaces();
-      return;
-    }
-    if (t.dataset.role === 'points-on') {
-      draft.pointsOn = t.checked;
-      if (t.checked) {
-        draft.picked = { ...(draftTeamSize() ? draft.teamPlaces : draft.places) }; // what's been picked already stays
-        draft.winnersPicked = draftWinnerIds().length > 0;
-      }
-      renderPlaceGrid();
-      if (t.checked) $('#record-form .points-in')?.focus();
       return;
     }
     if (t.dataset.role === 'nobody-won') {
@@ -2872,7 +2861,7 @@ function renderRecord(root) {
   });
   bindTurnList($('#turn-list', root));
 }
-/** Someone's place (or a team's), tapped. With points on it stays, and the others move over. */
+/** Someone's place (or a team's), tapped. In a game with points it stays, and the others move over. */
 function pickPlace(places, id, place) {
   places[id] = place;
   if (!draftPoints()) return;
@@ -3064,7 +3053,7 @@ function renderPlaceGrid() {
 
 /** A team's colour, by its letter; the two sides have the first two. */
 const teamClass = (team) => `team-${teamName(team) === team ? 'AB'[Math.max(0, (draftSides() ?? []).indexOf(team))] : team}`;
-/** With points on: the box for a player's (or a team's) points. */
+/** In a game with points: the box for a player's (or a team's). */
 const pointsInHTML = (id, name) =>
   draftPoints()
     ? `<input type="number" step="any" class="points-in" data-role="points" data-id="${esc(id)}" value="${esc(draft.scores[id] ?? '')}" placeholder="Points" aria-label="${esc(name)}’s points">`
@@ -3132,7 +3121,7 @@ function renderCoopResult() {
       <label><input type="radio" name="coop-won" value="won" ${draft.coopWon === true ? 'checked' : ''}><span>${alone ? 'Won' : 'Won together'}</span></label>
       <label><input type="radio" name="coop-won" value="lost" ${draft.coopWon === false ? 'checked' : ''}><span>Lost</span></label>
     </div>
-    <label class="field coop-score"><span>${alone ? 'Score' : 'Team score'} <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>
+    ${draftHasPoints() ? `<label class="field coop-score"><span>${alone ? 'Score' : 'Team score'} <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>` : ''}
   </div>`;
 }
 
@@ -3486,12 +3475,7 @@ function usedTurnOrder(gameId) {
   return Boolean(last?.results.some((r) => r.turn));
 }
 
-/** Were points noted the last time this game was played? Then type them again by default. */
-function usedPoints(gameId) {
-  const last = sortGames(state.data.games.filter((g) => g.gameId === gameId)).at(-1);
-  return Boolean(last && (last.wonBy || last.results.some((r) => r.score != null)));
-}
-/** Under the places, with points on: how someone won if it wasn't on points, and back to what the points say. */
+/** Under the places, in a game with points: how someone won if it wasn't on points, and back to what the points say. */
 function renderPointsNote() {
   const box = $('#points-note');
   const who = wonAnotherWay();
@@ -3689,6 +3673,7 @@ function editResult(id) {
     teams: game.results.some((r) => r.team && teamName(r.team) !== r.team),
     sides: recordedSides(game),
     nobodyWon: Boolean(game.nobodyWon),
+    hadPoints: Boolean(game.wonBy || game.coop?.score != null || game.results.some((r) => r.score != null)),
     winnerOnly: Boolean(game.winnerOnly),
     gameId: game.gameId,
   };
@@ -3741,7 +3726,6 @@ function recordedPoints(game) {
   const low = gameById(game.gameId)?.lowWins === true;
   const best = placesFromPoints(ids, scores, {}, low);
   return {
-    pointsOn: Boolean(game.wonBy || Object.keys(scores).length),
     scores,
     picked: game.winnerOnly || game.nobodyWon ? {} : pickedPlaces(ids, scores, places, low),
     winnersPicked: ids.some((id) => (places[id] === 1) !== (best[id] === 1)),
@@ -5029,7 +5013,6 @@ function updateSectionCounts() {
     form.elements.twoSides.checked && 'two sides',
     form.elements.winnerOnly.checked && 'losers unranked',
     form.elements.canLose.checked && 'everyone can lose',
-    form.elements.lowWins.checked && 'lowest points win',
   ].filter(Boolean);
   const texts = {
     rules: rules.length ? ` · ${rules.join(', ')}` : '',
@@ -5918,6 +5901,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
   form.elements.teams.checked = teamSizeOf(game) > 0;
   form.elements.winnerOnly.checked = game?.winnerOnly === true;
   form.elements.canLose.checked = game?.canLose === true;
+  form.elements.scoresPoints.checked = game?.scoresPoints === true;
   form.elements.lowWins.checked = game?.lowWins === true;
   form.elements.twoSides.checked = Boolean(sidesOf(game));
   [form.elements.sideA.value, form.elements.sideB.value] = sidesOf(game) ?? ['', ''];
@@ -5993,7 +5977,7 @@ function openGameDialog(id = null, kind = 'board', owner = null, { suggest = fal
 /** What a detail of a game is called, by its column. (A picture's credit goes with the picture.) */
 const FACT_NAMES = {
   name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
-  coop: 'Cooperative', team_size: 'Players per team', sides: 'Two sides', winner_only: 'Losers unranked', can_lose: 'Everyone can lose', low_wins: 'Lowest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
+  coop: 'Cooperative', team_size: 'Players per team', sides: 'Two sides', winner_only: 'Losers unranked', can_lose: 'Everyone can lose', scores_points: 'Scores points', low_wins: 'Lowest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
   role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', boxes: 'Expansions', pictures: 'Pictures', image: 'Picture', image_credit: 'Picture by', notes: 'Notes',
 };
 /** What changes in a game's expansions: "add Homeland (Lilypad Diaspora, Marsh)", "Underworld: remove Lake, new picture". */
@@ -6029,7 +6013,7 @@ function boxChangesHTML(from, to) {
 /** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
 function changeListHTML(changes, was) {
   const text = (col, v) => {
-    if (typeof v === 'boolean') return v ? 'yes' : 'no';
+    if (typeof v === 'boolean' || col === 'scores_points') return v ? 'yes' : 'no';
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
     if (col === 'play_time') return `${v} min`;
     if (col === 'sides') return v.join(' vs ');
@@ -6280,7 +6264,8 @@ function readGameDialog() {
     sides: f.twoSides.checked ? [f.sideA.value.trim() || 'Side 1', f.sideB.value.trim() || 'Side 2'] : undefined,
     winnerOnly: f.winnerOnly.checked ? true : undefined,
     canLose: f.canLose.checked ? true : undefined,
-    lowWins: f.lowWins.checked ? true : undefined,
+    scoresPoints: f.scoresPoints.checked ? true : undefined,
+    lowWins: f.scoresPoints.checked && f.lowWins.checked ? true : undefined,
     color: dialogColor || undefined, // picked; none: the box's own
     scenarioCount: num(f.scenarioCount),
     scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',

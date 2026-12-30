@@ -264,7 +264,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await page.fill('#game-form [name="notes"]', '');
   await page.fill('#game-form [name="maxPlayers"]', '7');
   await page.fill('#game-form [name="decks"]', '2');
-  await page.locator('#rules-section summary').click();
+  await page.locator('#game-form [name="scoresPoints"]').check();
   await page.locator('#game-form [name="lowWins"]').check();
   await page.click('#color-options label[title="#1f9e89"]');
   await page.waitForTimeout(50);
@@ -299,8 +299,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await page.fill('#game-form [name="notes"]', 'Twos are high');
   await page.fill('#game-form [name="maxPlayers"]', '6');
   await page.fill('#game-form [name="decks"]', '1');
-  await page.locator('#rules-section summary').click();
-  await page.locator('#game-form [name="lowWins"]').uncheck();
+  await page.locator('#game-form [name="scoresPoints"]').uncheck(); // the lowest wins no more either
   await page.locator('#color-options label').first().click();
   await saveDialog(page);
   assert.deepEqual((await db.query(`select house_rules from public.copies where game_id = 'g-pres'`)).rows, [{ house_rules: null }]);
