@@ -124,9 +124,9 @@ export function withHouseRules(game, rules) {
 }
 const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
 const containsAll = (list, part) => part.every((x) => list.includes(x));
-/** Everything in one expansion still in the other? (Its name, picture and players as they were; its lists may have grown.) */
+/** Everything in one expansion still in the other? (Its name, type, picture and players as they were; its lists may have grown.) */
 const boxHolds = (now, was) =>
-  ['id', 'name', 'image', 'credit', 'players'].every((k) => !has(was[k]) || was[k] === now[k]) &&
+  ['id', 'name', 'type', 'image', 'credit', 'players'].every((k) => !has(was[k]) || was[k] === now[k]) &&
   containsAll(now.roles ?? [], was.roles ?? []) &&
   Object.entries(was.setup ?? {}).every(([label, options]) => containsAll(now.setup?.[label] ?? [], options));
 /** Expansions only added to, and roles and setup options that only came with an expansion: those fill in what's missing

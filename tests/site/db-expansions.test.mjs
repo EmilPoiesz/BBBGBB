@@ -56,11 +56,11 @@ test('editing a game: each expansion with its picture and what it adds, one open
   // Another one folds the first; what comes with the first isn't offered here.
   await open(page, 'Underworld');
   assert.equal(await page.locator('.box-item[open]').count(), 1);
-  assert.deepEqual(await box(page, 'Underworld').locator('.box-body .owner-opt').allInnerTexts(), ['Marquise de Cat', 'Eyrie', 'Underground Duchy', 'Lilypad Diaspora', 'Autumn', 'Lake', 'Marsh']);
+  assert.deepEqual(await box(page, 'Underworld').locator('.box-body .owner-opt:has([data-box-adds])').allInnerTexts(), ['Marquise de Cat', 'Eyrie', 'Underground Duchy', 'Lilypad Diaspora', 'Autumn', 'Lake', 'Marsh']);
   await opt(page, 'Underworld', 'Underground Duchy').click();
   await opt(page, 'Underworld', 'Lake').click();
   // One that isn't on the game's list yet.
-  await box(page, 'Underworld').locator('[data-action="box-new"]').first().click();
+  await box(page, 'Underworld').locator('[data-action="box-new"][aria-label^="Another faction"]').click();
   await page.keyboard.type('Corvid Conspiracy');
   await page.keyboard.press('Enter');
   assert.equal(await flat(box(page, 'Underworld').locator('summary small')), '2 factions · 1 map');
@@ -144,6 +144,84 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   await page.selectOption('#record-game', 'g-root');
   const factions = await offered(page.locator('#place-grid [data-role="player-role"]').first());
   assert.deepEqual(Object.keys(factions).slice(0, 3), ['Root', 'Homeland', 'Riverfolk']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('types: decks, hirelings… under their own heading, set by a tap or by dragging; on the card and when recording too', async () => {
+  const deck = { id: 'xe', name: 'Exiles & Partisans', setup: { Deck: ['Exiles & Partisans'] } };
+  const all = [...BOXES, deck, { id: 'x1', name: 'Riverfolk Hirelings' }, { id: 'x2', name: 'Marauder Hirelings' }];
+  await root(all, { ada: all.map((b) => b.name) });
+  await db.query(`update public.games set setup = setup || '[{"label":"Deck","options":["Standard","Exiles & Partisans"]}]' where id = 'g-root'`);
+  page = await as(ada, '?db=test#mylibrary');
+  assert.deepEqual(await card(page).locator('.exp-line > .exp-label').allTextContents(), ['Expansions']);
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  /** The list as it reads: { heading: [names] }. */
+  const list = () => page.locator('.box-group').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.querySelector('h4')?.textContent.trim() ?? '', [...el.querySelectorAll('strong')].map((x) => x.textContent)])));
+  const type = (name, text) => box(page, name).locator('.owner-opt:has([data-box-type])', { hasText: text }).click();
+  assert.deepEqual(Object.keys(await list()), [''], 'no types yet: no headings');
+  await open(page, 'Exiles & Partisans');
+  await type('Exiles & Partisans', 'Decks');
+  await open(page, 'Marauder Hirelings');
+  await box(page, 'Marauder Hirelings').locator('[data-action="box-new"][aria-label^="Another type"]').click();
+  await page.keyboard.type('Hirelings');
+  await page.keyboard.press('Enter');
+  assert.equal(await box(page, 'Marauder Hirelings').locator('[data-box-type]:checked').inputValue(), 'Hirelings');
+  assert.deepEqual(await list(), { Main: ['Riverfolk', 'Underworld', 'Homeland', 'Riverfolk Hirelings'], Decks: ['Exiles & Partisans'], Hirelings: ['Marauder Hirelings'] });
+  await box(page, 'Marauder Hirelings').locator('> summary').click(); // folded again
+  // Dragged under another heading, it's that type; the arrow keys go on to the next one too.
+  const drag = async (from, to, dy) => {
+    await from.scrollIntoViewIfNeeded();
+    const [a, b] = [await from.boundingBox(), await to.boundingBox()];
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + a.width / 2, b.y + b.height / 2 + dy, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('.dragging'));
+  };
+  const grip = (name) => box(page, name).locator('.box-grip');
+  await drag(grip('Riverfolk Hirelings'), grip('Marauder Hirelings'), 12);
+  assert.deepEqual(await list(), { Main: ['Riverfolk', 'Underworld', 'Homeland'], Decks: ['Exiles & Partisans'], Hirelings: ['Marauder Hirelings', 'Riverfolk Hirelings'] });
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  assert.deepEqual((await list()).Decks, ['Exiles & Partisans', 'Riverfolk Hirelings']);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual((await list()).Hirelings, ['Riverfolk Hirelings', 'Marauder Hirelings']);
+  // A heading takes its own along.
+  await drag(page.locator('.box-group[data-type="Hirelings"] .group-grip'), page.locator('.box-group[data-type="Decks"] h4'), -4);
+  assert.deepEqual(Object.keys(await list()), ['Main', 'Hirelings', 'Decks']);
+  assert.deepEqual(await page.locator('#own-box-options .type-label').allTextContents(), ['Main', 'Hirelings', 'Decks']);
+  assert.equal(await page.locator('.box-item[open]').count(), 0);
+  assert.equal(await overflow(page), 0);
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#toast.show:has-text("Root updated.")');
+  assert.deepEqual((await game()).boxes, [...BOXES, { ...all[4], type: 'Hirelings' }, { ...all[5], type: 'Hirelings' }, { ...deck, type: 'Decks' }]);
+  assert.deepEqual(await card(page).locator('.exp-line').evaluateAll((els) => els.map((el) => [el.querySelector('.exp-label').textContent, el.querySelectorAll('li').length])), [['Expansions', 3], ['Hirelings', 2], ['Decks', 1]]);
+  assert.equal(await overflow(page), 0);
+  // Recording: the hirelings to tick, under their heading; the deck is one to pick, and then says it all.
+  await go(page, '#record');
+  await page.selectOption('#record-game', 'g-root');
+  assert.deepEqual(await page.locator('#expansion-picker .type-label').allTextContents(), ['Hirelings']);
+  assert.deepEqual(await page.locator('[data-role="expansion"]').evaluateAll((els) => els.map((el) => el.value)), ['Riverfolk Hirelings', 'Marauder Hirelings']);
+  assert.deepEqual(await page.locator('#expansion-picker .box-tick > span:last-child').allInnerTexts(), ['Riverfolk', 'Marauder'], 'the heading says the rest');
+  await page.locator('#expansion-picker .box-tick', { hasText: 'Marauder' }).click();
+  await page.locator('[data-role="setup"][data-label="Map"]').selectOption('Lake');
+  await page.locator('[data-role="setup"][data-label="Deck"]').selectOption('Exiles & Partisans');
+  assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Underworld.');
+  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
+    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.sat-out').click();
+  }
+  await pickPlace(page, 'Ada', 1);
+  await pickPlace(page, 'Ben', 2);
+  assert.equal(await overflow(page), 0);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show:has-text("Saved!")');
+  assert.deepEqual((await db.query(`select expansions from public.plays where game_id = 'g-root' order by created_at desc limit 1`)).rows[0].expansions, ['Underworld', 'Marauder Hirelings', 'Exiles & Partisans']);
+  await go(page, '#mygames');
+  const row = page.locator('.pf-game[data-accent="g-root"]').first();
+  await row.locator('summary').first().click();
+  assert.deepEqual(await row.locator('.chip.exp').allTextContents(), ['Underworld', 'Marauder Hirelings']);
   assert.deepEqual(page.errors, []);
 });
 
@@ -276,7 +354,7 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await page.keyboard.press('Enter');
   await open(page, 'Homeland');
   await opt(page, 'Homeland', 'Marsh').click();
-  await box(page, 'Homeland').locator('[data-action="box-new"]').first().click();
+  await box(page, 'Homeland').locator('[data-action="box-new"][aria-label^="Another faction"]').click();
   await page.keyboard.type('Knaves');
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('#vote-note').isVisible(), false, 'only adding: nothing to ask');

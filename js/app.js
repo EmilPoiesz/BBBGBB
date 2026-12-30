@@ -348,7 +348,7 @@ function personalOf(game, person = shelfOwner()) {
 const shelfOwner = () => (['library', 'mylibrary'].includes(state.view) && state.libOwner) || myPerson();
 const expansionsOf = (game) => personalOf(game).expansions ?? [];
 const rolesOf = (game) => game?.roles ?? [];
-/* Expansions. A game knows them, the same for everyone who has it (`boxes`: [{ id, name, image, credit, roles, setup,
+/* Expansions. A game knows them, the same for everyone who has it (`boxes`: [{ id, name, type, image, credit, roles, setup,
    players }]), with what each adds: roles and setup options by name, and for how many players it is then. What's in no
    expansion comes with the game itself. Which ones you own is on your copy (expansionsOf), by name. */
 /** A game's expansions. One that's only noted on a copy (or in an old data file) is there too, as just a name. */
@@ -360,6 +360,26 @@ function boxesOf(game) {
   }
   return boxes;
 }
+/** Expansions by type ("Decks", "Hirelings"; '' for the main ones), as [[type, expansions]], in the order of the list. */
+function boxGroups(boxes) {
+  const groups = [];
+  for (const b of boxes) {
+    const group = groups.find(([type]) => sameName(type, b.type ?? ''));
+    if (group) group[1].push(b);
+    else groups.push([b.type ?? '', [b]]);
+  }
+  return groups;
+}
+/** Expansions as a list, each type under its name; just the list when none of them says what type it is. */
+const byTypeHTML = (boxes, html, main = 'Main') =>
+  boxGroups(boxes)
+    .map(([type, list]) => (boxes.some((b) => b.type) ? `<span class="exp-label type-label">${esc(type || main)}</span>` : '') + list.map(html).join(''))
+    .join('');
+/** Its name under its type's heading, which needn't say it again: "Riverfolk Hirelings" → "Riverfolk". */
+const nameUnderType = (b) => (b.type && b.name.toLowerCase().endsWith(` ${b.type.toLowerCase()}`) ? b.name.slice(0, -b.type.length - 1) : b.name);
+/** One to tick. input: the checkbox's attributes. */
+const boxTickHTML = (b, input) =>
+  `<label class="owner-opt box-tick${b.type ? ' small' : ''}"><input type="checkbox" ${input}>${boxThumbHTML(b)}<span>${esc(nameUnderType(b))}</span></label>`;
 const boxNamed = (names, box) => names.some((n) => sameName(n, box.name));
 /** Does it add something to pick when you record a game? Then what you pick says whether it was used. */
 const addsChoices = (box) => Boolean(box.roles?.length || Object.values(box.setup ?? {}).some((o) => o.length));
@@ -396,6 +416,8 @@ function setupChips(setup) {
 }
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+/** The expansions a recorded game needed, but for one that's what was picked: with "Deck: Exiles & Partisans" that says it. */
+const boxesToTell = (record) => playedBoxes(record).filter((name) => !Object.values(record.setup ?? {}).some((v) => sameName(v, name)));
 function expansionChips(names) {
   return names.map((n) => `<span class="chip exp">${esc(n)}</span>`).join('');
 }
@@ -1253,7 +1275,7 @@ function gameDetailsHTML(game, { tag = () => '', extra = '', on = null } = {}) {
     scenarioList(game).length && !(isScenarioSession(game) && game.coop.won)
       ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), scenarioList(game)))}</span>`
       : '';
-  const choices = scenario + setupChips(game.setup) + expansionChips(playedBoxes(game));
+  const choices = scenario + setupChips(game.setup) + expansionChips(boxesToTell(game));
   const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const facts = [
     counted.length ? fact('For', joinNames(counted)) : '',
@@ -3085,9 +3107,11 @@ function turnListMoved(list) {
 const bindTurnList = (list) => list && bindReorder(list, { item: '.turn-card', moved: () => turnListMoved(list) });
 /**
  * Drag to reorder a list, with a mouse or a finger (pointer events, since built-in drag and drop doesn't work on
- * phones), or move the focused one with the arrow keys. `grip`: what you drag it by, when that isn't all of it.
+ * phones), or move the focused one with the arrow keys. `grip`: what you drag it by, when that isn't all of it; `lists`:
+ * the lists inside this one it can go between; moved(): it's somewhere else now; dropped(it): you let go, or used a key.
  */
-function bindReorder(list, { item, grip = item, moved }) {
+function bindReorder(list, { item, grip = item, lists = null, moved, dropped = () => {} }) {
+  const into = () => (lists ? [...list.querySelectorAll(lists)] : [list]);
   list.addEventListener('pointerdown', (e) => {
     const handle = e.target.closest(grip);
     if (!handle || e.button > 0) return;
@@ -3095,19 +3119,25 @@ function bindReorder(list, { item, grip = item, moved }) {
     e.preventDefault(); // no text selection or scrolling while dragging
     handle.focus({ preventScroll: true });
     card.classList.add('dragging');
+    let went = false;
     const move = (ev) => {
-      const others = [...list.querySelectorAll(`${item}:not(.dragging)`)];
+      const home = into().findLast((l) => l.getBoundingClientRect().top <= ev.clientY) ?? into()[0];
+      const others = [...home.querySelectorAll(`${item}:not(.dragging)`)];
       const before = others.find((o) => {
         const r = o.getBoundingClientRect();
         return ev.clientY < r.top + r.height / 2;
       });
-      if (before ? before !== card.nextElementSibling : card !== list.lastElementChild) {
-        list.insertBefore(card, before ?? null);
+      if (card.parentElement !== home || (before ? before !== card.nextElementSibling : card !== home.lastElementChild)) {
+        home.insertBefore(card, before ?? null);
+        went = true;
         moved();
       }
     };
     const end = () => {
-      setTimeout(() => card.classList.remove('dragging')); // after the click that letting go may give
+      setTimeout(() => {
+        card.classList.remove('dragging'); // after the click that letting go may give
+        if (went) dropped(card);
+      });
       handle.focus({ preventScroll: true }); // moving it in the list lost it: the arrow keys carry on from here
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
@@ -3121,12 +3151,17 @@ function bindReorder(list, { item, grip = item, moved }) {
     const handle = e.target.closest(grip);
     const card = handle?.closest(item);
     if (!card) return;
-    if (e.key === 'ArrowUp' && card.previousElementSibling) list.insertBefore(card, card.previousElementSibling);
-    else if (e.key === 'ArrowDown' && card.nextElementSibling) list.insertBefore(card.nextElementSibling, card);
+    const at = into().indexOf(card.parentElement);
+    const [above, below] = [into()[at - 1], into()[at + 1]]; // from the top of one list to the end of the one above
+    if (e.key === 'ArrowUp' && card.previousElementSibling) card.previousElementSibling.before(card);
+    else if (e.key === 'ArrowDown' && card.nextElementSibling) card.nextElementSibling.after(card);
+    else if (e.key === 'ArrowUp' && above) above.append(card);
+    else if (e.key === 'ArrowDown' && below) below.prepend(card);
     else return;
     e.preventDefault();
     handle.focus();
     moved();
+    dropped(card);
   });
 }
 
@@ -3158,11 +3193,7 @@ function renderExpansionPicker() {
   box.innerHTML = plain.length
     ? `<fieldset class="plain exp-pick">
     <legend>Expansions played with</legend>
-    <div class="owner-options">${plain
-      .map(
-        (b) => `<label class="owner-opt box-tick"><input type="checkbox" data-role="expansion" value="${esc(b.name)}" ${boxNamed(draft.expansions, b) ? 'checked' : ''}>${boxThumbHTML(b)}<span>${esc(b.name)}</span></label>`
-      )
-      .join('')}</div>${more}
+    <div class="owner-options">${byTypeHTML(plain, (b) => boxTickHTML(b, `data-role="expansion" value="${esc(b.name)}" ${boxNamed(draft.expansions, b) ? 'checked' : ''}`))}</div>${more}
   </fieldset>`
     : more;
   renderNeededBoxes();
@@ -3171,7 +3202,7 @@ function renderExpansionPicker() {
 function renderNeededBoxes() {
   const el = $('#boxes-needed');
   if (!el) return;
-  const needed = playedBoxes(draftRecord()).filter((name) => boxesOf(sharedGame(draft.gameId)).some((b) => sameName(b.name, name) && addsChoices(b)));
+  const needed = boxesToTell(draftRecord()).filter((name) => boxesOf(sharedGame(draft.gameId)).some((b) => sameName(b.name, name) && addsChoices(b)));
   el.textContent = needed.length ? `Played with ${joinNames(needed)}.` : '';
 }
 /** What's picked so far, as far as it says which expansions were used. */
@@ -3644,7 +3675,7 @@ function historyCardHTML(game, t, upTo) {
     scenarioList(game).length && !(isScenarioSession(game) && game.coop.won)
       ? `<span class="chip setup">${esc(scenarioText(gameById(game.gameId), scenarioList(game)))}</span>`
       : '';
-  const choices = also + scenario + setupChips(game.setup) + expansionChips(playedBoxes(game));
+  const choices = also + scenario + setupChips(game.setup) + expansionChips(boxesToTell(game));
 
   return `<article class="card game-card" ${accentOf(game.gameId)}>
     <header class="game-card-head">
@@ -4569,9 +4600,12 @@ function gameThumbHTML(g) {
 /** The expansions that are in this library: their boxes. */
 function ownBoxesHTML(g) {
   const own = boxesOf(g).filter((b) => boxNamed(expansionsOf(g), b));
-  return own.length
-    ? `<div class="exp-line"><span class="exp-label">Expansions</span><ul class="box-row">${own.map((b) => `<li>${boxThumbHTML(b)}<span>${esc(b.name)}</span></li>`).join('')}</ul></div>`
-    : '';
+  return boxGroups(own)
+    .map(
+      ([type, list]) => `<div class="exp-line"><span class="exp-label">${esc(type || 'Expansions')}</span>
+        <ul class="box-row${type ? ' small' : ''}">${list.map((b) => `<li>${boxThumbHTML(b)}<span>${esc(nameUnderType(b))}</span></li>`).join('')}</ul></div>`
+    )
+    .join('');
 }
 
 /** A game's card: picture, facts, owners, expansions, standings and stats. sub: inside its family's card. */
@@ -4632,7 +4666,7 @@ function gameActionsHTML(g, games) {
   return myPerson() && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson()) ? suggest : '';
 }
 
-const SMALL_WORDS = new Set(['a', 'an', 'and', 'of', 'the', 'to', 'in', 'on', 'for']);
+const SMALL_WORDS = new Set(['&', 'a', 'an', 'and', 'of', 'the', 'to', 'in', 'on', 'for']);
 
 /** Stand-in for a missing picture: the game's initials on its colour ("Ticket to Ride" → "TR"). */
 function thumbFallback(name) {
@@ -5154,7 +5188,7 @@ function readSetup() {
 /* ---------- Expansions in the dialog ----------
    Which there are, each with its picture and what it adds, the same for everyone; and which of them are in this copy's
    box. What one adds is marked on the lists above it (a role's or option's row knows its expansion: data-box). */
-let dialogBoxes = []; // [{ id, name, image, credit, players, was: its name when the dialog opened }]
+let dialogBoxes = []; // [{ id, name, type, image, credit, players, was: its name when the dialog opened }]
 let ownBoxes = new Set(); // the ids of those in the box
 let openBox = null; // the one unfolded in the list
 let pictureBox = null; // the expansion a picture is being picked for; null: the game itself
@@ -5175,13 +5209,14 @@ function readBoxes() {
   const typed = typedBox();
   const all = [...dialogBoxes, ...(typed ? [{ id: 'xtyped', name: typed }] : [])].map((b) => ({ ...b, name: b.name.trim() })).filter((b) => b.name);
   const lists = boxLists();
-  const boxes = all.map(({ id, name, image, credit, players }) => {
+  const boxes = boxGroups(all).flatMap(([, list]) => list).map(({ id, name, type, image, credit, players }) => {
     const from = (list) => list.rows.filter((x) => x.li.dataset.box === id).map((x) => x.name);
     const roles = lists.filter((l) => !l.kind).flatMap(from);
     const setup = Object.fromEntries(lists.filter((l) => l.kind).map((l) => [l.kind, from(l)]).filter(([, options]) => options.length));
     return {
       id: id === 'xtyped' ? store.newId('x') : id,
       name,
+      ...(type && { type }),
       ...(image && { image, ...(credit && { credit }) }),
       ...(roles.length && { roles }),
       ...(Object.keys(setup).length && { setup }),
@@ -5200,6 +5235,8 @@ function boxAddsText(box) {
   const counts = boxLists().map((l) => [l.rows.filter((x) => x.li.dataset.box === box.id).length, l.what.toLowerCase()]);
   return [...counts.filter(([n]) => n).map(([n, what]) => plural(n, what)), box.players ? `up to ${plural(box.players, 'player')}` : ''].filter(Boolean).join(' · ');
 }
+/** Under its name: what it adds; a new one, with nothing filled in yet, says where to do that. */
+const boxLineText = (b) => boxAddsText(b) || (b.type || b.image ? '' : 'Tap for its picture and what it adds');
 function renderBoxes() {
   const panel = $('#picture-search'); // it may be open inside one: put it back first
   if ($('#box-list').contains(panel)) {
@@ -5207,7 +5244,20 @@ function renderBoxes() {
     $('#picture-home').append(panel);
     pictureBox = null;
   }
+  boxListsShown = boxListsNow(); // first: taking away a field that's being typed in says "changed" halfway, which mustn't draw it again
   const lists = boxLists();
+  const groups = boxGroups(dialogBoxes);
+  dialogBoxes = groups.flatMap(([, list]) => list);
+  const typed = groups.some(([type]) => type);
+  // The types there are, and two most games could use.
+  const types = ['', ...groups.map(([type]) => type).filter(Boolean)];
+  for (const type of ['Decks', 'Extras']) if (!types.some((t) => sameName(t, type))) types.push(type);
+  const typeOf = (b) => `<p class="exp-label">Type</p>
+          <div class="owner-options">${types
+            .map((t) => `<label class="owner-opt"><input type="radio" class="visually-hidden" name="box-type-${esc(b.id)}" data-box-type value="${esc(t)}" ${sameName(t, b.type ?? '') ? 'checked' : ''}><span>${esc(t || 'Main')}</span></label>`)
+            .join('')}<button type="button" class="link-btn" data-action="box-new" aria-label="Another type for ${esc(b.name)}">+ new</button></div>
+          <div class="inline-add" hidden><input class="box-new" data-new-type maxlength="30" autocomplete="off" placeholder="e.g. Hirelings" aria-label="Another type for ${esc(b.name)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
+  const grip = (what, name) => `<button type="button" class="${what}" aria-label="Move ${esc(name)}: drag it, or use the up and down arrow keys"><span class="turn-grip"></span></button>`;
   const adds = (b) =>
     lists
       .map((l) => {
@@ -5219,12 +5269,8 @@ function renderBoxes() {
           <div class="inline-add" hidden><input class="box-new" data-kind="${esc(l.kind)}" maxlength="60" autocomplete="off" placeholder="Another ${esc(l.what.toLowerCase())}" aria-label="Another ${esc(l.what.toLowerCase())} from ${esc(b.name)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
       })
       .join('');
-  $('#box-list').innerHTML = dialogBoxes
-    .map(
-      (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
-        <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxAddsText(b)) || 'Tap for its picture and what it adds'}</small></span>${
-          dialogBoxes.length > 1 ? `<button type="button" class="box-grip" aria-label="Move ${esc(b.name)}: drag it, or use the up and down arrow keys"><span class="turn-grip"></span></button>` : ''
-        }</summary>
+  const itemHTML = (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
+        <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxLineText(b))}</small></span>${dialogBoxes.length > 1 ? grip('box-grip', b.name) : ''}</summary>
         <div class="box-body">
           <label class="field beside"><span>Name</span><input data-box-field="name" value="${esc(b.name)}" maxlength="60" autocomplete="off"></label>
           <div class="btn-row tight">
@@ -5233,11 +5279,18 @@ function renderBoxes() {
             <button type="button" class="btn small" data-action="box-paste">Paste</button>
           </div>
           <div class="box-search"></div>
+          ${typeOf(b)}
           ${lists.length ? `<p class="muted small">Tap what comes in this box:</p>${adds(b)}` : '<p class="muted small">Does it add factions, maps…? Put those under Player roles or Game setup first, then say here which come with it.</p>'}
           <label class="field beside box-players"><span>Players, up to</span><input type="number" data-box-field="players" value="${b.players ?? ''}" min="1" max="30" inputmode="numeric" placeholder="as before"></label>
           <button type="button" class="link-btn danger" data-action="box-remove">Remove ${esc(b.name)}</button>
         </div>
-      </details>`
+      </details>`;
+  $('#box-list').innerHTML = groups
+    .map(
+      ([type, list]) => `<section class="box-group" data-type="${esc(type)}">
+        ${typed ? `<h4 class="exp-label">${esc(type || 'Main')}${groups.length > 1 ? grip('group-grip', type || 'the main ones') : ''}</h4>` : ''}
+        <div class="box-group-list">${list.map(itemHTML).join('')}</div>
+      </section>`
     )
     .join('');
   renderOwnBoxes();
@@ -5245,13 +5298,10 @@ function renderBoxes() {
   for (const li of document.querySelectorAll('#role-list li, #setup-list .setup-options li')) {
     li.querySelector('.row-box').textContent = dialogBoxes.find((b) => b.id === li.dataset.box)?.name ?? '';
   }
-  boxListsShown = boxListsNow();
 }
 function renderOwnBoxes() {
   $('#own-boxes').hidden = !dialogBoxes.length;
-  $('#own-box-options').innerHTML = dialogBoxes
-    .map((b) => `<label class="owner-opt box-tick"><input type="checkbox" data-own-box="${esc(b.id)}" ${ownBoxes.has(b.id) ? 'checked' : ''}>${boxThumbHTML(b)}<span>${esc(b.name)}</span></label>`)
-    .join('');
+  $('#own-box-options').innerHTML = byTypeHTML(dialogBoxes, (b) => boxTickHTML(b, `data-own-box="${esc(b.id)}" ${ownBoxes.has(b.id) ? 'checked' : ''}`));
 }
 /** The lists above changed (a role added, renamed, removed): so did what an expansion can add. */
 let boxListsShown = '';
@@ -5260,7 +5310,7 @@ function boxesFollowLists() {
   if (boxListsNow() !== boxListsShown && !$('#box-list').contains(document.activeElement)) renderBoxes();
 }
 function loadBoxes(game, own) {
-  dialogBoxes = boxesOf(game).map(({ id, name, image, credit, players }) => ({ id, name, image, credit, players, was: name }));
+  dialogBoxes = boxesOf(game).map(({ id, name, type, image, credit, players }) => ({ id, name, type, image, credit, players, was: name }));
   ownBoxes = new Set(dialogBoxes.filter((b) => boxNamed(own, b)).map((b) => b.id));
   openBox = null;
   $('#exp-new').value = '';
@@ -5287,6 +5337,7 @@ function addToBox(input) {
   const name = input.value.trim();
   const { box } = input.closest('.box-item').dataset;
   if (!name) return input.focus();
+  if ('newType' in input.dataset) return setBoxType(box, dialogBoxes.find((b) => sameName(b.type ?? '', name))?.type ?? name);
   const { kind } = input.dataset;
   const list = boxLists().find((l) => l.kind === kind);
   const there = list.rows.find((x) => sameName(x.name, name));
@@ -5298,6 +5349,15 @@ function addToBox(input) {
   renderBoxes();
   dialogTouched();
   typeNew(document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] .box-new[data-kind="${CSS.escape(kind)}"]`)); // maybe one more
+}
+/** Another type: it goes to the end of those. */
+function setBoxType(id, type) {
+  const box = dialogBoxes.find((b) => b.id === id);
+  box.type = sameName(type, 'Main') ? '' : type;
+  dialogBoxes = [...dialogBoxes.filter((b) => b !== box), box];
+  renderBoxes();
+  document.querySelector(`.box-item[data-box="${CSS.escape(id)}"] [data-box-type]:checked`).focus(); // it's somewhere else now
+  dialogTouched();
 }
 /** "+ new": the box to type it in. */
 function typeNew(input) {
@@ -5322,15 +5382,33 @@ $('#box-list').addEventListener('click', (e) => {
   document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] > summary`)?.focus();
 });
 // Their order is the same everywhere: on the card, in "In your box", and when you record a game.
+// Dragged under another heading, one becomes that type; a heading takes all of its own along.
+function boxesMoved() {
+  dialogBoxes = [...document.querySelectorAll('#box-list .box-item')].map((el) => {
+    const box = dialogBoxes.find((b) => b.id === el.dataset.box);
+    box.type = el.closest('.box-group').dataset.type;
+    return box;
+  });
+  renderOwnBoxes();
+  dialogTouched();
+}
+/** Drawn again (a type nobody has any more goes), with the one you moved still in hand for the arrow keys. */
+const boxesDropped = (grip) => {
+  renderBoxes();
+  document.querySelector(`#box-list ${grip}`)?.focus({ preventScroll: true });
+};
 bindReorder($('#box-list'), {
   item: '.box-item',
   grip: '.box-grip',
-  moved: () => {
-    const order = [...$('#box-list').children].map((el) => el.dataset.box);
-    dialogBoxes.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-    renderOwnBoxes();
-    dialogTouched();
-  },
+  lists: '.box-group-list',
+  moved: boxesMoved,
+  dropped: (el) => boxesDropped(`[data-box="${CSS.escape(el.dataset.box)}"] .box-grip`),
+});
+bindReorder($('#box-list'), {
+  item: '.box-group',
+  grip: '.group-grip',
+  moved: boxesMoved,
+  dropped: (el) => boxesDropped(`[data-type="${CSS.escape(el.dataset.type)}"] .group-grip`),
 });
 // As it's typed, so it's never lost to a picture that arrives meanwhile.
 $('#box-list').addEventListener('input', (e) => {
@@ -5345,15 +5423,17 @@ $('#box-list').addEventListener('change', async (e) => {
   const id = t.closest('.box-item')?.dataset.box;
   const box = dialogBoxes.find((b) => b.id === id);
   if (!box) return;
-  if ('boxAdds' in t.dataset) {
+  if ('boxType' in t.dataset) {
+    return setBoxType(id, t.value);
+  } else if ('boxAdds' in t.dataset) {
     const row = boxLists().find((l) => l.kind === t.dataset.boxAdds)?.rows.find((x) => x.name === t.value);
     if (row) row.li.dataset.box = t.checked ? id : '';
-    t.closest('.box-item').querySelector('summary small').textContent = boxAddsText(box) || 'Tap for its picture and what it adds';
+    t.closest('.box-item').querySelector('summary small').textContent = boxLineText(box);
     row.li.querySelector('.row-box').textContent = t.checked ? box.name : '';
   } else if (t.dataset.boxField === 'name') {
     renderBoxes();
   } else if (t.dataset.boxField === 'players') {
-    t.closest('.box-item').querySelector('summary small').textContent = boxAddsText(box) || 'Tap for its picture and what it adds';
+    t.closest('.box-item').querySelector('summary small').textContent = boxLineText(box);
   } else if (t.dataset.boxField === 'file' && t.files[0]) {
     await useImageFile(t.files[0], id);
   }
@@ -5576,6 +5656,7 @@ function boxChangesHTML(from, to) {
       const [plus, minus] = [adds(b).filter((x) => !adds(was).includes(x)), adds(was).filter((x) => !adds(b).includes(x))];
       const what = [
         was.name !== b.name ? `now called ${esc(b.name)}` : '',
+        (was.type ?? '') !== (b.type ?? '') ? (b.type ? `under ${esc(b.type)}` : 'a main expansion') : '',
         plus.length ? `add ${esc(plus.join(', '))}` : '',
         minus.length ? `without ${esc(minus.join(', '))}` : '',
         (was.players ?? 0) !== (b.players ?? 0) ? (b.players ? `up to ${plural(b.players, 'player')}` : 'no more players than before') : '',

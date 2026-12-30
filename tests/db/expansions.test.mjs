@@ -52,6 +52,10 @@ test('with others: another expansion, its picture and what else it adds is fille
     await assert.rejects(set(zed, values), /takes a vote/, what);
   }
   assert.deepEqual(await game(), now, 'nothing changed');
+  // What type one is: filled in; then another type, or none, takes a vote.
+  await set(zed, { boxes: [river, { ...under, type: 'Extras' }, home] });
+  for (const other of [{ ...under, type: 'Decks' }, under]) await assert.rejects(set(zed, { boxes: [river, other, home] }), /takes a vote/);
+  await db.query(`update public.games set boxes = $1 where id = 'g-r'`, [JSON.stringify(now.boxes)]);
   // Another order takes nothing away.
   await set(zed, { boxes: [home, river, under] });
   assert.deepEqual((await game()).boxes, [home, river, under]);
@@ -77,10 +81,10 @@ test('a vote: renaming an expansion renames it on every copy, and taking one off
 test('a list that isn’t one, or an odd expansion, isn’t saved; card games have none to vote on', async () => {
   const bad = [
     {}, [1], [{ name: 'No id' }], [{ id: 'x1' }], [RIVER, { ...UNDER, id: RIVER.id }], [{ ...RIVER, roles: 'Cats' }], [{ ...RIVER, roles: [1] }],
-    [{ ...RIVER, setup: ['Lake'] }], [{ ...RIVER, setup: { Map: 'Lake' } }], [{ ...RIVER, players: 0 }], [{ ...RIVER, players: '6' }], [{ ...RIVER, more: 1 }], [{ ...RIVER, image: null }],
+    [{ ...RIVER, setup: ['Lake'] }], [{ ...RIVER, setup: { Map: 'Lake' } }], [{ ...RIVER, players: 0 }], [{ ...RIVER, players: '6' }], [{ ...RIVER, more: 1 }], [{ ...RIVER, type: '' }], [{ ...RIVER, type: 2 }], [{ ...RIVER, type: 'x'.repeat(31) }], [{ ...RIVER, image: null }],
   ];
   for (const boxes of bad) assert.equal((await db.query('select app_private.boxes_ok($1::jsonb) ok', [JSON.stringify(boxes)])).rows[0].ok, false, JSON.stringify(boxes));
-  assert.equal((await db.query('select app_private.boxes_ok($1::jsonb) ok', [JSON.stringify([RIVER, { ...UNDER, players: 6, image: 'https://x.test/a.jpg', credit: 'Someone' }])])).rows[0].ok, true);
+  assert.equal((await db.query('select app_private.boxes_ok($1::jsonb) ok', [JSON.stringify([RIVER, { ...UNDER, type: 'Decks', players: 6, image: 'https://x.test/a.jpg', credit: 'Someone' }])])).rows[0].ok, true);
   assert.equal((await db.query(`select 'boxes' = any (app_private.game_facts('cards')) c, 'boxes' = any (app_private.game_facts('board')) b`)).rows.map((r) => `${r.c} ${r.b}`)[0], 'false true');
 });
 
@@ -94,6 +98,10 @@ test('the site agrees on what only adds, and what takes a vote', () => {
   assert.deepEqual(split({ boxes: [RIVER, UNDER, home], roles: [...was.roles, 'Frogs'], setup: MAPS('Autumn', 'Lake', 'Marsh') }), [['boxes', 'roles', 'setup'], []]);
   assert.deepEqual(split({ boxes: [{ ...RIVER, image: 'data:image/png;base64,AA', roles: ['Lizard Cult', 'Cats'] }, UNDER] }), [['boxes'], []], 'what was the game’s own comes in a box');
   assert.deepEqual(split({ boxes: [{ ...RIVER, name: 'River' }, UNDER] }), [[], ['boxes']]);
+  assert.deepEqual(split({ boxes: [{ ...RIVER, type: 'Decks' }, UNDER] }), [['boxes'], []], 'a type is filled in');
+  was.boxes = [{ ...RIVER, type: 'Decks' }, UNDER];
+  assert.deepEqual([split({ boxes: [{ ...RIVER, type: 'Extras' }, UNDER] }), split({ boxes: [RIVER, UNDER] })], [[[], ['boxes']], [[], ['boxes']]], 'then changed, or taken off');
+  was.boxes = [RIVER, UNDER];
   assert.deepEqual(split({ boxes: [{ id: 'xr', name: 'Riverfolk' }, UNDER] }), [[], ['boxes']]);
   assert.deepEqual(split({ roles: [...was.roles, 'Bears'] }), [[], ['roles']], 'in no expansion: a change to the game');
   assert.deepEqual(split({ roles: ['Cats', 'Lizards', 'Frogs'], boxes: [{ ...RIVER, roles: ['Lizards'] }, UNDER, home] }), [[], ['boxes', 'roles']], 'they go together');
@@ -129,4 +137,58 @@ test('what people had noted on their copies becomes the game’s list: one of ea
   assert.deepEqual((await copies()).sort(), [['Homeland', 'Riverfolk'], ['Riverfolk', 'Underworld']]);
   await db.exec(sql);
   assert.deepEqual(await game(), after, 'twice changes nothing more');
+});
+
+/** supabase/extras/root_expansions.sql: Root filled in. */
+const ROOT_SQL = readFileSync(join(REPO, 'supabase/extras/root_expansions.sql'), 'utf8');
+const rootNow = async () => (await db.query(`select * from public.games where name = 'Root'`)).rows[0];
+const summary = (g) => g.boxes.map((b) => [b.type ?? '', b.name, ...(b.roles ?? []), ...Object.values(b.setup ?? {}).flat()].join('|'));
+
+test('Root’s expansions: the script fills in what’s missing, keeps what’s there, and twice changes nothing more', async () => {
+  const pic = 'https://x.test/homeland.jpg';
+  await db.query(
+    `update public.games set role_label = 'Faction', roles = '{Marquise de Cat,Eyrie Dynasties,Vagabond,Lizard Cult,Lord of the Hundreds}',
+     setup = '[{"label":"Deck","options":["Standard","Squires and Diciples"]},{"label":"Map","options":["Autumn","Marsh"]}]', boxes = $1 where name = 'Root'`,
+    [JSON.stringify([{ id: 'x4', name: 'Maurauder' }, { id: 'x1', name: 'Homeland', image: pic, setup: { Map: ['Marsh'] } }, { id: 'x9', name: 'Our own box', type: 'House rules' }])]
+  );
+  const { rows: copiesBefore } = await db.query('select * from public.copies order by id');
+  const { rows: playsBefore } = await db.query('select * from public.plays order by id');
+  await db.exec(ROOT_SQL);
+  const g = await rootNow();
+  assert.deepEqual(summary(g), [
+    '|Maurauder|Lord of the Hundreds|Keepers in Iron',
+    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge',
+    '|Riverfolk|Riverfolk Company|Lizard Cult',
+    '|Underworld|Underground Duchy|Corvid Conspiracy|Lake|Mountain',
+    'Decks|Exiles & Partisans|Exiles & Partisans',
+    'Decks|Squires & Disciples|Squires and Diciples',
+    'Hirelings|Riverfolk Hirelings', 'Hirelings|Underworld Hirelings', 'Hirelings|Marauder Hirelings', 'Hirelings|Homeland Hirelings',
+    'Bots|Clockwork', 'Bots|Clockwork 2',
+    'Extras|Vagabond Pack', 'Extras|Landmarks',
+    'House rules|Our own box',
+  ]);
+  assert.deepEqual([g.boxes[0].id, g.boxes[1].id, g.boxes[1].image, g.boxes[2].players], ['x4', 'x1', pic, 6]);
+  assert.deepEqual(g.setup, [
+    { label: 'Deck', options: ['Standard', 'Squires and Diciples', 'Exiles & Partisans'] },
+    { label: 'Map', options: ['Autumn', 'Marsh', 'Winter', 'Lake', 'Mountain', 'Gorge'] },
+  ]);
+  assert.equal(g.roles.length, 13);
+  assert.equal(new Set(g.roles).size, 13);
+  assert.deepEqual((await db.query('select * from public.copies order by id')).rows, copiesBefore);
+  assert.deepEqual((await db.query('select * from public.plays order by id')).rows, playsBefore);
+  await db.exec(ROOT_SQL);
+  assert.deepEqual(await rootNow(), g);
+  // From nothing: what the game itself has, too. Without one Root, or with two: nothing.
+  await db.query(`update public.games set roles = '{}', setup = '[]', boxes = '[]', role_label = null where name = 'Root'`);
+  await db.exec(ROOT_SQL);
+  const fresh = await rootNow();
+  assert.deepEqual([fresh.role_label, fresh.roles.slice(0, 5)], ['Faction', ['Marquise de Cat', 'Eyrie Dynasties', 'Woodland Alliance', 'Vagabond', 'Riverfolk Company']]);
+  assert.deepEqual(fresh.setup, [
+    { label: 'Map', options: ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'] },
+    { label: 'Deck', options: ['Standard', 'Exiles & Partisans', 'Squires & Disciples'] },
+  ]);
+  assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
+  await db.query(`update public.games set name = 'Roots' where name = 'Root'`);
+  await assert.rejects(db.exec(ROOT_SQL), /There are 0 board games called Root here/);
+  await db.exec('rollback');
 });

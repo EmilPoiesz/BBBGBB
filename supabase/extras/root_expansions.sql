@@ -1,0 +1,138 @@
+-- Root with everything there is for it: the four main expansions, the two decks, the hirelings, the bots and the extras,
+-- each with what it adds and its type. (As of December 2026, from Wikipedia and the Root wiki.)
+--
+-- Only fills in: expansions, factions, maps and decks Root already has keep their names, pictures and order, and what's
+-- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. Running it again
+-- changes nothing. Run it after 20261231000023_expansion_types.sql; at the end it lists what Root has then.
+
+begin;
+
+-- The name on the list that means this one ("Maurauder" for "Marauder"), or null.
+create or replace function pg_temp.known(names text[], pattern text) returns text language sql immutable as $$
+  select n from unnest(names) with ordinality x(n, i) where n ~* pattern order by i limit 1
+$$;
+
+do $$
+declare
+  -- What there is: [name, how it may be written already, type, up to so many players, factions, maps and decks]
+  all_of constant jsonb := '[
+    {"base": true, "roles": [["Marquise de Cat", "marquise"], ["Eyrie Dynasties", "eyrie"], ["Woodland Alliance", "alliance"], ["Vagabond", "^(the )?vagabond$"]],
+     "setup": {"Map": [["Autumn", "autumn|^fall"], ["Winter", "winter"]], "Deck": [["Standard", "standard|base|original"]]}},
+    {"name": "Riverfolk", "is": "^(the )?riverfolk( expansion)?$", "players": 6, "roles": [["Riverfolk Company", "riverfolk"], ["Lizard Cult", "lizard"]]},
+    {"name": "Underworld", "is": "^(the )?underworld( expansion)?$", "players": 6, "roles": [["Underground Duchy", "duchy"], ["Corvid Conspiracy", "corvid"]],
+     "setup": {"Map": [["Lake", "lake"], ["Mountain", "mountain"]]}},
+    {"name": "Marauder", "is": "^(the )?m[aur]+ders?( expansion)?$", "roles": [["Lord of the Hundreds", "hundreds"], ["Keepers in Iron", "keepers"]]},
+    {"name": "Homeland", "is": "^(the )?homelands?( expansion)?$", "roles": [["Lilypad Diaspora", "diaspora"], ["Twilight Council", "twilight"], ["Knaves of the Deepwood", "knaves"]],
+     "setup": {"Map": [["Marsh", "marsh"], ["Gorge", "gorge"]]}},
+    {"name": "Exiles & Partisans", "is": "exiles", "type": "Decks", "setup": {"Deck": [["Exiles & Partisans", "exiles"]]}},
+    {"name": "Squires & Disciples", "is": "squires", "type": "Decks", "setup": {"Deck": [["Squires & Disciples", "squires"]]}},
+    {"name": "Riverfolk Hirelings", "is": "riverfolk hireling", "type": "Hirelings"},
+    {"name": "Underworld Hirelings", "is": "underworld hireling", "type": "Hirelings"},
+    {"name": "Marauder Hirelings", "is": "m[aur]+ders? hireling", "type": "Hirelings"},
+    {"name": "Homeland Hirelings", "is": "homelands? hireling", "type": "Hirelings"},
+    {"name": "Clockwork", "is": "^(the )?clockwork( expansion)?( 1)?$", "type": "Bots"},
+    {"name": "Clockwork 2", "is": "clockwork.* 2$", "type": "Bots"},
+    {"name": "Vagabond Pack", "is": "vagabond pack", "type": "Extras"},
+    {"name": "Landmarks", "is": "landmark", "type": "Extras"}
+  ]';
+  types constant text[] := '{"",decks,hirelings,bots,extras}';
+  g      public.games;
+  many   integer;
+  roles  text[];
+  setup  jsonb;       -- { label: [options] }, with
+  labels text[];      -- the labels in order
+  boxes  jsonb;
+  e      jsonb;       -- one of all_of
+  box    jsonb;
+  taken  text[];      -- what comes with another expansion already
+  mine   text[];
+  x      jsonb;
+  k      text;
+  label  text;
+  name   text;
+begin
+  select count(*) into many from public.games t where t.kind = 'board' and btrim(t.name) ~* '^root$';
+  if many <> 1 then
+    raise exception 'There are % board games called Root here, not one: nothing was changed.', many;
+  end if;
+  select * into g from public.games t where t.kind = 'board' and btrim(t.name) ~* '^root$' for update;
+  roles := coalesce(g.roles, '{}');
+  boxes := g.boxes;
+  select coalesce(array_agg(c ->> 'label' order by i), '{}'), coalesce(jsonb_object_agg(c ->> 'label', c -> 'options'), '{}')
+    into labels, setup from jsonb_array_elements(coalesce(g.setup, '[]')) with ordinality s(c, i);
+
+  for e in select value from jsonb_array_elements(all_of) loop
+    box := null;
+    if not e ? 'base' then
+      select b into box from jsonb_array_elements(boxes) b where b ->> 'name' ~* (e ->> 'is') limit 1;
+      box := coalesce(box, jsonb_build_object('id', 'xroot' || substr(md5(e ->> 'name'), 1, 8), 'name', e ->> 'name'));
+      if e ? 'type' and not box ? 'type' then box := box || jsonb_build_object('type', e -> 'type'); end if;
+      if e ? 'players' and not box ? 'players' then box := box || jsonb_build_object('players', e -> 'players'); end if;
+    end if;
+
+    -- Its factions: on Root's list, and in its box unless they come with another one already.
+    select coalesce(array_agg(r), '{}') into taken
+    from jsonb_array_elements(boxes) b, jsonb_array_elements_text(coalesce(b -> 'roles', '[]')) r where b ->> 'id' is distinct from box ->> 'id';
+    mine := array(select jsonb_array_elements_text(coalesce(box -> 'roles', '[]')));
+    for x in select value from jsonb_array_elements(coalesce(e -> 'roles', '[]')) loop
+      name := pg_temp.known(roles, x ->> 1);
+      if name is null then
+        name := x ->> 0;
+        roles := roles || name;
+      end if;
+      if not name = any (taken || mine) then mine := mine || name; end if;
+    end loop;
+    if box is not null and cardinality(mine) > 0 then box := box || jsonb_build_object('roles', mine); end if;
+
+    -- Its maps and deck: the same.
+    for k in select jsonb_object_keys(coalesce(e -> 'setup', '{}')) order by 1 desc loop
+      label := pg_temp.known(labels, '^' || k || 's?$');
+      if label is null then
+        label := k;
+        labels := labels || label;
+        setup := setup || jsonb_build_object(label, '[]'::jsonb);
+      end if;
+      select coalesce(array_agg(o), '{}') into taken
+      from jsonb_array_elements(boxes) b, jsonb_array_elements_text(coalesce(b -> 'setup' -> label, '[]')) o where b ->> 'id' is distinct from box ->> 'id';
+      mine := array(select jsonb_array_elements_text(coalesce(box -> 'setup' -> label, '[]')));
+      for x in select value from jsonb_array_elements(e -> 'setup' -> k) loop
+        name := pg_temp.known(array(select jsonb_array_elements_text(setup -> label)), x ->> 1);
+        if name is null then
+          name := x ->> 0;
+          setup := jsonb_set(setup, array[label], (setup -> label) || to_jsonb(name));
+        end if;
+        if not name = any (taken || mine) then mine := mine || name; end if;
+      end loop;
+      if box is not null and cardinality(mine) > 0 then
+        box := box || jsonb_build_object('setup', coalesce(box -> 'setup', '{}') || jsonb_build_object(label, mine));
+      end if;
+    end loop;
+
+    if box is not null then
+      if exists (select 1 from jsonb_array_elements(boxes) b where b ->> 'id' = box ->> 'id') then
+        boxes := (select jsonb_agg(case when b ->> 'id' = box ->> 'id' then box else b end order by i) from jsonb_array_elements(boxes) with ordinality s(b, i));
+      else
+        boxes := boxes || box;
+      end if;
+    end if;
+  end loop;
+
+  -- Each type together: the main ones first, then as listed above, then any other.
+  boxes := (select jsonb_agg(b order by coalesce(array_position(types, lower(coalesce(b ->> 'type', ''))), 99), lower(b ->> 'type'), i)
+            from jsonb_array_elements(boxes) with ordinality s(b, i));
+  update public.games t
+  set boxes = root.boxes, roles = root.roles, setup = root.setup, role_label = coalesce(t.role_label, 'Faction')
+  from (select boxes, roles,
+               (select jsonb_agg(jsonb_build_object('label', l, 'options', setup -> l) order by i) from unnest(labels) with ordinality s(l, i)) as setup) root
+  where t.id = g.id and (t.boxes, t.roles, t.setup) is distinct from (root.boxes, root.roles, root.setup);
+end $$;
+
+commit;
+
+select coalesce(b ->> 'type', 'Main') as type, b ->> 'name' as expansion,
+       concat_ws(', ', (select string_agg(r, ', ') from jsonb_array_elements_text(b -> 'roles') r),
+                 (select string_agg(s.key || ': ' || o, ', ') from jsonb_each(b -> 'setup') s, jsonb_array_elements_text(s.value) o),
+                 'up to ' || (b ->> 'players') || ' players') as adds
+from public.games g, jsonb_array_elements(g.boxes) with ordinality x(b, i)
+where g.kind = 'board' and btrim(g.name) ~* '^root$'
+order by i;

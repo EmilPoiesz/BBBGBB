@@ -818,10 +818,23 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .exp-line .exp-label { flex-basis: 100%; }
 .box-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem .6rem; }
+.exp-line + .exp-line { margin-top: .5rem; }
+.owner-options > .type-label { flex-basis: 100%; margin: .15rem 0 -.2rem; }
 .box-row li { display: grid; justify-items: center; align-content: start; gap: .15rem; max-width: 5rem; font-size: .7rem; font-weight: 700; line-height: 1.15; text-align: center; color: var(--muted); overflow-wrap: anywhere; }
+/* Decks, hirelings…: smaller, the name beside the picture */
+.box-row.small { gap: .3rem .8rem; }
+.box-row.small li { display: flex; align-items: center; gap: .35rem; max-width: 100%; text-align: left; }
+.box-row.small .box-thumb { width: 1.7rem; height: 1.7rem; border-radius: 6px; }
+.box-row.small .lib-fallback { font-size: .6rem; }
 .box-tick { padding: .2rem .7rem .2rem .5rem; border-radius: 12px; font-size: .88rem; }
 .box-tick .box-thumb { width: 1.9rem; height: 1.9rem; border-radius: 6px; }
 .box-tick .lib-fallback { font-size: .65rem; }
+.box-tick.small { gap: .35rem; padding: .1rem .6rem .1rem .4rem; position: relative; border-width: 2px; border-radius: 10px; font-size: .82rem; }
+.box-tick.small input { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; } /* its colour says it's ticked */
+.box-tick.small:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+.box-tick.small:has(input:checked) { box-shadow: none; }
+.box-tick.small .box-thumb, .box-group:not([data-type=""]) .box-thumb { width: 1.6rem; height: 1.6rem; border-radius: 6px; }
+.box-tick.small .lib-fallback, .box-group:not([data-type=""]) .lib-fallback { font-size: .58rem; }
 .box-more { margin: 0; }
 #expansion-picker:empty { display: none; }
 #setup-picker + #expansion-picker > .box-more { margin-top: -.35rem; } /* goes with the lists above it */
@@ -833,8 +846,13 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-item > summary small { display: block; font-size: .78rem; color: var(--muted); }
 .box-item > summary::after { content: '›'; margin-left: auto; padding-right: .3rem; font-size: 1.2rem; font-weight: 800; color: var(--muted); }
 .box-item[open] > summary::after { transform: rotate(90deg); }
-.box-grip { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; margin: 0 -.5rem 0 auto; padding: 0; border: 0; border-radius: 8px; background: none; cursor: grab; touch-action: none; }
-.box-grip:focus-visible { outline: 3px solid var(--blue); outline-offset: -2px; }
+.box-group + .box-group { margin-top: .5rem; }
+.box-group > .exp-label { display: flex; align-items: center; margin: 0; min-height: 1.9rem; }
+.box-group > .exp-label .group-grip { height: 1.9rem; margin-right: .85rem; }
+.box-group:not([data-type=""]) .box-grip { height: 1.9rem; }
+.box-group.dragging { background: var(--leader-tint); }
+.box-grip, .group-grip { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; margin: 0 -.5rem 0 auto; padding: 0; border: 0; border-radius: 8px; background: none; cursor: grab; touch-action: none; }
+.box-grip:focus-visible, .group-grip:focus-visible { outline: 3px solid var(--blue); outline-offset: -2px; }
 .box-item > summary:has(.box-grip)::after { margin-left: 0; }
 .box-item.dragging { background: var(--leader-tint); }
 .box-item.dragging .box-grip { cursor: grabbing; }
