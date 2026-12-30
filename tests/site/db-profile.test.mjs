@@ -52,6 +52,48 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.deepEqual(page.errors, []);
 });
 
+test('My games history, closed: your place on the corner of the game’s box, who played and when; just the place without a picture', async () => {
+  const page = await as(ada, '?db=test#home');
+  const pictures = await page.evaluate(() => {
+    const make = (box) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 200;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, 200, 200);
+      x.fillStyle = '#c33';
+      x.fillRect(...box);
+      return c.toDataURL('image/png');
+    };
+    return { 'g-azul': make([0, 50, 200, 100]), 'g-pairs': make([0, 0, 200, 200]) }; // Azul: a wide box on a white square
+  });
+  for (const [id, image] of Object.entries(pictures)) await db.query('update public.games set image = $1 where id = $2', [image, id]);
+  await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-fourth', 'grp-bbbgbb', 'g-azul', '2026-12-26')`);
+  await db.query(`insert into public.results (play_id, person_id, rank) values ('r-fourth', 'p-ben', 1), ('r-fourth', 'p-cleo', 2), ('r-fourth', 'p-dev', 3), ('r-fourth', 'p-ada', 4)`);
+  await page.goto(page.url().replace('#home', '#mygames'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.pf-box .lib-img').length === 4 && [...document.querySelectorAll('.pf-box .lib-img')].every((i) => i.complete && i.dataset.trimmed));
+  await page.waitForTimeout(150);
+  const cards = await page.locator('.pf-game > details > summary').evaluateAll((all) => all.map((el) => [el.innerText.replace(/\s+/g, ' ').trim(), Boolean(el.querySelector('.pf-box'))]));
+  assert.deepEqual(cards.map(([text, box]) => `${text.replace(/ ›$/, '')}${box ? ' [box]' : ''}`), [
+    '4th Azul Ben, Cleo, Dev & you 26 Dec [box]',
+    '1st Pairs Game Ben & you vs Cleo & Dev 22 Dec · Weekend [box]',
+    '– Skibbo Ben, Fay & you 22 Dec · Weekend',
+    '✓ Bomb Busters Ben, Eli & you 21 Dec · Weekend',
+    '1st Azul Ben, Cleo & you 20 Dec · Weekend & Season · Season 1 [box]',
+    '1st Azul Ben & you 15 Dec · Old cup [box]',
+  ]);
+  const boxes = page.locator('.pf-game', { hasText: 'Azul' }).locator('.pf-box');
+  for (const box of await boxes.all()) {
+    const { width, height } = await box.boundingBox();
+    assert.ok(width / height > 1.6, `every Azul without its white margins (${width}×${height})`);
+  }
+  const lefts = await page.locator('.pf-game-text').evaluateAll((all) => new Set(all.map((el) => Math.round(el.getBoundingClientRect().left))).size);
+  assert.equal(lefts, 1, 'the names line up, picture or not');
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
 test('My games library: the board games you own, most played first, and the card games you’ve played', async () => {
   // Three games of Wingspan, so most played (Wingspan 3, Azul 2) differs from A–Z, and one of the card game Amerikaner.
   for (const [id, game, date] of [['r-w1', 'g-wing', '2026-12-21'], ['r-w2', 'g-wing', '2026-12-22'], ['r-w3', 'g-wing', '2026-12-23'], ['r-am', 'g-cards', '2026-12-24']]) {

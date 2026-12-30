@@ -83,7 +83,7 @@ test('a game’s own statistics: from the list and from your library, back where
   assert.deepEqual(await page.locator('.role-stats th').allTextContents(), ['Went', 'Played', 'Wins'], 'no average');
   // Its games, newest first: the latest five, then all. Tap one for how it went.
   assert.equal(await page.locator('.pf-game').count(), 5);
-  assert.equal(flat(await page.locator('.pf-game summary').first().innerText()), '1 Dev & you 27 Dec ›', 'without its name: that’s on top');
+  assert.equal(flat(await page.locator('.pf-game summary').first().innerText()), '1st Dev & you 27 Dec ›', 'without its name: that’s on top');
   await page.click('[data-action="stats-all"][data-id="games"]');
   assert.equal(await page.locator('.pf-game').count(), 7);
   assert.equal(await page.locator('[data-action="stats-all"]').count(), 0);

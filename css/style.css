@@ -1236,6 +1236,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-games { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
 .pf-game { display: flex; align-items: center; gap: .75rem; padding: .55rem .8rem; border: 2px solid var(--ink); border-left: 6px solid var(--accent); border-radius: 12px; background: #fff; }
 .pf-result { flex: none; min-width: 2rem; display: grid; place-items: center; }
+/* Your place, on the corner of the game's box (in the same column for a game without a picture) */
+.pf-boxed { position: relative; width: 3rem; min-height: 3rem; } /* (as high as a square box, so the place covers little of a wide one) */
+.pf-box { width: 100%; border-width: 2px; border-radius: 8px; box-shadow: none; }
+.pf-box .lib-img { max-height: 3.6rem; }
+.pf-box + .place { position: absolute; right: -.45rem; bottom: -.4rem; min-width: 1.6rem; height: 1.45rem; border-width: 2px; border-radius: 7px; font-size: .74rem; }
 .pf-game-text { display: grid; gap: .1rem; min-width: 0; }
 .pf-game-text .muted { font-size: .82rem; overflow-wrap: anywhere; }
 .place.co-won { background: #d4f0ea; color: var(--good); }

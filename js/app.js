@@ -355,10 +355,10 @@ function initials(name) {
 function avatar(id, size = '') {
   return `<span class="avatar ${size}" style="--c:${playerColor(id)}" aria-hidden="true">${esc(initials(playerName(id)))}</span>`;
 }
-function placeBadge(rank) {
+function placeBadge(rank, say = String) {
   if (!rank) return '<span class="place unranked" title="Didn’t win">–</span>'; // winner-only games
   const cls = rank <= 3 ? `p${rank}` : '';
-  return `<span class="place ${cls}" title="${ordinal(rank)} place">${rank}</span>`;
+  return `<span class="place ${cls}" title="${ordinal(rank)} place">${say(rank)}</span>`;
 }
 // Cooperative games: everyone plays together against the game, so a recorded co-op game has a team result
 // (`coop: { won, score? }`) and no places. They never count towards the leaderboard averages.
@@ -890,19 +890,21 @@ function renderNotJoined(root) {
     ${notYet.length ? `<div class="pf-list">${notYet.map(row).join('')}</div>` : emptyState('Everyone has joined', 'Players you add show up here until they join.', '#home', 'Go to your page')}`;
 }
 
-/** One of your games, closed: your place (✓ or ✗ for a co-op game), the game, who played, when and what for, like
- * the games on a friend's or a tournament's page. How it went is in the details. named: false on the game's own
- * statistics page, which says its name on top. */
+/** One of your games, closed: your place (✓ or ✗ for a co-op game) on the corner of the game's box, if it has a picture;
+ * the game, who played, when and what for. How it went is in the details. named: false on the game's own statistics
+ * page, which has its name and picture on top. */
 function profileGameHTML(game, personId, { named = true } = {}) {
   const r = game.results.find((x) => x.playerId === personId);
   const result = game.coop
     ? `<span class="place ${game.coop.won ? 'co-won' : 'co-lost'}" title="${esc(coopOutcome(game))}">${game.coop.won ? '✓' : '✗'}</span>`
     : game.nobodyWon
       ? '<span class="place co-lost" title="Nobody won">✗</span>'
-      : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank);
+      : placeBadge(game.winnerOnly && r.rank > 1 ? 0 : r.rank, ordinal);
+  const lib = named && gameById(game.gameId);
+  const box = lib?.image ? `<span class="lib-thumb pf-box" aria-hidden="true">${gameThumbHTML(lib)}</span>` : '';
   const counted = (game.tournaments ?? []).map(tournamentById).filter(Boolean).map(tournamentTitle);
   const facts = [fmtDate(game.date, 'short'), joinNames(counted)].filter(Boolean);
-  return `<li class="pf-game" ${accentOf(game.gameId)}><span class="pf-result">${result}</span>
+  return `<li class="pf-game" ${accentOf(game.gameId)}><span class="pf-result${named ? ' pf-boxed' : ''}">${box}${result}</span>
     <span class="pf-game-text">${named ? `<strong>${esc(gameName(game.gameId))}</strong>` : ''}<span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
 }
 
@@ -2129,7 +2131,7 @@ function standingsHTML(rows, since, ranking = 'avg') {
             <td class="c-num"><span class="pts-big">${how.value(r)}</span>${r.was != null ? `<span class="pts-was" title="In ${esc(since?.then ?? '')}">was ${esc(r.was)}</span>` : ''}</td>
             <td class="c-num hide-sm">${r.played}</td>
             <td class="c-num hide-sm">${extra.value(r)}</td>
-            <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map((n) => (n ? ordinal(n) : 'didn’t win')).join(', ')}">${r.form.map(placeBadge).join('')}</span></td>
+            <td class="hide-sm"><span class="form-badges" aria-label="Last finishes: ${r.form.map((n) => (n ? ordinal(n) : 'didn’t win')).join(', ')}">${r.form.map((rank) => placeBadge(rank)).join('')}</span></td>
           </tr>`;
         })
         .join('')}</tbody>
@@ -4610,17 +4612,19 @@ document.addEventListener(
     if (!img.dataset.trimmed) {
       img.dataset.trimmed = '1';
       const src = img.getAttribute('src');
-      if (src?.startsWith('data:') && !trimmedPictures.has(src)) {
-        try {
-          const { canvas, trimmed } = trimmedCanvas(img, img.naturalWidth, img.naturalHeight);
-          const out = trimmed ? canvas.toDataURL('image/jpeg', 0.85) : null;
-          trimmedPictures.set(src, out);
-          if (out) {
-            img.src = out; // its shape is learned when the trimmed one loads
-            return;
+      if (src?.startsWith('data:')) {
+        if (!trimmedPictures.has(src)) {
+          try {
+            const { canvas, trimmed } = trimmedCanvas(img, img.naturalWidth, img.naturalHeight);
+            trimmedPictures.set(src, trimmed ? canvas.toDataURL('image/jpeg', 0.85) : null);
+          } catch {
+            trimmedPictures.set(src, null);
           }
-        } catch {
-          trimmedPictures.set(src, null);
+        }
+        const out = trimmedPictures.get(src); // (a game played often has its picture on the page many times)
+        if (out) {
+          img.src = out; // its shape is learned when the trimmed one loads
+          return;
         }
       }
     }
