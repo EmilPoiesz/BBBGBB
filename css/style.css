@@ -596,9 +596,8 @@ legend { padding: 0 .4rem; }
 .cards-pic svg { width: 88%; height: 88%; display: block; }
 .lib-kind { margin: -.4rem 0 1.25rem; }
 .seg em { font-style: normal; font-weight: 600; opacity: .6; margin-left: .15rem; }
-/* A game's form, a page of its own: what the game is beside how it's played and recorded, and this copy; one below the other on a phone */
+/* A game's form, a page of its own: a card for each part, one below the other */
 .game-form { display: flex; flex-direction: column; gap: 1.25rem; } /* (not a grid: the save bar couldn't stay in view) */
-.form-cols, .form-main { display: grid; gap: 1.25rem; align-content: start; }
 .form-part { min-width: 0; padding: 1.1rem 1.2rem 1.25rem; display: grid; gap: 1.1rem; align-content: start; }
 .form-votes { display: grid; gap: .75rem; }
 .form-votes:not(:has(> :not([hidden]))), .copy-part:not(:has(> :not([hidden]))) { display: none; }
@@ -607,17 +606,21 @@ legend { padding: 0 .4rem; }
 .form-save .form-error { flex: 1 1 14rem; }
 body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 @media (min-width: 900px) {
-  .form-cols { grid-template: 'game main' auto 'copy main' 1fr / 21.5rem minmax(0, 1fr); }
-  .part-game { grid-area: game; }
-  .form-main { grid-area: main; }
-  .copy-part { grid-area: copy; align-self: start; }
+  /* The picture beside the rest of what the game is; who has this copy beside what's in it */
+  #game-form:not([data-kind="cards"], [data-pictures="none"]) .part-game, .copy-part { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; }
+  .part-game > *, .part-game > .own-pic { grid-column: 1; }
+  #game-form:not([data-kind="cards"], [data-pictures="none"]) .part-game > .own-pic { grid-column: 2; grid-row: 2 / span 4; }
+  .copy-part > .part-head { grid-column: 1 / -1; }
   .part-game .form-grid.three { align-items: end; }
-  .form-main .plus-section > summary { font-size: 1rem; }
-  .form-main .plus-list { gap: .4rem; }
+  .form-part .plus-section > summary { font-size: 1rem; }
+  .form-part .plus-list { gap: .4rem; }
 }
+/* A card that folds: its title is what you tap */
+.whole-card > summary h2 em { font-weight: 400; font-size: .85rem; }
+.whole-card > .plus-body { padding: .6rem 0 0; }
 /* Side by side when there's room */
-.form-main .setup-list { grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); align-items: start; }
-.form-main .exp-list:not(.setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
+.form-part .setup-list { grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); align-items: start; }
+.form-part .exp-list:not(.setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
 /* The fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
 #game-form:not([data-kind="cards"]) .cards-only { display: none; }

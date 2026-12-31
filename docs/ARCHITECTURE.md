@@ -173,7 +173,7 @@ Adding a game (`#game`) and changing one (`#game/<id>`) is a page of its own, no
 - **Opening it** is `openGame(id, kind, owner, { suggest, facts })`. What it's for goes along in `formAsked`; opened by its address alone (a reload, Back), `showGameForm` works it out: a copy that's yours or that you look after, else what the game is, to edit or to suggest a change to.
 - **Leaving it:** saving and Cancel go back to the page you came from, as far down as you were (`leaveGameForm`; in its place in the browser's history, so Back doesn't open it again). Any other way out asks first when something was changed (`mayLeaveForm` compares `formNow` with how it opened).
 - **Meanwhile** live updates wait, as they do for a dialog (`refreshWhenFree`), and are loaded when you leave.
-- **With room for it** (900px) it has two columns, and the headings with something under them are open. On a phone they're folded and say what's there.
+- **A card for each part**, one below the other. With room for it (900px) what's in a card goes side by side, and the headings with something under them are open. On a phone they're folded and say what's there.
 
 ## Expansions
 

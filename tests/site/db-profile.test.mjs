@@ -891,7 +891,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   };
   const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.name);
   await open();
-  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'rules-section', 'ways-section', 'roles-section', 'setup-section', 'exp-section', 'scenario-section']);
+  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'rules-section', 'ways-section', 'roles-section', 'setup-section', 'scenario-section', 'exp-section']);
   await page.click('#roles-section .plus');
   assert.equal(await focused(), 'role-new');
   await page.keyboard.type('Red');

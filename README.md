@@ -67,7 +67,7 @@ The **Library** has two halves: **Board games**, with who owns them, and **Card 
 
 **What's yours, and what's everyone's:** when several of you have the same game, each library has its own copy of it.
 
-- **Edit** (and **+ Add game**) opens a page: what the game is, how it's played and won, what you're asked when you record it, and your copy. On a computer that's side by side. **Save game** takes you back to where you were; if you go somewhere else with something changed, it asks first.
+- **Edit** (and **+ Add game**) opens a page: what the game is, how it's played and won, setting up a game (what you pick when you record one), its expansions, and your copy. **Save game** takes you back to where you were; if you go somewhere else with something changed, it asks first.
 - **Your copy** holds your **notes**, which **expansions** are in your box and the **colour** you picked. Change them as you like: nobody else's copy changes. If you share one box, you share them.
 - **What the game is** (its name, players, play time, roles, setup, expansions, scenarios and rules) is the same for everyone who has it, and nobody is in charge of it. If you're the only one with the game, you just change it. If others have it too, you can fill in what's missing straight away, and changing what's already there **goes to a vote**. **Edit** shows what will be voted on before you save, with room to say why.
 - **The vote:** up to five of the others who have the game are picked at random (people who've played lately first) and asked on their page: **Yes, change it** or **No**. It goes live, for everyone, when at least two in three of the answers are yes. Silence is a yes: if nobody has said no after a week, it goes live too.

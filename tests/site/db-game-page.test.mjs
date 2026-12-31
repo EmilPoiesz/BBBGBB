@@ -155,7 +155,7 @@ test('adding a game while you record one: back to the form with the new game pic
   assert.deepEqual([page.dialogs, page.errors], [[], []]);
 });
 
-test('with room for it: two columns, and what’s filled in is open; on a phone the headings say what’s there', async () => {
+test('a card for each part, one below the other; with room for it what’s filled in is open; on a phone the headings say what’s there', async () => {
   const page = await open('?db=test#mylibrary');
   const openOnes = () => page.locator('.plus-section[open]').evaluateAll((els) => els.map((el) => el.id.replace('-section', '')));
   await editButton(page).click();
@@ -166,9 +166,12 @@ test('with room for it: two columns, and what’s filled in is open; on a phone 
     await page.setViewportSize({ width, height: 800 });
     await editButton(page).click();
     assert.deepEqual(await openOnes(), ['ways', 'roles', 'setup', 'exp']);
-    const [game, main, copy] = await Promise.all(['.part-game', '.form-main', '.copy-part'].map((s) => page.locator(s).boundingBox()));
-    assert.ok(main.x > game.x + game.width && Math.abs(main.y - game.y) < 2, 'how it’s recorded beside what it is');
-    assert.ok(Math.abs(copy.x - game.x) < 2 && copy.y > game.y + game.height && copy.y < game.y + game.height + 40, 'and this copy right under that');
+    const cards = await page.locator('#game-form > .form-part').evaluateAll((els) => els.map((el) => ({ title: el.querySelector('h2').firstChild.textContent.trim(), ...el.getBoundingClientRect().toJSON() })));
+    assert.deepEqual(cards.map((c) => c.title), ['The game', 'How it’s played and won', 'Setting up a game', 'Expansions', 'This copy']);
+    const wide = (await page.locator('#game-form').boundingBox()).width;
+    for (const [i, c] of cards.entries()) assert.ok(Math.abs(c.width - wide) < 1 && (!i || c.top > cards[i - 1].bottom), `${c.title}: all of the width, under the one before`);
+    const [name, picture] = await Promise.all(['.part-game [name="name"]', '.part-game .own-pic'].map((s) => page.locator(s).boundingBox()));
+    assert.ok(picture.x > name.x + name.width, 'the picture beside the name');
     assert.equal(await overflow(page), 0);
     await page.click('#game-page [data-action="close-game"]');
   }
