@@ -2,7 +2,7 @@
 // with two sides, and games that can beat everyone. (Shared setup: helpers/site-db.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPlayer, go, overflow } from '../helpers/site.mjs';
+import { addPlayer, countFor, go, overflow, skipSetup } from '../helpers/site.mjs';
 import { db, ada, as } from '../helpers/site-db.mjs';
 
 const row = (page, name) => page.locator('#place-grid .place-row', { hasText: name });
@@ -17,9 +17,9 @@ const places = (page) =>
 /** Ada's record form, for a game of no tournament with these players. */
 async function record(page, game, others) {
   await go(page, '#record');
-  while (await page.locator('[data-role="tournament"]:checked').count()) await page.locator('[data-role="tournament"]:checked').first().click();
-  for (const name of others) if (!(await row(page, name).count())) await addPlayer(page, name);
   await page.selectOption('#record-game', { label: game });
+  await addPlayer(page, ...others); // with whoever is still in from the game before
+  await skipSetup(page);
 }
 async function save(page) {
   await page.click('#record-form button[type=submit]');
@@ -104,12 +104,12 @@ test('points are optional: places alone will do, with nothing to explain; a co-o
 
   await db.query(`update public.games set coop = true where id = 'g-azul'`);
   await page.reload();
-  await record(page, 'Azul', []);
+  await record(page, 'Azul', ['Ben']);
   assert.equal(await page.locator('[name="coop-score"]').count(), 1);
   assert.equal(await page.locator('.points-in').count(), 0);
   await db.query(`update public.games set scores_points = null where id = 'g-azul'`);
   await page.reload();
-  await record(page, 'Azul', []);
+  await record(page, 'Azul', ['Ben']);
   assert.equal(await page.locator('[name="coop-won"]').count(), 2);
   assert.equal(await page.locator('[name="coop-score"]').count(), 0);
   assert.deepEqual(page.errors, []);
@@ -230,10 +230,9 @@ test('everyone can lose: nobody won, so no places and no leaderboard; in your st
   await go(page, '#tournament/t-weekend');
   const board = await page.locator('.standings').first().innerText();
   await go(page, '#record');
-  while (await page.locator('[data-role="tournament"]:checked').count()) await page.locator('[data-role="tournament"]:checked').first().click();
-  await page.locator('#tournament-picker label.owner-opt', { hasText: 'Weekend' }).locator('input').click();
   await page.selectOption('#record-game', { label: 'Wingspan' });
-  await row(page, 'Fay').locator('.row-x').click();
+  await addPlayer(page, 'Cleo', 'Dev', 'Eli'); // Ben is still in from the game before
+  await countFor(page, 'Weekend');
   await page.locator('[data-role="nobody-won"]').check();
   assert.equal(await status(page), 'Nobody won this time.');
   assert.equal(await page.locator('#place-grid .place-opt').count(), 0);

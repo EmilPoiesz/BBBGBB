@@ -124,22 +124,58 @@ export const overflow = (page) => page.evaluate(() => document.documentElement.s
 /** The text of the last toast. */
 export const toast = (page) => page.locator('#toast').textContent();
 
-/** Record a game: put someone in it with + Add player (open by itself while nobody else is in it). */
-export async function addPlayer(page, name) {
-  if (!(await page.locator('#add-player .tp-add').count())) await page.click('[data-action="add-player-open"]');
-  await page.locator('#add-player .tp-add-opt', { hasText: name }).first().click();
+/** Record a game, with a game chosen: who the form says played, in the open list or as the line it folds to. */
+export const whoPlayed = (page) =>
+  page.locator('#who-picker').evaluate((el) =>
+    el.querySelector('.who-step') ? [...el.querySelectorAll('.who-opt[aria-pressed="true"] > span:nth-child(2)')].map((x) => x.firstChild.textContent.replace(' (you)', '')) : el.querySelector('.step-said span').textContent.split(/, | & /)
+  );
+/** Say who played: these and nobody else. done: go on to the next step. */
+export async function playing(page, names, { done = true } = {}) {
+  if (!(await page.locator('.who-step').count())) await page.click('[data-action="who-open"]');
+  const opt = (name) => page.locator('.who-opt', { hasText: name }).first();
+  for (const name of await whoPlayed(page)) if (!names.includes(name)) await opt(name).click();
+  for (const name of names) if ((await opt(name).getAttribute('aria-pressed')) === 'false') await opt(name).click();
+  if (done) await page.click('[data-action="who-done"]');
+}
+/** Put someone in, or take someone out. */
+export const addPlayer = async (page, ...names) => playing(page, [...(await whoPlayed(page)), ...names]);
+export const takeOut = async (page, ...names) => playing(page, (await whoPlayed(page)).filter((n) => !names.includes(n)));
+/** Past the game's setup, to how it ended. */
+export async function skipSetup(page) {
+  while (await page.locator('.setup-step').count()) await page.locator('[data-action="setup-skip"], [data-action="setup-next"]').last().click();
 }
 
-/** Record a game in the open form: pick the tournament and game, take out who didn't play (others), set places, save. */
-export async function recordGame(page, { tournament, game, places, others = [] }) {
-  await go(page, '#record');
+/** Record a game, with a game chosen: what it counts for (a tournament by name), or nothing. */
+export async function countFor(page, tournament) {
+  const line = page.locator('.when-for');
+  if ((await line.getAttribute('open')) === null) await line.locator('summary').click();
   while (await page.locator('[data-role="tournament"]:checked').count()) {
     await page.locator('[data-role="tournament"]:checked').first().click();
     await page.waitForTimeout(100);
   }
-  await page.locator('#tournament-picker label.owner-opt', { hasText: tournament }).locator('input').click();
+  if (tournament) await page.locator('#tournament-picker label.owner-opt', { hasText: tournament }).locator('input').click();
+  await line.locator('summary').click();
+}
+
+/** Record a game: the setup choice that's asked now, and what it offers; [] when there's none (left). */
+export const setupAsked = (page) =>
+  page.locator('.setup-step').evaluateAll(([el]) => (el ? [el.getAttribute('aria-label'), ...[...el.querySelectorAll('.owner-opt')].map((x) => x.textContent)] : []));
+/** The ones before it, as they were answered: "Map: Autumn". */
+export const setupSaid = (page) => page.locator('.setup-said .chip').allInnerTexts();
+/** Answer (or skip) the one that's asked: by the options' names. */
+export async function setupPick(page, ...names) {
+  const several = await page.locator('.setup-step.several').count();
+  for (const name of names) await page.locator('.setup-step .owner-opt').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).click();
+  if (!names.length || several) await page.click('[data-action="setup-next"]');
+}
+
+/** Record a game in the open form: pick the game and its tournament, take out who didn't play (others), set places, save. */
+export async function recordGame(page, { tournament, game, places, others = [] }) {
+  await go(page, '#record');
   await page.selectOption('#record-game', { label: game });
-  for (const name of others) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
+  await countFor(page, tournament);
+  await playing(page, others.length ? (await whoPlayed(page)).filter((n) => !others.includes(n)) : await whoPlayed(page));
+  await skipSetup(page);
   for (const [name, place] of Object.entries(places)) {
     await page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${place}"])`).click();
   }

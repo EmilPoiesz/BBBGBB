@@ -2,8 +2,9 @@
 // adds, the ones in your box, and recording a game with them (supabase/migrations/20261231000021_expansion_boxes.sql).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { db, ada, ben, as, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
-import { addPlayer, go, overflow, toast } from '../helpers/site.mjs';
+import { addPlayer, countFor, go, overflow, playing, setupAsked, setupPick, setupSaid, skipSetup, takeOut, toast, whoPlayed } from '../helpers/site.mjs';
 
 const BOXES = [
   { id: 'xr', name: 'Riverfolk', roles: ['Riverfolk Company', 'Lizard Cult'], players: 6 },
@@ -164,6 +165,8 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   // The same when a game is recorded.
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
+  await onlyAdaAndBen(page);
+  await skipSetup(page);
   const factions = await offered(page.locator('#place-grid [data-role="player-role"]').first());
   assert.deepEqual(factions.slice(0, 5), ['Marquise de Cat', 'Eyrie', 'Lilypad Diaspora', 'Riverfolk Company', 'Lizard Cult'], 'Root’s own, then Homeland’s, then Riverfolk’s');
   assert.deepEqual(page.errors, []);
@@ -223,16 +226,18 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   // Recording: the hirelings to tick, under their heading; the deck is one to pick, and then says it all.
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
-  assert.deepEqual(await page.locator('#expansion-picker .type-label').allTextContents(), ['Hirelings']);
+  await onlyAdaAndBen(page);
+  assert.equal(await page.locator('[data-role="expansion"]').count(), 0, 'after the setup');
+  await setupPick(page, 'Lake');
+  await setupPick(page, 'Exiles & Partisans');
+  assert.deepEqual(await setupSaid(page), ['Map: Lake', 'Deck: Exiles & Partisans']);
+  assert.deepEqual(await page.locator('.setup-step .type-label').allTextContents(), ['Hirelings']);
   assert.deepEqual(await page.locator('[data-role="expansion"]').evaluateAll((els) => els.map((el) => el.value)), ['Riverfolk Hirelings', 'Marauder Hirelings']);
-  assert.deepEqual(await page.locator('#expansion-picker .box-tick > span:last-child').allInnerTexts(), ['Riverfolk', 'Marauder'], 'the heading says the rest');
-  await page.locator('#expansion-picker .box-tick', { hasText: 'Marauder' }).click();
-  await page.locator('[data-role="setup"][data-label="Map"]').selectOption('Lake');
-  await page.locator('[data-role="setup"][data-label="Deck"]').selectOption('Exiles & Partisans');
+  assert.deepEqual(await page.locator('.setup-step .box-tick > span:last-child').allInnerTexts(), ['Riverfolk', 'Marauder'], 'the heading says the rest');
+  await page.locator('.setup-step .box-tick', { hasText: 'Marauder' }).click();
+  await page.click('[data-action="setup-next"]:text-is("Done")');
+  assert.deepEqual((await setupSaid(page)).at(-1), 'Expansions: Marauder Hirelings');
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Underworld.');
-  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
-  }
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   assert.equal(await overflow(page), 0);
@@ -331,12 +336,12 @@ test('an expansion adds what the game itself has no choice of; taken off, what i
   // Nobody has it ticked: it's not offered, but can be put on the table.
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
-  const island = page.locator('[data-role="setup"][data-label="Island"]');
-  assert.deepEqual([await island.count(), await page.locator('[data-role="player-role"]').count()], [0, 0]);
+  await onlyAdaAndBen(page);
+  assert.deepEqual([await setupAsked(page), await page.locator('[data-role="player-role"]').count()], [[], 0]);
   assert.equal(await flat(page.locator('#expansion-picker')), 'Someone else’s expansion on the table? + Seafarers');
   await page.click('[data-action="box-on-table"][data-id="Seafarers"]');
   assert.deepEqual(await offered(page.locator('[data-role="player-role"]').first()), ['Sailors']);
-  assert.deepEqual(await offered(island), ['Pirate', 'Desert']);
+  assert.deepEqual(await setupAsked(page), ['Island', 'Pirate', 'Desert']);
   // Off the list, with what it added.
   await go(page, '#mylibrary');
   await card(page).locator('[data-action="edit-game"]').click();
@@ -380,23 +385,28 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
     { label: LM, options: ['Ferry', 'Tower', 'Black Market', 'Lost City'], several: true },
     { label: 'Hirelings', options: ['Flame Bearers', 'Vault Keepers', 'Popular Bnad'], several: true },
   ]);
-  // Recording: what's owned, folded until you want it.
+  // Recording: what's owned, one after the other.
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
-  const many = (label) => page.locator(`.pick-many[data-label="${label}"]`);
-  const chips = (label) => many(label).locator('.owner-opt').allTextContents();
-  assert.deepEqual([await chips(LM), await chips('Hirelings')], [['Ferry', 'Tower'], ['Flame Bearers', 'Vault Keepers', 'Popular Bnad']]);
+  await onlyAdaAndBen(page);
+  const next = page.locator('[data-action="setup-next"]');
+  const tap = (name) => page.locator('.setup-step .owner-opt', { hasText: name }).click();
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn', 'Marsh', 'Lake']);
+  assert.equal(await next.textContent(), 'Skip');
+  await next.click();
+  assert.deepEqual([await setupAsked(page), await next.textContent()], [[LM, 'Ferry', 'Tower'], 'None']);
+  await next.click();
+  assert.deepEqual(await setupAsked(page), ['Hirelings', 'Flame Bearers', 'Vault Keepers', 'Popular Bnad']);
   assert.equal(await page.locator('[data-role="expansion"]').count(), 0, 'nothing to tick');
-  assert.equal(await many('Hirelings').locator('summary').textContent(), 'None');
-  await many('Hirelings').locator('summary').click();
-  for (const name of ['Popular Bnad', 'Vault Keepers', 'Flame Bearers']) await many('Hirelings').locator('.owner-opt', { hasText: name }).click();
-  await many('Hirelings').locator('.owner-opt', { hasText: 'Vault Keepers' }).click(); // not that one
-  assert.equal(await many('Hirelings').locator('summary').textContent(), 'Flame Bearers, Popular Bnad');
+  for (const name of ['Popular Bnad', 'Vault Keepers', 'Flame Bearers']) await tap(name);
+  await tap('Vault Keepers'); // not that one
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Marauder Hirelings.');
-  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
-  }
-  assert.equal(await many('Hirelings').getAttribute('open'), '', 'still open');
+  await playing(page, ['Ada', 'Ben', 'Cleo']); // Cleo was there too; no, she wasn't
+  await onlyAdaAndBen(page);
+  assert.equal((await setupAsked(page))[0], 'Hirelings', 'still there');
+  assert.equal(await next.textContent(), 'Done');
+  await next.click();
+  assert.deepEqual([await setupAsked(page), await setupSaid(page)], [[], ['Map: not noted', 'Landmarks: none', 'Hirelings: Flame Bearers, Popular Bnad']]);
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   assert.equal(await overflow(page), 0);
@@ -422,14 +432,70 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   assert.deepEqual(await row.locator('.game-choices .chip').allTextContents(), ['Hirelings: Flame Bearers, Popular Band', 'Marauder Hirelings']);
   await row.locator('[data-action="edit-result"]').click();
   await page.waitForSelector('#record-form');
-  assert.equal(await many('Hirelings').locator('summary').textContent(), 'Flame Bearers, Popular Band');
-  await many(LM).locator('summary').click();
-  await many(LM).locator('.owner-opt', { hasText: 'Tower' }).click();
+  assert.deepEqual([await setupAsked(page), await setupSaid(page)], [[], ['Map: not noted', 'Landmarks: none', 'Hirelings: Flame Bearers, Popular Band']], 'nothing is asked again');
+  await page.locator('.setup-said .chip', { hasText: LM }).click();
+  await tap('Tower');
+  await next.click();
   await page.click('#record-form button[type=submit]');
   await page.waitForTimeout(500);
   assert.deepEqual([(await last()).setup, (await last()).expansions], [{ Landmarks: ['Tower'], Hirelings: ['Flame Bearers', 'Popular Band'] }, ['Underworld', 'Marauder Hirelings']]);
   await go(page, '#mygames');
   assert.match(await page.locator('body').innerHTML(), /Hirelings:<\/b> Flame Bearers, Popular Band/);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the game setup is asked one by one, with all of Root’s expansions: each answer makes room for the next, and can be changed', async () => {
+  await db.value(ada.id, `select public.own_game('g-root')`);
+  await db.exec(readFileSync(new URL('../../supabase/extras/root_expansions.sql', import.meta.url), 'utf8'));
+  await db.query(`update public.copies set expansions = (select array_agg(b->>'name') from public.games g, jsonb_array_elements(g.boxes) b where g.id = 'g-root')
+    where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#record-form');
+  await page.selectOption('#record-game', 'g-root');
+  assert.equal(await page.locator('#setup-picker').isVisible(), false, 'first who played');
+  await onlyAdaAndBen(page);
+  const count = async () => (await setupAsked(page)).length - 1;
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge']);
+  assert.equal(await page.locator('.setup-step').count(), 1, 'one at a time');
+  assert.equal(await page.locator('[data-role="expansion"]').count(), 0, 'nothing to tick: they all add something');
+  assert.equal(await page.locator('#record-result').isVisible(), false, 'and how it ended last');
+  await setupPick(page, 'Lake');
+  assert.deepEqual([(await setupAsked(page))[0], await setupSaid(page)], ['Deck', ['Map: Lake']]);
+  // Another map after all: then on with the deck.
+  await page.locator('.setup-said .chip').click();
+  assert.deepEqual([(await setupAsked(page))[0], await setupSaid(page)], ['Map', []]);
+  assert.equal(await page.locator('.setup-step [aria-pressed="true"]').textContent(), 'Lake');
+  await setupPick(page, 'Marsh');
+  assert.equal((await setupAsked(page))[0], 'Deck');
+  // By keyboard: on to the next one, from its start.
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Standard');
+  await page.keyboard.press('Enter');
+  assert.deepEqual([(await setupAsked(page))[0], await count()], ['Landmarks', 9]);
+  await setupPick(page, 'Ferry', 'Lost City');
+  assert.deepEqual([(await setupAsked(page))[0], await count()], ['Hirelings', 16]);
+  assert.equal(await overflow(page), 0);
+  // Someone more played: it goes on at the hirelings.
+  await addPlayer(page, 'Cleo');
+  assert.equal((await setupAsked(page))[0], 'Hirelings');
+  await setupPick(page);
+  assert.deepEqual([await setupAsked(page), await setupSaid(page)], [[], ['Map: Marsh', 'Deck: Standard', 'Landmarks: Ferry, Lost City', 'Hirelings: none']]);
+  assert.equal(await page.locator('#record-result').isVisible(), true);
+  assert.equal(await overflow(page), 0);
+  // Another game and back: asked from the start.
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.equal(await page.locator('#setup-picker').innerHTML(), '');
+  await page.selectOption('#record-game', 'g-root');
+  assert.deepEqual([(await setupAsked(page))[0], await setupSaid(page)], ['Map', []]);
+  // It's optional: the rest skipped, saved with what was picked.
+  await setupPick(page, 'Gorge');
+  await onlyAdaAndBen(page);
+  await page.click('[data-action="setup-skip"]:text-is("Skip the rest")');
+  await pickPlace(page, 'Ada', 1);
+  await pickPlace(page, 'Ben', 2);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show:has-text("Saved!")');
+  assert.deepEqual([(await lastPlay()).setup, (await lastPlay()).expansions], [{ Map: 'Gorge' }, ['Homeland']]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -445,11 +511,8 @@ const vagabonds = async (own) => {
   await db.query(`update public.games set roles = '{Eyrie,Vagabond,Knaves}',
     setup = '[{"label":"Character","options":["Thief","Tinker"],"for":"Vagabond","pick":1},{"label":"Captains","options":["Jailor","Cheat","Thief","Ronin"],"for":"Knaves","pick":3}]' where id = 'g-root'`);
 };
-const onlyAdaAndBen = async (page) => {
-  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
-  }
-};
+/** In the form: Ada and Ben played, and nobody else. */
+const onlyAdaAndBen = (page) => playing(page, ['Ada', 'Ben']);
 const lastPlay = async () => {
   const p = (await db.query(`select id, setup, expansions from public.plays where game_id = 'g-root' order by created_at desc limit 1`)).rows[0];
   const { rows } = await db.query('select person_id, role, picks from public.results where play_id = $1 order by person_id', [p.id]);
@@ -502,7 +565,7 @@ test('the Vagabond’s character and the Knaves’ three captains: picked below 
   page = await as(ada, '?db=test#record');
   await page.selectOption('#record-game', 'g-root');
   await onlyAdaAndBen(page);
-  assert.equal(await page.locator('#setup-picker select, #setup-picker details').count(), 0, 'nothing for the whole game');
+  assert.equal(await page.locator('#setup-picker').innerHTML(), '', 'nothing for the whole game');
   const row = (name) => page.locator('#place-grid .place-row', { hasText: name });
   const pick = (name) => row(name).locator('.role-pick');
   assert.equal(await flat(pick('Ada')), '');
@@ -720,11 +783,10 @@ test('a deck spelled another way than its expansion, or twice on the list, is of
   await db.query(`update public.games set setup = $1 where id = 'g-root'`, [JSON.stringify([{ label: 'Deck', options: ['Standard', ...decks.flatMap((d) => d[2])] }])]);
   page = await as(ada, '?db=test#record');
   await page.selectOption('#record-game', 'g-root');
-  const pick = page.locator('[data-role="setup"][data-label="Deck"]');
-  assert.deepEqual(await offered(pick), ['Standard', 'Exiles & Partisans', 'Squires & Disciples']);
-  await pick.selectOption('Squires & Disciples');
-  assert.equal(await page.locator('#boxes-needed').textContent(), '', 'the deck says it');
   await onlyAdaAndBen(page);
+  assert.deepEqual(await setupAsked(page), ['Deck', 'Standard', 'Exiles & Partisans', 'Squires & Disciples']);
+  await setupPick(page, 'Squires & Disciples');
+  assert.equal(await page.locator('#boxes-needed').textContent(), '', 'the deck says it');
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   await page.click('#record-form button[type=submit]');
@@ -740,7 +802,9 @@ test('a deck spelled another way than its expansion, or twice on the list, is of
   await played.locator('summary').first().click();
   await played.locator('[data-action="edit-result"]').click();
   await page.waitForSelector('#record-form');
-  assert.deepEqual([await offered(pick), await pick.inputValue()], [['Standard', 'Exiles & Partisans', 'squires and  disciples'], 'squires and  disciples']);
+  await page.locator('.setup-said .chip', { hasText: 'Deck' }).click();
+  assert.deepEqual(await setupAsked(page), ['Deck', 'Standard', 'Exiles & Partisans', 'squires and  disciples']);
+  assert.equal(await page.locator('.setup-step [aria-pressed="true"]').textContent(), 'squires and  disciples');
   assert.deepEqual(page.errors, []);
 });
 
@@ -751,17 +815,20 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-root');
-  const pick = page.locator('[data-role="setup"][data-label="Deck"]');
-  assert.deepEqual(await pick.locator('option').allTextContents(), ['Choose…', 'Standard', 'Exiles & Partisans'], 'Cleo has it');
-  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
-  }
-  assert.equal(await pick.count(), 0);
-  assert.equal(await page.locator('[data-role="setup"][data-label="Map"]').inputValue(), '', 'a map isn’t filled in, also with one to pick');
+  await onlyAdaAndBen(page);
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn'], 'a map isn’t filled in, also with one to pick');
+  await setupPick(page); // skipped
+  assert.deepEqual([await setupAsked(page), await setupSaid(page)], [[], ['Map: not noted']], 'the deck isn’t asked');
+  await playing(page, ['Ada', 'Ben', 'Cleo']);
+  assert.deepEqual(await setupAsked(page), ['Deck', 'Standard', 'Exiles & Partisans'], 'Cleo has it');
+  await onlyAdaAndBen(page);
+  assert.deepEqual(await setupAsked(page), []);
   await page.click('.box-more summary'); // four of them: folded
   await page.click('[data-action="box-on-table"][data-id="Exiles & Partisans"]');
-  assert.equal(await pick.inputValue(), 'Exiles & Partisans');
-  await pick.selectOption('');
+  assert.deepEqual([await setupAsked(page), await setupSaid(page)], [[], ['Map: not noted', 'Deck: Exiles & Partisans']]);
+  await page.locator('.setup-said .chip', { hasText: 'Deck' }).click();
+  await page.click('[data-action="setup-next"]:text-is("Don’t note it")');
+  assert.deepEqual(await setupSaid(page), ['Map: not noted', 'Deck: not noted']);
   const save = async () => {
     await page.click('#record-form button[type=submit]');
     await page.waitForSelector('#toast.show:has-text("Saved!")');
@@ -771,9 +838,8 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   await page.reload();
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-root');
-  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
-  }
+  await onlyAdaAndBen(page);
+  await skipSetup(page);
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   const saved = await save();
@@ -786,7 +852,7 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   await row.locator('summary').first().click();
   await row.locator('[data-action="edit-result"]').click();
   await page.waitForSelector('#record-form');
-  assert.equal(await pick.count(), 1);
+  assert.deepEqual(await setupSaid(page), ['Map: not noted', 'Deck: not noted']);
   await page.click('#record-form button[type=submit]');
   await page.waitForTimeout(500);
   assert.deepEqual((await db.query('select setup from public.plays where id = $1', [saved.id])).rows[0].setup ?? {}, {});
@@ -817,8 +883,7 @@ test('the turn order when recording: drag the players’ rows, or use the arrow 
   };
   assert.equal(await page.locator('.row-grip').count(), 0, 'no game yet');
   await page.selectOption('#record-game', { label: 'Azul' });
-  await onlyAdaAndBen(page);
-  await addPlayer(page, 'Cleo');
+  await playing(page, ['Ada', 'Ben', 'Cleo']);
   assert.deepEqual((await order()).slice(0, 3), ['Ada', 'Ben', 'Cleo']);
   assert.equal(await page.locator('.row-grip').count(), 3);
   assert.equal(await note(), 'Turn order? Drag the players. Already right');
@@ -830,7 +895,7 @@ test('the turn order when recording: drag the players’ rows, or use the arrow 
   await drag('Cleo', 'Ben');
   assert.deepEqual((await order()).slice(0, 3), ['Cleo', 'Ben', 'Ada']);
   // Someone who didn't play after all: the others move up; and back in their place.
-  await rows.filter({ hasText: 'Ben' }).locator('.row-x').click();
+  await takeOut(page, 'Ben');
   assert.deepEqual([await order(), await turns()], [['Cleo', 'Ada'], ['1', '2']]);
   await addPlayer(page, 'Ben');
   assert.deepEqual([await order(), await turns()], [['Cleo', 'Ben', 'Ada'], ['1', '2', '3']]);
@@ -884,27 +949,30 @@ test('recording: factions and maps of the expansions at the table; the game says
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-root');
   const faction = (name) => page.locator('#place-grid .place-row', { hasText: name }).locator('[data-role="player-role"]');
-  const map = page.locator('[data-role="setup"][data-label="Map"]');
+  await onlyAdaAndBen(page);
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn'], 'Ada’s adds no map');
+  await page.reload();
+  await page.selectOption('#record-game', 'g-root');
+  await countFor(page, 'Weekend');
+  assert.equal((await whoPlayed(page)).length, 6, 'everyone in it');
+  await takeOut(page, 'Fay');
   // Weekend: Ada, Ben, Cleo… play, so Cleo's Underworld is there too. Homeland is nobody's.
   assert.deepEqual(await offered(faction('Ada')), ['Marquise de Cat', 'Eyrie', 'Riverfolk Company', 'Lizard Cult', 'Underground Duchy']);
-  assert.deepEqual(await offered(map), ['Autumn', 'Lake']);
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn', 'Lake']);
   assert.equal(await page.locator('[data-role="expansion"]').count(), 0, 'nothing to tick: what’s picked says it');
   assert.equal(await flat(page.locator('#expansion-picker')), 'Someone else’s expansion on the table? + Homeland');
   // Cleo sits out: her box isn't there.
-  await page.locator('#place-grid .place-row', { hasText: 'Cleo' }).locator('.row-x').click();
-  assert.deepEqual(await offered(map), ['Autumn'], 'only the game’s own');
+  await takeOut(page, 'Cleo');
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn'], 'only the game’s own');
   await page.click('[data-action="box-on-table"][data-id="Homeland"]');
-  assert.deepEqual(await offered(map), ['Autumn', 'Marsh']);
-  await map.selectOption('Marsh');
+  assert.deepEqual(await setupAsked(page), ['Map', 'Autumn', 'Marsh']);
+  await setupPick(page, 'Marsh');
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Homeland.');
   await faction('Ada').selectOption('Lizard Cult');
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Riverfolk & Homeland.');
   await faction('Ada').selectOption('Eyrie');
   await faction('Ben').selectOption('Marquise de Cat');
-  for (const name of ['Dev', 'Eli', 'Fay']) {
-    const out = page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x');
-    if (await out.count()) await out.click();
-  }
+  await takeOut(page, 'Dev', 'Eli');
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   assert.equal(await overflow(page), 0);
@@ -919,7 +987,7 @@ test('recording: factions and maps of the expansions at the table; the game says
   assert.match(await flat(row), /Map: Marsh Homeland/);
   await row.locator('[data-action="edit-result"]').click();
   await page.waitForSelector('#record-form');
-  assert.equal(await map.inputValue(), 'Marsh');
+  assert.deepEqual(await setupSaid(page), ['Map: Marsh']);
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Homeland.');
   await page.click('#record-form button[type=submit]');
   await page.waitForTimeout(500);
@@ -933,16 +1001,23 @@ test('an expansion that adds nothing to pick is ticked when you played with it; 
   page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-wing');
+  await countFor(page, 'Weekend'); // six players
+  assert.equal(await page.locator('.who-note').textContent(), 'Wingspan is for up to 2 players, or more with 5–6 Players: that’s asked next.');
+  await page.click('[data-action="who-done"]');
   const ticks = page.locator('[data-role="expansion"]');
   assert.deepEqual(await ticks.evaluateAll((els) => els.map((el) => [el.value, el.checked])), [['Seafarers', false], ['5–6 Players', false]]);
-  assert.match(await page.locator('#place-status').textContent(), /is for up to 2 players\. Played with 5–6 Players\? Tick it\. Or take 4 out with ×\./);
+  await setupPick(page);
+  assert.match(await page.locator('#place-status').textContent(), /is for up to 2 players\. Played with 5–6 Players\? Tap Expansions\. Or take 4 out: tap Change by who played\./);
+  const again = () => page.locator('.setup-said .chip', { hasText: 'Expansions' }).click();
+  await again();
   await page.locator('.box-tick', { hasText: '5–6 Players' }).click();
+  await setupPick(page);
   assert.doesNotMatch(await page.locator('#place-status').textContent(), /up to/);
+  await again();
   await page.locator('.box-tick', { hasText: '5–6 Players' }).click();
   await page.locator('.box-tick', { hasText: 'Seafarers' }).click();
-  for (const name of await page.locator('#place-grid .place-row .player-cell > span:last-child').allInnerTexts()) {
-    if (!['Ada', 'Ben'].includes(name)) await page.locator('#place-grid .place-row', { hasText: name }).locator('.row-x').click();
-  }
+  await setupPick(page);
+  await onlyAdaAndBen(page);
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   await page.click('#record-form button[type=submit]');

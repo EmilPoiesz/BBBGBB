@@ -28,12 +28,12 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   await recordGame(page, { tournament: 'Thursdays', game: 'Root', places: { Ben: 1, Ada: 2 }, others: ['Cleo'] });
   assert.equal(await page.locator('.standings tbody tr').count(), 3);
   assert.equal(await page.locator('.finish-row button').textContent(), 'End Season 1 & crown the champion');
-  assert.match(await page.locator('.finish-row').innerText(), /The next game you record starts Season 2\./);
+  assert.match(await page.locator('.finish-row').innerText(), /The league’s next game starts Season 2\./);
 
   // End it: the season's own page, with its champion first and who won each game.
   await page.click('.finish-row button');
   await page.waitForTimeout(500);
-  assert.match(page.dialogs.at(-1), /^End Season 1 of Thursdays\? Ben is the champion after 2 games\. The next game you record starts Season 2\.$/);
+  assert.match(page.dialogs.at(-1), /^End Season 1 of Thursdays\? Ben is the champion after 2 games\. The league’s next game starts Season 2\.$/);
   const season1 = decodeURIComponent((await page.evaluate(() => location.hash)).replace('#tournament/', ''));
   assert.notEqual(season1, league);
   assert.equal((await page.locator('h1').textContent()).trim(), 'Season 1');
@@ -55,8 +55,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   assert.equal(await page.locator('.lg-alltime .standings tbody tr').count(), 3);
   await page.click('[data-action="record-for-tournament"]');
   await page.waitForSelector('#record-form');
-  const ticked = page.locator('#tournament-picker label.owner-opt:has(input:checked)');
-  assert.equal((await texts(ticked))[0].toLowerCase(), 'thursdays season 2', 'a new game counts for Season 2');
+  assert.equal(await page.locator('#when-for-now').textContent(), 'Today · counts for Thursdays · Season 2', 'a new game counts for Season 2');
 
   // Season 2: Cleo wins. Ended, its page says how each did against Season 1.
   await recordGame(page, { tournament: 'Thursdays', game: 'Azul', places: { Cleo: 1, Ada: 2, Ben: 3 } });

@@ -187,7 +187,6 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
     'Hirelings|Underworld Hirelings|Sunward Expedition|Corvid Spies|Furious Protector',
     'Hirelings|Marauder Hirelings|Flame Bearers|Vault Keepers|Popular Band',
     'Hirelings|Homeland Hirelings|River Roamers|Sunny Advocates|Prosperous Farmers',
-    'Bots|Clockwork', 'Bots|Clockwork 2',
     'Extras|Vagabond Pack|Ronin|Adventurer|Harrier', 'Extras|Landmarks|Black Market|Lost City|Legendary Forge|Elder Treetop',
     'House rules|Our own box',
   ]);
@@ -224,6 +223,14 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup.map(({ for: _, pick, ...c }) => c))]);
   await db.exec(ROOT_SQL);
   assert.deepEqual((await rootNow()).setup, fresh.setup);
+  // The bots, filled in by the script before: off the list, unless someone has them or played with them.
+  const bots = [{ id: 'xb1', name: 'Clockwork', type: 'Bots' }, { id: 'xb2', name: 'Clockwork 2', type: 'Bots' }, { id: 'xb3', name: 'Clockwork 3', type: 'Bots' }];
+  await db.query(`update public.games set boxes = boxes || $1::jsonb where name = 'Root'`, [JSON.stringify(bots)]);
+  await db.query(`update public.copies set expansions = expansions || '{Clockwork 2}' where id = (select id from public.copies where game_id = $1 limit 1)`, [g.id]);
+  await db.query(`update public.plays set expansions = '{Clockwork 3}' where id = (select id from public.plays where game_id = $1 limit 1)`, [g.id]);
+  await db.exec(ROOT_SQL);
+  assert.deepEqual((await rootNow()).boxes.filter((b) => b.type === 'Bots').map((b) => b.name), ['Clockwork 2', 'Clockwork 3']);
+  assert.deepEqual((await rootNow()).boxes.filter((b) => b.type !== 'Bots'), fresh.boxes);
   await db.query(`update public.games set name = 'Roots' where name = 'Root'`);
   await assert.rejects(db.exec(ROOT_SQL), /There are 0 board games called Root here/);
   await db.exec('rollback');

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { addPlayer as putIn, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { addPlayer as putIn, countFor, playing, takeOut, whoPlayed, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
 
 test('a tournament’s page: its games, players and what you may do; old Leaderboard and History links open it', async () => {
   const page = await as(ada, '?db=test#home');
@@ -131,38 +131,62 @@ test('Game night, signed in: who brings what', async () => {
   assert.match(await page.locator('.tn-card', { hasText: 'Amerikaner' }).innerText(), /Known by\s+Ben · 2 decks of cards, with jokers/i);
 });
 
-test('a game for no tournament: untick them all, pick who played (or add someone new), and it’s saved on its own', async () => {
+test('a new game: which game, then who played (or someone new), then how it ended; it’s today and for no tournament, and saved on its own', async () => {
   const page = await as(ada, '?db=test#record');
-  await page.waitForSelector('#tournament-picker');
-  while (await page.locator('[data-role="tournament"]:checked').count()) {
-    await page.locator('[data-role="tournament"]:checked').first().click();
-    await page.waitForTimeout(100);
-  }
+  await page.waitForSelector('#record-form');
+  assert.equal((await page.locator('#record-form :is(input, select, textarea, button):visible').count()), 1, 'only the game to choose');
+  assert.equal(await page.locator('[data-action="add-game-from-record"]').isVisible(), true);
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.equal(await page.locator('[data-action="add-game-from-record"]').isVisible(), false);
+  assert.equal(await page.locator('#when-for-now').textContent(), 'Today · counts for no tournament');
+  assert.equal(await page.locator('#record-form [name="date"]').isVisible(), false, 'folded');
+  await page.locator('.when-for summary').click();
+  const today = await page.evaluate(() => new Date().toLocaleDateString('sv'));
+  assert.equal(await page.inputValue('#record-form [name="date"]'), today);
   const cells = () => page.locator('#place-grid .player-cell > span:last-child').allInnerTexts();
+  const done = page.locator('[data-action="who-done"]');
+  const note = () => page.locator('.who-note').textContent();
   assert.match(await page.locator('.tourney-pick').innerText(), /Nothing ticked: it counts for no tournament/);
-  assert.deepEqual(await cells(), ['Ada'], 'you, to start with');
-  assert.match(await page.locator('#add-player').innerText(), /^Who else played\?/i, 'open by itself');
-  for (const name of ['Ben', 'Dev', 'Cleo']) await putIn(page, name); // it stays open
-  await page.locator('#place-grid .place-row', { hasText: 'Dev' }).locator('.row-x').click();
+  assert.equal(await page.locator('#record-result').isVisible(), false, 'not how it ended yet');
+  assert.deepEqual([await whoPlayed(page), await note(), await done.count()], [['Ada'], 'Tap who else played.', 0], 'you, to start with');
+  await page.locator('.who-opt', { hasText: 'Ben' }).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), 'p-ben', 'the keyboard stays there');
+  assert.equal(await done.count(), 1);
+  await playing(page, ['Ada', 'Ben', 'Dev', 'Cleo', 'Eli'], { done: false });
+  assert.deepEqual([await note(), await done.count()], ['Azul is for up to 4 players: tap 1 out.', 0]);
+  await playing(page, ['Ada', 'Ben', 'Cleo'], { done: false });
   await page.fill('#add-player-name', 'Gus');
   await page.press('#add-player-name', 'Enter'); // adds Gus, doesn't save the game
-  await page.waitForSelector('#place-grid .place-row:has-text("Gus")');
-  assert.deepEqual(await cells(), ['Ada', 'Ben', 'Cleo', 'Gus']);
-  await page.click('[data-action="add-player-open"]'); // Done
-  assert.equal(await page.locator('#add-player').innerText(), '+ Add player');
+  await page.waitForSelector('.who-opt:has-text("Gus")');
+  assert.deepEqual((await whoPlayed(page)).sort(), ['Ada', 'Ben', 'Cleo', 'Gus']);
   assert.equal(await overflow(page), 0);
-
-  await page.selectOption('#record-game', { label: 'Azul' });
+  await done.click();
+  assert.deepEqual([await whoPlayed(page), await cells()], [['Ada', 'Ben', 'Cleo', 'Gus'], ['Ada', 'Ben', 'Cleo', 'Gus']]);
+  assert.equal(await overflow(page), 0);
+  await page.fill('#record-form [name="date"]', '2026-12-24');
+  assert.equal(await page.locator('#when-for-now').textContent(), '24 Dec 2026 · counts for no tournament');
   for (const [name, place] of Object.entries({ Ada: 1, Ben: 2, Cleo: 3, Gus: 4 })) {
     await page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${place}"])`).click();
   }
   await page.click('#record-form button[type=submit]');
   await page.waitForTimeout(800);
   assert.match(await toast(page), /Saved! Ada wins Azul/);
-  const play = (await db.query(`select p.id, (select count(*)::int from public.play_tournaments t where t.play_id = p.id) n,
+  const play = (await db.query(`select p.id, p.date::text, (select count(*)::int from public.play_tournaments t where t.play_id = p.id) n,
       (select string_agg(q.name, ',' order by r.rank) from public.results r join public.people q on q.id = r.person_id where r.play_id = p.id) who
     from public.plays p order by p.created_at desc limit 1`)).rows[0];
-  assert.deepEqual([play.n, play.who], [0, 'Ada,Ben,Cleo,Gus'], 'no tournament; Gus is a new player');
+  assert.deepEqual([play.n, play.who, play.date], [0, 'Ada,Ben,Cleo,Gus', '2026-12-24'], 'no tournament; Gus is a new player');
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.equal(await page.locator('#when-for-now').textContent(), 'Today · counts for no tournament', 'the next one is today again');
+  assert.deepEqual([await whoPlayed(page), await page.locator('.who-step').count()], [['Ada', 'Ben', 'Cleo', 'Gus'], 0], 'with the same people, to change');
+  // One that isn't for four: they're asked again.
+  await db.query(`update public.games set max_players = 2 where id = 'g-wing'`);
+  await page.reload();
+  await page.selectOption('#record-game', { label: 'Azul' });
+  await playing(page, ['Ada', 'Ben', 'Cleo']);
+  await page.selectOption('#record-game', { label: 'Wingspan' });
+  assert.equal(await note(), 'Wingspan is for up to 2 players: tap 1 out.');
   await go(page, '#mygames');
   assert.match(await page.locator('.pf-games li').first().innerText(), /Azul/, 'in My games');
   assert.deepEqual(page.errors, []);
@@ -253,40 +277,76 @@ test('a tournament lists only its players; whoever started it (or an admin) adds
   assert.deepEqual([...page.errors, ...theirs.errors], []);
 });
 
-test('a tournament game: + Add player for someone dropping in (yours, or someone new); the tournament’s players stay as they are', async () => {
+test('what a new game counts for: nothing by itself; the tournament whose page it’s recorded from; and ticking one keeps who played', async () => {
+  const page = await as(ada, '?db=test#tournament/t-weekend');
+  const says = () => page.locator('#when-for-now').textContent();
+  const rows = () => whoPlayed(page);
+  // Looked at a tournament, then recorded a game from the menu: it isn't for that one.
+  await page.waitForSelector('[data-action="record-for-tournament"]');
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.deepEqual([await says(), await rows()], ['Today · counts for no tournament', ['Ada']]);
+  await page.selectOption('#record-game', { label: 'Choose a game…' });
+  assert.equal(await page.locator('#record-rest').isVisible(), false, 'back at the start');
+  // From its page: for that one, with everyone in it. Nothing chosen and gone again: the next is for none.
+  await go(page, '#tournament/t-weekend');
+  await page.click('[data-action="record-for-tournament"]');
+  await go(page, '#home');
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.equal(await says(), 'Today · counts for no tournament');
+  await go(page, '#tournament/t-weekend');
+  await page.click('[data-action="record-for-tournament"]');
+  await page.waitForSelector('#record-form');
+  assert.equal(await says(), 'Today · counts for Weekend');
+  assert.equal((await rows()).length, 6);
+  await countFor(page, null);
+  assert.deepEqual(await rows(), ['Ada']);
+  // Picked by hand first: they stay who played, and the rest of the tournament isn't put in.
+  await putIn(page, 'Ben', 'Cleo');
+  await countFor(page, 'Weekend');
+  assert.deepEqual([await says(), (await rows()).sort()], ['Today · counts for Weekend', ['Ada', 'Ben', 'Cleo']]);
+  assert.equal(await page.locator('.who-step').count(), 0, 'nothing to ask again');
+  // No date: it says so, with the date there to see.
+  await page.locator('.when-for summary').click();
+  await page.fill('#record-form [name="date"]', '');
+  await page.locator('.when-for summary').click();
+  await page.click('#record-form button[type=submit]');
+  assert.equal(await page.locator('#record-error').textContent(), 'Pick a date.');
+  assert.equal(await page.locator('#record-form [name="date"]').isVisible(), true);
+  assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a tournament game: everyone in it played, to tap out; and someone dropping in (yours, or someone new); the tournament’s players stay as they are', async () => {
   await db.as(ada.id, `insert into public.tournaments (id, group_id, name) values ('t-duo', 'grp-bbbgbb', 'Duo')`);
   await db.as(ada.id, `insert into public.roster (tournament_id, person_id) values ('t-duo', 'p-ada'), ('t-duo', 'p-ben')`);
   const page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
-  while (await page.locator('[data-role="tournament"]:checked').count()) {
-    await page.locator('[data-role="tournament"]:checked').first().click();
-    await page.waitForTimeout(100);
-  }
-  await page.locator('#tournament-picker label.owner-opt', { hasText: 'Duo' }).locator('input').click();
   await page.selectOption('#record-game', { label: 'Azul' });
+  await countFor(page, 'Duo');
+  assert.equal(await page.locator('#when-for-now').textContent(), 'Today · counts for Duo');
   const rows = async () => (await page.locator('#place-grid .player-cell > span:last-child').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(await rows(), ['Ada', 'Ben']);
-
-  // + Add player, at the bottom of the places: one of hers, then someone new. It says they won't be on the leaderboard.
-  await page.click('[data-action="add-player-open"]');
-  assert.equal(await page.locator('.drop-note').innerText(), 'For this game only: not on the leaderboard. To have them on it, add them on Duo’s page.');
+  // Its own players first, all in; then the others, to drop in. One of hers, then someone new: it says they won't be on the leaderboard.
+  const lists = () => page.locator('.who-step .owner-options').evaluateAll((all) => all.map((el) => [...el.querySelectorAll('.who-opt')].map((x) => x.children[1].textContent + (x.ariaPressed === 'true' ? ' ✓' : ''))));
+  assert.deepEqual(await page.locator('.who-step .exp-label').allTextContents(), ['In Duo', 'Dropping in']);
+  assert.deepEqual((await lists())[0], ['Ada (you) ✓', 'Ben ✓']);
+  assert.equal(await page.locator('.drop-note').count(), 0);
+  await page.click('.who-opt:has-text("Cleo")');
+  assert.equal(await page.locator('.drop-note').innerText(), 'Dropping in is for this game only: not on the leaderboard. To have them on it, add them on Duo’s page.');
   assert.equal(await page.locator('.drop-note a').getAttribute('href'), '#tournament/t-duo');
-  await page.click('.tp-add-opt:has-text("Cleo")');
-  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
   await page.fill('#add-player-name', 'Gus');
   await page.press('#add-player-name', 'Enter');
-  await page.waitForTimeout(500);
+  await page.waitForSelector('.who-opt:has-text("Gus")');
+  assert.deepEqual((await lists())[1].filter((x) => x.includes('✓')), ['Cleo ✓', 'Gus ✓']);
+  assert.equal(await overflow(page), 0);
+  await page.click('[data-action="who-done"]');
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in', 'Gus dropped in']);
-  await page.locator('.place-row', { hasText: 'Gus' }).locator('.row-x').click();
-  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
-  // Someone from the tournament who didn't play: taken out, and first in the list to come back.
-  await page.locator('.place-row', { hasText: 'Ben' }).locator('.row-x').click();
+  // Someone from the tournament who didn't play: out, and back in after all.
+  await takeOut(page, 'Gus', 'Ben');
   assert.deepEqual(await rows(), ['Ada', 'Cleo dropped in']);
-  const heads = async () => (await page.locator('#add-player .exp-label').allTextContents()).map((t) => t.trim());
-  assert.deepEqual(await heads(), ['In Duo', 'Dropping in']);
-  assert.deepEqual((await page.locator('#add-player .owner-options').first().innerText()).replace(/\s+/g, ' ').trim(), 'B Ben +');
   await putIn(page, 'Ben');
-  assert.deepEqual([await rows(), await heads()], [['Ada', 'Ben', 'Cleo dropped in'], ['Dropping in']]);
+  assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
   assert.equal(await overflow(page), 0);
 
   for (const [name, place] of [['Cleo', 1], ['Ada', 2], ['Ben', 3]]) {
@@ -300,8 +360,11 @@ test('a tournament game: + Add player for someone dropping in (yours, or someone
   assert.deepEqual(results, [{ person_id: 'p-cleo', rank: 1 }, { person_id: 'p-ada', rank: 2 }, { person_id: 'p-ben', rank: 3 }]);
   const roster = (await db.query(`select person_id from public.roster where tournament_id = 't-duo' order by person_id`)).rows.map((r) => r.person_id);
   assert.deepEqual(roster, ['p-ada', 'p-ben'], 'Duo’s players stay as they were');
-  // The next game starts with her still in, for a game or two; × if she's done.
-  await go(page, '#record');
+  // The next game starts with her still in, for a game or two.
+  await page.click('[data-action="record-for-tournament"]');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  assert.equal(await page.locator('#when-for-now').textContent(), 'Today · counts for Duo', 'recorded from its page: for it');
+  await page.click('[data-action="who-done"]');
   assert.deepEqual(await rows(), ['Ada', 'Ben', 'Cleo dropped in']);
 
   // Duo's leaderboard: not Cleo; Ada and Ben as they finished (2nd and 3rd of 3). The game shows she dropped in.

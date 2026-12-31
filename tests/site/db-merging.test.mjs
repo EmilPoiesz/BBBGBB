@@ -80,18 +80,14 @@ test('merging: the Merge button on a player’s page, and the name to keep', asy
 
 test('the same name twice: asked first, told apart, and merged from your page when it was a mistake', async () => {
   const page = await as(ada, '?db=test#record');
-  await page.waitForSelector('#tournament-picker');
-  while (await page.locator('[data-role="tournament"]:checked').count()) {
-    await page.locator('[data-role="tournament"]:checked').first().click();
-    await page.waitForTimeout(100);
-  }
+  await page.selectOption('#record-game', { label: 'Azul' });
   for (let i = 0; i < 2; i++) {
     await page.fill('#add-player-name', 'Gus');
     await page.press('#add-player-name', 'Enter');
     await page.waitForTimeout(600);
   }
   assert.match(page.dialogs.at(-1), /There’s already a player called Gus\. Add Gus anyway, as someone else with the same name\?/);
-  const guses = page.locator('#place-grid .place-row', { hasText: 'Gus' });
+  const guses = page.locator('.who-opt', { hasText: 'Gus' });
   assert.equal(await guses.count(), 2);
   assert.deepEqual(await guses.locator('.twin-tag').allTextContents(), ['no games yet', 'no games yet'], 'told apart (both new, so alike)');
   assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Gus'`)).rows[0].n), 2, 'two players, each with their own id');

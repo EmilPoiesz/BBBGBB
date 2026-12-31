@@ -1,9 +1,10 @@
--- Root with everything there is for it: the four main expansions, the two decks, the hirelings, the bots and the extras,
+-- Root with everything there is for it: the four main expansions, the two decks, the hirelings and the extras (not the bots),
 -- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type. (As of December 2026, from
 -- Wikipedia, the Root wiki, the Law of Root and Homeland's rulebook.)
 --
 -- Only fills in: expansions, factions, maps and so on that Root already has keep their names, pictures and order, and what's
--- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. Running it again
+-- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. The one thing it takes off is
+-- the bots (Clockwork), which it used to fill in: when nobody has them in their box and no recorded game used them. Running it again
 -- changes nothing. Run it after 20261231000023_expansion_types.sql; at the end it lists what Root has then.
 
 begin;
@@ -42,14 +43,12 @@ declare
      "setup": {"Hirelings": [["Flame Bearers", "flame"], ["Vault Keepers", "vault"], ["Popular Band", "popular band"]]}},
     {"name": "Homeland Hirelings", "is": "homelands? hireling", "type": "Hirelings",
      "setup": {"Hirelings": [["River Roamers", "roamers"], ["Sunny Advocates", "advocates"], ["Prosperous Farmers", "farmers"]]}},
-    {"name": "Clockwork", "is": "^(the )?clockwork( expansion)?( 1)?$", "type": "Bots"},
-    {"name": "Clockwork 2", "is": "clockwork.* 2$", "type": "Bots"},
     {"name": "Vagabond Pack", "is": "vagabond pack", "type": "Extras",
      "setup": {"Character": [["Ronin", "ronin"], ["Adventurer", "adventurer"], ["Harrier", "harrier"]]}},
     {"name": "Landmarks", "is": "landmark", "type": "Extras",
      "setup": {"Landmarks": [["Black Market", "black market"], ["Lost City", "lost city"], ["Legendary Forge", "forge"], ["Elder Treetop", "treetop"]]}}
   ]';
-  types constant text[] := '{"",decks,hirelings,bots,extras}';
+  types constant text[] := '{"",decks,hirelings,extras}';
   several constant text := '^(hireling|landmark)s?$';   -- more than one of them per game
   -- The ones that go with a faction, not with the whole game: the Vagabond's character, and the Knaves' three captains
   -- (all twelve cards are in the Homeland box; for a pawn you don't have, take another).
@@ -75,7 +74,10 @@ begin
   end if;
   select * into g from public.games t where t.kind = 'board' and btrim(t.name) ~* '^root$' for update;
   roles := coalesce(g.roles, '{}');
-  boxes := g.boxes;
+  boxes := (select coalesce(jsonb_agg(b order by i), '[]') from jsonb_array_elements(g.boxes) with ordinality s(b, i)
+            where b ->> 'name' !~* '^(the )?clockwork'
+               or exists (select 1 from public.copies c where c.game_id = g.id and b ->> 'name' = any (c.expansions))
+               or exists (select 1 from public.plays p where p.game_id = g.id and b ->> 'name' = any (p.expansions)));
   select coalesce(array_agg(c ->> 'label' order by i), '{}'), coalesce(jsonb_object_agg(c ->> 'label', c -> 'options'), '{}')
     into labels, setup from jsonb_array_elements(coalesce(g.setup, '[]')) with ordinality s(c, i);
 

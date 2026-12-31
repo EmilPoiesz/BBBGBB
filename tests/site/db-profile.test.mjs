@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
-import { openPage, go, overflow, toast, recordGame, friendNames } from '../helpers/site.mjs';
+import { openPage, go, overflow, toast, recordGame, friendNames, whoPlayed } from '../helpers/site.mjs';
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
@@ -367,12 +367,9 @@ test('a player’s lists: themselves, players they added, and joined players the
   const friends = () => friendNames(page);
   assert.deepEqual(await friends(), ['Ada', 'Zed'], 'Ada joined and plays with him; Zed he added; not Cleo, Dev, Eli or Fay (not joined, not his)');
   await go(page, '#record');
-  while (await page.locator('[data-role="tournament"]:checked').count()) {
-    await page.locator('[data-role="tournament"]:checked').first().click();
-    await page.waitForTimeout(100);
-  }
-  assert.deepEqual(await page.locator('#place-grid .player-cell > span:last-child').allInnerTexts(), ['Ben']);
-  assert.deepEqual(await page.locator('#add-player .tp-add-opt > span:nth-child(2)').allInnerTexts(), ['Ada', 'Zed']);
+  await page.selectOption('#record-game', { index: 1 });
+  assert.deepEqual(await page.locator('.who-opt > span:nth-child(2)').allInnerTexts(), ['Ben (you)', 'Ada', 'Zed']);
+  assert.deepEqual(await whoPlayed(page), ['Ben']);
   await go(page, '#tournament/t-weekend');
   assert.match(await page.locator('.tp-game').first().innerText(), /Cleo|Dev|Eli|Fay/, 'shared games still show everyone in them');
 
@@ -638,11 +635,8 @@ test('remove a player you added: their games stay, with their name; Remove frien
   assert.match(await azul.locator('.result-list').innerText(), /Xavier/, 'still in the game, by name');
   assert.equal((await db.query(`select removed from public.people where id = 'p-xav'`)).rows[0].removed, true);
   await go(page, '#record');
-  while (await page.locator('[data-role="tournament"]:checked').count()) {
-    await page.locator('[data-role="tournament"]:checked').first().click();
-    await page.waitForTimeout(100);
-  }
-  assert.equal(await page.locator('#add-player .tp-add-opt', { hasText: 'Xavier' }).count(), 0, 'not in the pickers');
+  await page.selectOption('#record-game', { index: 1 });
+  assert.equal(await page.locator('.who-opt', { hasText: 'Xavier' }).count(), 0, 'not in the pickers');
 
   // Remove friend: Ada leaves his lists (their games together stay); Ask to be friends brings her back.
   await go(page, '#player/p-ada');

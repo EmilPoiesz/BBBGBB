@@ -163,6 +163,7 @@ test('Game night: what fits who’s coming, and Play this', async () => {
   assert.equal(await page.locator('#record-game option:checked').textContent(), 'Azul');
   const playing = await page.locator('#place-grid .place-row .player-cell > span:last-child').allTextContents();
   assert.deepEqual(playing, ['Ada', 'Ben', 'Cleo']);
+  assert.equal(await page.locator('#when-for-now').textContent(), 'Today · counts for no tournament');
   assert.deepEqual(page.errors, []);
 });
 

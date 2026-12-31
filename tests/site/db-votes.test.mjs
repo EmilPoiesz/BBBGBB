@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { go, overflow, toast } from '../helpers/site.mjs';
+import { go, overflow, playing, setupSaid, toast } from '../helpers/site.mjs';
 
 // Zoe joined on her own, is friends with Ben, and added Hive. Ben has it too, a box of his own.
 let zoe, z;
@@ -339,6 +339,7 @@ test('Record a game: expansions that add nothing to pick start unticked; someone
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-form [name="gameId"]', 'g-hive');
   const ticks = () => page.locator('[data-role="expansion"]').evaluateAll((els) => els.map((el) => [el.value, el.checked]));
+  await playing(page, ['Ben', 'Ada']);
   assert.deepEqual(await ticks(), [['Mosquito', false]], 'Zoe isn’t playing, so hers isn’t there');
   await page.click('[data-action="box-on-table"][data-id="Ladybug"]');
   assert.deepEqual((await ticks()).sort(), [['Ladybug', true], ['Mosquito', false]]);
@@ -351,7 +352,9 @@ test('Record a game: expansions that add nothing to pick start unticked; someone
   const row = page.locator('.pf-game[data-accent="g-hive"]');
   await row.locator('summary').first().click();
   await row.locator('[data-action="edit-result"]').click();
-  await page.waitForSelector('[data-role="expansion"]');
+  await page.waitForSelector('#record-form');
+  assert.deepEqual(await setupSaid(page), ['Expansions: Pillbug']);
+  await page.locator('.setup-said .chip').click();
   assert.deepEqual((await ticks()).sort(), [['Ladybug', false], ['Mosquito', false], ['Pillbug', true]], 'Zoe played: hers is there');
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
