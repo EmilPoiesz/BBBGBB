@@ -620,7 +620,7 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 .whole-card > .plus-body { padding: .6rem 0 0; }
 /* Side by side when there's room */
 .form-part .setup-list { grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); align-items: start; }
-.form-part :is(.exp-list:not(.setup-options), .role-panel .setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
+.form-part :is(.exp-list:not(.setup-options), .row-panel .setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
 /* The fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
 #game-form:not([data-kind="cards"]) .cards-only { display: none; }
@@ -866,8 +866,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .by-box { display: grid; gap: .3rem; }
 .by-box .exp-label { margin: .25rem 0 0; }
 .setup-choice .by-box { padding-left: .9rem; }
-.exp-list li[data-deck-of] input { background: none; border-color: var(--line-soft); }
-.exp-list li[data-deck-of] .icon-btn { display: none; }
+.exp-list li[data-deck-of] > .row-line > input { background: none; border-color: var(--line-soft); }
+.exp-list li[data-deck-of] > .row-line > .icon-btn { display: none; }
 /* What there's to add, in a line */
 .box-adds .link-btn { font-size: .88rem; }
 .box-adds { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; }
@@ -921,7 +921,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 /* One that goes with a role: "Vagabond picks 1 Character" */
 .choice-for, .restriction select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
-/* Restrictions, all in one block: "Knaves of the Deepwood | not in the same game as | Vagabond" */
+/* Restrictions, all in one block: "Knaves of the Deepwood | excludes | Vagabond" */
 .restrictions { display: grid; gap: .5rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
 .restrictions:not(:has(> :not([hidden]))) { display: none; }
 .restriction { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; }
@@ -929,15 +929,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .restriction > select { grid-column: 1; }
 .restriction > .restriction-kind { font-weight: 400; font-size: .85rem; background-color: transparent; border-color: var(--line-soft); }
 .restriction > .icon-btn { grid-column: 2; grid-row: 1; }
-.panel-head b { display: none; } /* it's right above */
 @media (min-width: 40rem) {
   .restrictions > .restriction { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
   .restrictions > .restriction:not([hidden]) ~ .restriction { padding-top: 0; border-top: 0; }
   .restrictions > .restriction > * { grid-row: 1; }
   .restrictions > .restriction > select, .restrictions > .restriction > .icon-btn { grid-column: auto; }
-  .panel-head b { display: inline; }
-  .panel-lines > .restriction { grid-template-columns: auto minmax(0, 18rem) auto; justify-content: start; padding-top: 0 !important; border-top: 0 !important; }
-  .panel-lines > .restriction > * { grid-row: 1 !important; grid-column: auto !important; }
 }
 /* The first free place on a list: a button, and once it's tapped a field as high as that */
 .add-row { max-width: 24rem; }
@@ -947,33 +943,40 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .add-row .inline-add { flex: 1; min-width: 0; gap: .4rem; }
 .add-row .inline-add input { flex: 1; min-height: 2.1rem; padding: .2rem .55rem; }
 .add-row .inline-add .btn { padding-block: 0; min-height: 2.1rem; }
-.exp-list li > .icon-btn { flex: none; }
-/* A role on a list: its line is as high as any other. What goes with it is in a panel below that, all across the list, while you're at that
-   role; the ones after it stay beside it (dense). Its row itself isn't a box. */
-.exp-list:has(> .role-row) { grid-auto-flow: dense; }
-.exp-list li.role-row { display: contents; }
-.row-line { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+/* Something on a list: its line is as high as any other. What goes with it is in a panel below that, all across the list, while you're at
+   it; the ones after it stay beside it (dense). Its row itself isn't a box. */
+.exp-list:has(> .has-panel) { grid-auto-flow: dense; }
+.exp-list li.has-panel { display: contents; }
+.row-line { --name: 1.1rem; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.row-line:has(> .row-pic) { --name: 3.4rem; }
 .row-line > * { grid-row: 1; }
 .row-line > .row-pic { grid-column: 1; margin-right: .4rem; }
 .row-line > input { grid-column: 2; min-width: 0; }
 .row-line > .icon-btn { grid-column: 3; margin-left: .4rem; }
-/* It has something to pick: "1 of 12", at the end of its name's field */
-.row-has { grid-column: 2; justify-self: end; margin-right: .35rem; padding: .1rem .4rem; border: 0; border-radius: 999px; background: var(--paper-2); font: inherit; font-size: .72rem; font-weight: 700; line-height: 1.5; color: var(--blue); white-space: nowrap; cursor: pointer; }
-.row-has[aria-expanded="true"] { background: var(--blue); color: #fff; }
-.row-has:focus-visible { outline: 3px solid var(--blue); outline-offset: 1px; }
-.row-line:has(> .row-has) > input:not(:focus) { padding-right: calc(var(--has) * .37rem + 1.05rem); text-overflow: ellipsis; }
-.row-line > input:focus + .row-has { display: none; } /* typing: the name has all of it */
-.role-panel { position: relative; grid-column: 1 / -1; display: grid; gap: .45rem; margin: .1rem 0 .3rem; padding: .45rem .6rem .55rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
-.at-hand > .row-line::after { content: ''; position: absolute; z-index: 1; bottom: calc(-.4rem - 7px); left: 3.4rem; width: 10px; height: 10px; background: var(--paper-2); border: solid var(--line-soft); border-width: 2px 0 0 2px; transform: rotate(45deg); } /* whose it is */
+/* There's something in its panel: the › of anything that opens, at the end of its name */
+.row-has { grid-column: 2; justify-self: end; align-self: stretch; display: grid; place-items: center end; width: 2rem; padding: 0 .45rem 0 0; border: 0; background: none; font: inherit; color: var(--blue); cursor: pointer; }
+.row-has::before { content: '›'; font-size: 1.4rem; font-weight: 800; line-height: 1; }
+.row-has[aria-expanded="true"]::before { transform: rotate(90deg); }
+.row-has:focus-visible { outline: 3px solid var(--blue); outline-offset: -4px; border-radius: 12px; }
+.row-line:has(> .row-has) > input { padding-right: 1.05rem; text-overflow: ellipsis; }
+.row-panel { container-type: inline-size; position: relative; grid-column: 1 / -1; display: grid; gap: .45rem; margin: .1rem 0 .3rem; padding: .45rem .6rem .55rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.has-panel:has(> .row-panel:not([hidden])) > .row-line::after { content: ''; position: absolute; z-index: 1; bottom: calc(-.4rem - 7px); left: var(--name); width: 10px; height: 10px; background: var(--paper-2); border: solid var(--line-soft); border-width: 2px 0 0 2px; transform: rotate(45deg); } /* whose it is */
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; font-size: .9rem; }
 .panel-head .link-btn { font-size: .88rem; }
-.panel-head [data-action="role-close"] { margin-left: auto; }
-.role-panel > :is(.setup-choice, .box-choice) { padding: 0; border: 0; background: none; }
-.role-panel .choice-who { display: none; } /* it's in their panel */
-.role-panel .choice-pick { max-width: 26rem; }
-.role-panel :is(.setup-options, .by-box) { padding-left: 0; }
+.panel-head [data-action="row-close"] { margin-left: auto; }
+.row-panel > :is(.setup-choice, .box-choice) { padding: 0; border: 0; background: none; }
+.row-panel .choice-who { display: none; } /* it's in their panel */
+.row-panel .choice-pick { max-width: 26rem; }
+.row-panel :is(.setup-options, .by-box) { padding-left: 0; }
+.panel-head b { display: none; } /* it's right above */
+.panel-lines { container-type: inline-size; display: grid; gap: .35rem; }
 .panel-lines:empty { display: none; }
-.panel-lines { display: grid; gap: .35rem; }
+@container (min-width: 34rem) { .panel-head b { display: inline; } }
+@container (min-width: 26rem) {
+  .panel-lines > .restriction { grid-template-columns: auto minmax(0, 18rem) auto; justify-content: start; }
+  .panel-lines > .restriction:not([hidden]) ~ .restriction { padding-top: 0; border-top: 0; }
+  .panel-lines > .restriction > :is(select, .icon-btn) { grid-row: 1; grid-column: auto; }
+}
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
 .setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */

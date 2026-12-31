@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.108">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.109">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.108",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.108",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.108",
-        "./js/config.js": "./js/config.js?v=2026-12-31.108",
-        "./js/db.js": "./js/db.js?v=2026-12-31.108",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.108"
+        "./js/store.js": "./js/store.js?v=2026-12-31.109",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.109",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.109",
+        "./js/config.js": "./js/config.js?v=2026-12-31.109",
+        "./js/db.js": "./js/db.js?v=2026-12-31.109",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.109"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.108"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.109"></script>
 </head>
 <body>
   <header class="site-header">
@@ -204,9 +204,9 @@
             </div>
           </details>
           <details class="plus-section" id="restrictions-section">
-            <summary><span class="plus" aria-hidden="true"></span><span>Restrictions <em>not in the same game, requires…</em><span class="sum-count" data-count="restrictions"></span></span></summary>
+            <summary><span class="plus" aria-hidden="true"></span><span>Restrictions <em>excludes, requires…</em><span class="sum-count" data-count="restrictions"></span></span></summary>
             <div class="plus-body">
-              <p>How two things go together, like two factions that can’t be in the same game. Saving a game asks when it doesn’t add up. Those about something from an expansion go under Expansions.</p>
+              <p>How two things go together, like two factions that can’t be in the same game. Saving a game asks when it doesn’t add up. You can add one under what it’s about, too: tap its name on any list.</p>
               <div id="restriction-list" class="restrictions"></div>
               <p class="muted small from-boxes" id="restrictions-from-boxes"></p>
               <button type="button" class="link-btn" data-action="add-restriction">+ Add a restriction</button>

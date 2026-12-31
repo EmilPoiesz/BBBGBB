@@ -46,6 +46,21 @@ const add = async (page, name, what, ...names) => {
   }
 };
 const removeAdded = (page, name, what) => box(page, name).locator(`[data-action="box-row-remove"][aria-label="Remove ${what}"]`).click();
+/** Something on a list, in a section of the form or on an expansion: tapped, its panel. What goes with it is there, as it reads. */
+const lineOf = (scope, name) => scope.locator(`.has-panel:has(> .row-line > [aria-label="Remove ${name}"])`).first();
+const goTo = async (scope, name) => {
+  await lineOf(scope, name).locator('> .row-line > input').click();
+  await lineOf(scope, name).locator('> .row-panel').waitFor();
+  return lineOf(scope, name).locator('> .row-panel');
+};
+const reads = (loc) => loc.locator('.restriction').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('select')].map((x) => x.selectedOptions[0].textContent).join(' ')));
+/** Another restriction on it. */
+const restrict = async (scope, name, kind, other) => {
+  const panel = await goTo(scope, name);
+  await panel.locator('> .panel-head [data-action="row-restriction"]').click();
+  await panel.locator('.restriction-kind').last().selectOption({ label: kind });
+  await panel.locator('.restriction-that').last().selectOption({ label: other });
+};
 /** The lists on the game's own cards: what's the game's, then what expansions add, each as "Homeland: Marsh, Gorge". */
 const own = (page) =>
   page.evaluate(() => Object.fromEntries([['Roles', document.querySelector('#roles-section')], ...[...document.querySelectorAll('.setup-choice')].map((c) => [c.querySelector('.setup-label').value, c])]
@@ -285,7 +300,7 @@ test('a deck is added once: under Decks it’s an option of Deck too, renamed an
   assert.deepEqual(await shown(), { Map });
   await type('Exiles', 'Decks');
   await open(page, 'Riverfolk');
-  assert.deepEqual(await box(page, 'Riverfolk').locator('.box-adds .link-btn').allTextContents(), ['+ map', '+ choice per game', '+ choice per player', '+ restriction'], 'a deck is an expansion of its own');
+  assert.deepEqual(await box(page, 'Riverfolk').locator('.box-adds .link-btn').allTextContents(), ['+ map', '+ choice per game', '+ choice per player'], 'a deck is an expansion of its own');
   assert.deepEqual(await page.locator('.setup-choice', { has: page.locator('[data-deck-of]') }).locator('.add-tile').allTextContents(), ['+ Add a deck'], 'also on the list');
   await save();
   const deck = async () => { const g = await game(); return [g.setup.find((c) => c.label === 'Deck')?.options, g.boxes.at(-1).setup]; };
@@ -539,28 +554,28 @@ test('a choice for one faction: in a panel under that one on the list; an expans
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#roles-section > summary');
   const choice = page.locator('.role-choice');
-  assert.equal(await page.locator('.role-panel:visible').count(), 0);
+  assert.equal(await page.locator('.row-panel:visible').count(), 0);
   // Just added: what can go with it is under it.
   await fillNew(page.locator('#role-new'), 'Vagabond');
   await page.keyboard.press('Enter');
   const vagabond = page.locator('#role-list > li[data-row]').last();
   await vagabond.locator('[data-action="role-pick"]').click();
   await page.keyboard.type('Character');
-  assert.ok(await vagabond.locator('.role-panel .role-choice').isVisible());
+  assert.ok(await vagabond.locator('.row-panel .role-choice').isVisible());
   await fillNew(choice.locator('.setup-new'), 'Thief');
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('#role-picks .setup-choice').count(), 0);
   assert.ok(await choice.locator('.choice-for').isHidden());
-  // Its own line says there's something, in short; and all of it for who can't see that.
+  // Its own line has a › now; what's there is for who can't see that.
   const has = vagabond.locator('.row-has');
-  assert.deepEqual([await has.textContent(), await has.getAttribute('aria-label'), await has.getAttribute('aria-expanded')], ['1 of 1', 'Vagabond picks 1 of 1 character', 'true']);
+  assert.deepEqual([await has.getAttribute('aria-label'), await has.getAttribute('aria-expanded')], ['Vagabond: picks 1 of 1 character', 'true']);
   await page.click('#exp-section > summary');
   await open(page, 'Vagabond Pack');
   assert.deepEqual(await box(page, 'Vagabond Pack').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ map', '+ choice per game', '+ choice per player']);
   await add(page, 'Vagabond Pack', 'vagabond character', 'Ronin', 'Harrier');
   assert.equal(await flat(box(page, 'Vagabond Pack').locator('summary small')), 'New: 2 vagabond characters');
   assert.deepEqual((await own(page)).Character, ['Thief', 'Vagabond Pack: Ronin, Harrier']);
-  assert.equal(await has.textContent(), '1 of 3');
+  assert.equal(await has.getAttribute('aria-label'), 'Vagabond: picks 1 of 3 characters');
   // The faction gets another name: still its choice.
   await vagabond.locator('> .row-line > input').fill('The Vagabond');
   assert.equal(await choice.locator('.choice-for option:checked').textContent(), 'The Vagabond');
@@ -588,7 +603,7 @@ test('a choice for one faction: in a panel under that one on the list; an expans
   // Once it says who, it's under them, and what you go on to is its name.
   await choice.locator('.choice-for').focus();
   await choice.locator('.choice-for').selectOption({ label: 'Eyrie' });
-  await page.locator('#role-list > li[data-row]:has(> .row-line > [aria-label="Remove Eyrie"]) > .role-panel > .role-choice').waitFor();
+  await page.locator('#role-list > li[data-row]:has(> .row-line > [aria-label="Remove Eyrie"]) > .row-panel > .role-choice').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.value), 'Character');
   assert.deepEqual(page.errors, []);
 });
@@ -711,7 +726,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
     await type(what, option);
   }
   const has = row('Crimea').locator('.row-has');
-  assert.deepEqual([await has.textContent(), await has.getAttribute('aria-label')], ['2 choices', 'Crimea picks 1 of 1 coat and 1 of 1 hat']);
+  assert.equal(await has.getAttribute('aria-label'), 'Crimea: picks 1 of 1 coat, picks 1 of 1 hat');
   // Nothing of the same name in two that one player picks from.
   await type('Industrial');
   await page.click('#game-save');
@@ -730,7 +745,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   assert.equal(await page.locator('#setup-from-boxes').textContent(), '', 'not a choice for the whole game');
   // A restriction can be about one of them.
   await row('Rusviet').locator('> .row-line > input').click();
-  await row('Rusviet').locator('[data-action="role-restriction"]').click();
+  await row('Rusviet').locator('[data-action="row-restriction"]').click();
   await row('Rusviet').locator('.panel-lines .restriction-that').selectOption({ label: 'Industrial (player mat)' });
   assert.equal(await overflow(page), 0);
   await save();
@@ -789,7 +804,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   // Another name for a mat: in the games before too.
   await go(page, '#mylibrary');
   await edit();
-  await page.locator('#role-picks > .setup-choice').first().locator('li[data-row] > input').first().fill('Industry');
+  await page.locator('#role-picks > .setup-choice').first().locator('li[data-row] > .row-line > input').first().fill('Industry');
   await save();
   assert.deepEqual((await lastPlay()).roles, [['p-ada', 'Rusviet', ['Industry']], ['p-ben', 'Crimea', ['Red', 'Militant']]]);
 
@@ -1248,10 +1263,8 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   assert.equal(await page.locator('#vote-note').isVisible(), false);
   // Two that can't be in the same game: a restriction is the game's, so that takes one too.
   await open(page, 'Homeland');
-  await box(page, 'Homeland').locator('[data-action="box-restriction"]').click();
-  await box(page, 'Homeland').locator('.restriction-this').selectOption({ label: 'Knaves' });
-  await box(page, 'Homeland').locator('.restriction-that').selectOption({ label: 'Eyrie' });
-  assert.match(await flat(page.locator('#vote-note')), /Game setup: .*→ .*Knaves not in the same game as Eyrie/);
+  await restrict(box(page, 'Homeland'), 'Knaves', 'excludes', 'Eyrie');
+  assert.match(await flat(page.locator('#vote-note')), /Game setup: .*→ .*Knaves excludes Eyrie/);
   await box(page, 'Homeland').locator('[data-action="remove-restriction"]').click();
   await page.locator('#vote-note').waitFor({ state: 'hidden' });
   await page.click('#ways-section > summary');
@@ -1487,7 +1500,7 @@ test('choices that only come with expansions are set on those; the game’s own 
   // The game itself: its own map, and a line for the rest. What an expansion's faction picks is under that one.
   assert.deepEqual(await page.locator('#roles-section .setup-choice:visible, #setup-section .setup-choice:visible').evaluateAll((els) => els.map((el) => el.querySelector('.setup-label').value)), ['Map']);
   assert.equal(await page.locator('#setup-from-boxes').textContent(), '+ 1 choice from expansions: Relics');
-  assert.deepEqual(await page.locator('#roles-section .row-has').evaluateAll((els) => els.map((el) => [el.getAttribute('aria-label'), el.textContent, el.getAttribute('aria-expanded')])), [['Machinists picks 2 of 3 tools', '2 of 3', 'false']]);
+  assert.deepEqual(await page.locator('#roles-section .row-has').evaluateAll((els) => els.map((el) => [el.getAttribute('aria-label'), el.getAttribute('aria-expanded')])), [['Machinists: picks 2 of 3 tools', 'false']]);
   assert.deepEqual([await page.locator('[data-count="roles"]').textContent(), await page.locator('[data-count="setup"]').textContent()], [' · 3 factions + 3 from expansions', ' · 1 choice + 1 from expansions']);
   // On the expansion: who picks how many of what, and that there's more than one relic.
   await open(page, 'Frontier');
@@ -1495,12 +1508,12 @@ test('choices that only come with expansions are set on those; the game’s own 
   assert.deepEqual(await added(page, 'Frontier'), { Faction: ['Machinists', 'Drifters'], Tools: ['Drill', 'Lens', 'Rope'], Relics: ['Idol', 'Mask'] });
   // What a faction picks is under it once you tap that, and stays as you left it.
   const has = box(page, 'Frontier').locator('.row-has');
-  assert.equal(await has.textContent(), '2 of 3');
+  assert.equal(await has.getAttribute('aria-label'), 'Machinists: picks 2 of 3 tools');
   assert.ok(await tools.isHidden());
   await has.click();
   assert.deepEqual([await tools.locator('.choice-for').isVisible(), await tools.locator('[data-choice-field="pick"]').inputValue(), await relic.locator('[type=checkbox]').isChecked()], [false, '2', true]);
   await add(page, 'Frontier', 'machinist tool', 'Saw');
-  assert.deepEqual([await has.textContent(), await tools.isVisible()], ['2 of 4', true]);
+  assert.deepEqual([await has.getAttribute('aria-label'), await tools.isVisible()], ['Machinists: picks 2 of 4 tools', true]);
   await removeAdded(page, 'Frontier', 'Saw');
   // Without that faction it asks who; then it's under them.
   await removeAdded(page, 'Frontier', 'Machinists');
@@ -1650,7 +1663,7 @@ test('adding to what an expansion brings, on the game’s own list or on the exp
   assert.ok(await tile('a faction', 'Frontier').isVisible(), 'a button again');
   // On Frontier: the same button behind its list, and what it has none of yet below.
   assert.deepEqual(await box(page, 'Frontier').locator('.add-tile:visible').allTextContents(), ['+ Add a faction', '+ Add a relic']);
-  assert.deepEqual(await box(page, 'Frontier').locator('.box-adds .link-btn').allTextContents(), ['+ map', '+ choice per game', '+ choice per player', '+ restriction']);
+  assert.deepEqual(await box(page, 'Frontier').locator('.box-adds .link-btn').allTextContents(), ['+ map', '+ choice per game', '+ choice per player']);
   await add(page, 'Frontier', 'faction', 'Miners');
   assert.equal((await roles())[2], 'Frontier: Alliance, Machinists, Drifters, Smiths, Scouts, Miners');
   assert.equal(await inHand(), 'Another faction from Frontier');
@@ -1695,55 +1708,63 @@ test('what goes with a faction is under the one you tap or add: choices of its o
   const row = (name) => page.locator(`#roles-section li[data-row]:has(> .row-line > [aria-label="Remove ${name}"])`);
   const tap = (name) => row(name).locator('> .row-line > input').click();
   const links = (loc) => loc.locator('.panel-head .link-btn:visible').allTextContents();
-  const reads = (loc) => loc.locator('.restriction').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('select')].map((x) => x.selectedOptions[0].textContent).join(' ')));
-  const block = (name) => box(page, name).locator('.restrictions');
-  const inHand = () => page.evaluate(() => document.activeElement.closest('.role-panel, .box-item') && document.activeElement.selectedOptions[0].textContent);
+  const there = () => reads(box(page, 'Frontier')); // on its expansion, where the same one is open
+  const marks = () => page.locator('#roles-section .row-has').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))); // a › at the end of the name
+  const inHand = () => page.evaluate(() => document.activeElement.closest('.row-panel, .box-item') && document.activeElement.selectedOptions[0].textContent);
   // Just the one you're at.
   await tap('Eyrie');
   assert.deepEqual(await links(row('Eyrie')), ['+ choice', '+ restriction', 'Done']);
   await tap('Machinists');
   assert.deepEqual([await links(row('Machinists')), await links(row('Eyrie'))], [['+ choice', '+ restriction', 'Done'], []]);
   assert.deepEqual(await links(box(page, 'Frontier')), ['+ choice', '+ restriction', 'Done'], 'on its expansion as well');
+  assert.deepEqual(await marks(), ['Machinists: picks 2 of 3 tools'], 'only where there’s something');
   // A restriction: it's about this one, so it asks for the other.
   await tap('Eyrie');
-  await row('Eyrie').locator('[data-action="role-restriction"]').click();
+  await row('Eyrie').locator('[data-action="row-restriction"]').click();
   assert.equal(await inHand(), 'Which one?');
   const other = row('Eyrie').locator('.panel-lines .restriction-that');
   assert.ok(!(await other.locator('option').allTextContents()).includes('Eyrie'), 'not with itself');
   await other.selectOption({ label: 'Machinists' });
   assert.equal(await inHand(), 'Machinists', 'still there for the keyboard');
-  assert.deepEqual(await reads(row('Eyrie')), ['not in the same game as Machinists']);
-  await block('Frontier').waitFor();
-  assert.deepEqual(await reads(block('Frontier')), ['Machinists not in the same game as Eyrie']);
-  // The same one under the other, where it means what it reads when it's changed.
+  assert.deepEqual([await reads(row('Eyrie')), await there()], [['excludes Machinists'], []]);
+  assert.deepEqual(await marks(), ['Eyrie: 1 restriction', 'Machinists: picks 2 of 3 tools, 1 restriction']);
+  assert.deepEqual(await box(page, 'Frontier').locator('.row-has').evaluateAll((els) => els.map((el) => el.title)), ['Machinists: picks 2 of 3 tools, 1 restriction']);
+  // It goes both ways: the same one is under the other, where it means what it reads when it's changed.
   await tap('Machinists');
-  assert.deepEqual(await reads(row('Machinists')), ['not in the same game as Eyrie']);
+  assert.deepEqual([await reads(row('Machinists')), await there()], [['excludes Eyrie'], ['excludes Eyrie']]);
   await row('Machinists').locator('.restriction-kind').focus();
   await row('Machinists').locator('.restriction-kind').selectOption({ label: 'requires' });
   assert.deepEqual([await reads(row('Machinists')), await inHand()], [['requires Eyrie'], 'requires']);
   await box(page, 'Frontier').locator('.restriction-kind option:checked', { hasText: 'requires' }).waitFor({ state: 'attached' });
-  assert.deepEqual(await reads(block('Frontier')), ['Machinists requires Eyrie']);
+  assert.deepEqual(await there(), ['requires Eyrie']);
   await tap('Eyrie');
-  assert.deepEqual(await reads(row('Eyrie')), [], 'that’s not something the Eyrie need');
-  // Not filled in: it says so. Taken off there.
+  assert.deepEqual(await reads(row('Eyrie')), [], 'but not the other way round: that’s nothing the Eyrie need');
+  assert.deepEqual(await marks(), ['Machinists: picks 2 of 3 tools, 1 restriction']);
+  // Not filled in: it says so, where it is. Taken off there.
   await tap('Drifters');
-  await row('Drifters').locator('[data-action="role-restriction"]').click();
+  await row('Drifters').locator('[data-action="row-restriction"]').click();
   await page.click('#game-save');
-  assert.equal(await page.locator('#game-error').textContent(), 'Finish “Drifters not in the same game as …”, or remove it.');
+  assert.equal(await page.locator('#game-error').textContent(), 'Finish “Drifters excludes …”, or remove it.');
+  assert.deepEqual([await there(), await box(page, 'Frontier').locator('.restriction').isVisible()], [['excludes Which one?'], true]);
   await row('Drifters').locator('[data-action="remove-restriction"]').click();
-  assert.deepEqual([await reads(row('Drifters')), await reads(block('Frontier'))], [[], ['Machinists requires Eyrie']]);
-  // Added on the expansion: there too, where its restrictions are together below.
+  assert.deepEqual([await reads(row('Drifters')), await there()], [[], []]);
+  // Added on the expansion: the same there.
   await add(page, 'Frontier', 'faction', 'Smiths');
   assert.deepEqual([await links(box(page, 'Frontier')), await links(row('Smiths'))], [['+ choice', '+ restriction', 'Done'], ['+ choice', '+ restriction', 'Done']]);
-  await box(page, 'Frontier').locator('[data-action="role-restriction"]:visible').click();
+  await box(page, 'Frontier').locator('[data-action="row-restriction"]:visible').click();
   assert.equal(await inHand(), 'Which one?');
-  await block('Frontier').locator('.restriction-that').nth(1).selectOption({ label: 'Divers' });
+  await box(page, 'Frontier').locator('.restriction-that').selectOption({ label: 'Divers' });
   await box(page, 'Frontier').locator('[data-action="role-pick"]:visible').click();
   for (const name of ['Hammers', 'Sledge']) {
     await page.keyboard.type(name);
     await page.keyboard.press('Enter');
   }
-  assert.deepEqual([await reads(row('Smiths')), await row('Smiths').locator('.row-has').getAttribute('aria-label')], [['not in the same game as Divers'], 'Smiths picks 1 of 1 hammer']);
+  assert.deepEqual([await reads(row('Smiths')), await row('Smiths').locator('.row-has').getAttribute('aria-label')], [['excludes Divers'], 'Smiths: picks 1 of 1 hammer, 1 restriction']);
+  // What a faction picks can have some too: in a panel inside theirs. Done there is back to theirs.
+  const sledge = await goTo(row('Smiths'), 'Sledge');
+  assert.deepEqual([await links(sledge), await row('Smiths').locator('.row-panel').first().isVisible()], [['+ restriction', 'Done'], true]);
+  await sledge.locator('[data-action="row-close"]').click();
+  assert.deepEqual([await sledge.isVisible(), await links(row('Smiths'))], [false, ['+ choice', '+ restriction', 'Done']]);
   assert.equal(await overflow(page), 0);
   await saveRoot();
   assert.deepEqual((await game()).setup.filter((c) => c.apart || c.needs || c.for), [
@@ -1753,7 +1774,7 @@ test('what goes with a faction is under the one you tap or add: choices of its o
     { label: 'Not together', options: ['Smiths', 'Divers'], apart: true },
   ]);
   await editRoot();
-  assert.equal(await page.locator('.role-panel:visible').count(), 0);
+  assert.equal(await page.locator('.row-panel:visible').count(), 0);
   assert.deepEqual(page.errors, []);
 });
 
@@ -1764,20 +1785,20 @@ test('every faction’s line is as high as the others, whatever goes with it: th
   await page.setViewportSize({ width: 1280, height: 700 });
   await card(page).locator('[data-action="edit-game"]').click(); // (its sections are open on a wide screen)
   await open(page, 'Frontier');
-  const row = (name) => page.locator(`#roles-section .role-row:has(> .row-line > [aria-label="Remove ${name}"])`);
+  const row = (name) => page.locator(`#roles-section .has-panel:has(> .row-line > [aria-label="Remove ${name}"])`);
   const line = (name) => row(name).locator('> .row-line');
   const at = async (loc) => Object.fromEntries(Object.entries(await loc.boundingBox()).map(([k, v]) => [k, Math.round(v)]));
-  const heights = () => page.locator('.role-row > .row-line').evaluateAll((els) => [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().height)))].length);
+  const heights = () => page.locator('.has-panel > .row-line').evaluateAll((els) => [...new Set(els.filter((el) => el.offsetParent).map((el) => Math.round(el.getBoundingClientRect().height)))].length);
   const has = row('Machinists').locator('.row-has');
   const names = async (list) => (await own(page))[list].length;
   // Side by side, and it stays that way: the panel is below them, as wide as the list, and only the one.
   const together = async (what) => {
-    const [a, b, panel, list] = await Promise.all([at(line('Machinists')), at(line('Drifters')), at(page.locator('#roles-section .role-panel:visible')), at(page.locator('#roles-section .by-box > ul').first())]);
+    const [a, b, panel, list] = await Promise.all([at(line('Machinists')), at(line('Drifters')), at(page.locator('#roles-section .row-panel:visible')), at(page.locator('#roles-section .by-box > ul').first())]);
     assert.deepEqual([a.y, a.height, await heights()], [b.y, b.height, 1], what);
     assert.ok(panel.y >= a.y + a.height && panel.width === list.width, what);
     return a;
   };
-  assert.deepEqual([(await at(line('Machinists'))).y, await heights(), await page.locator('.role-panel:visible').count()], [(await at(line('Drifters'))).y, 1, 0]);
+  assert.deepEqual([(await at(line('Machinists'))).y, await heights(), await page.locator('.row-panel:visible').count()], [(await at(line('Drifters'))).y, 1, 0]);
   await has.click();
   const { height } = await together('open');
   assert.equal(height, (await at(line('Eyrie'))).height);
@@ -1786,22 +1807,22 @@ test('every faction’s line is as high as the others, whatever goes with it: th
   await together('another one, after it');
   // Just added: the same, there and on the expansion.
   await add(page, 'Frontier', 'faction', 'Smiths');
-  assert.deepEqual([await heights(), await page.locator('.role-panel:visible').count(), await names('Roles')], [1, 2, 5]);
+  assert.deepEqual([await heights(), await page.locator('.row-panel:visible').count(), await names('Roles')], [1, 2, 5]);
   // On a phone what you tap stays where it is, also when what was open above it closes.
   await page.setViewportSize({ width: 390, height: 700 });
   await has.click();
   await line('Divers').scrollIntoViewIfNeeded();
   const before = await at(line('Divers'));
   await row('Divers').locator('> .row-line > input').click();
-  await row('Divers').locator('.role-panel').waitFor();
+  await row('Divers').locator('.row-panel').waitFor();
   assert.ok(Math.abs((await at(line('Divers'))).y - before.y) <= 1);
   assert.deepEqual([await heights(), await overflow(page)], [1, 0]);
-  // Closed with Done, or by tapping what it says again.
-  await row('Divers').locator('[data-action="role-close"]').click();
+  // Closed with Done, or by tapping its › again.
+  await row('Divers').locator('[data-action="row-close"]').click();
   await has.click();
-  assert.equal(await page.locator('#roles-section .role-panel:visible').count(), 1);
+  assert.equal(await page.locator('#roles-section .row-panel:visible').count(), 1);
   await has.click();
-  assert.deepEqual([await page.locator('.role-panel:visible').count(), await has.getAttribute('aria-expanded')], [0, 'false']);
+  assert.deepEqual([await page.locator('.row-panel:visible').count(), await has.getAttribute('aria-expanded')], [0, 'false']);
   // Something's not right with what one picks: that one opens.
   await has.click();
   await row('Machinists').locator('.setup-label').fill('');
@@ -1827,10 +1848,10 @@ test('what an expansion brings is on the game’s own lists too, under its name;
   assert.deepEqual(await added(page, 'Frontier'), { Faction: ['Machinists', 'Drifters & Co'], Tools: ['Drill', 'Lens', 'Rope'], Relics: ['Idol', 'Mask'] });
   // What one of them picks as well: more of it is the expansion's too, without saying so again.
   await page.locator('#roles-section .row-has').click();
-  await fillNew(page.locator('#roles-section .role-panel .setup-new'), 'Wrench');
+  await fillNew(page.locator('#roles-section .row-panel .setup-new'), 'Wrench');
   await page.keyboard.press('Enter');
-  await page.locator('#roles-section .role-panel .choice-pick input[type="number"]').fill('3');
-  assert.deepEqual([(await own(page)).Tools, await page.locator('#roles-section .row-has').textContent()], [['Drill', 'Lens', 'Rope', 'Wrench'], '3 of 4']);
+  await page.locator('#roles-section .row-panel .choice-pick input[type="number"]').fill('3');
+  assert.deepEqual([(await own(page)).Tools, await page.locator('#roles-section .row-has').getAttribute('aria-label')], [['Drill', 'Lens', 'Rope', 'Wrench'], 'Machinists: picks 3 of 4 tools']);
   assert.deepEqual((await added(page, 'Frontier')).Tools, ['Drill', 'Lens', 'Rope', 'Wrench']);
   assert.equal(await box(page, 'Frontier').locator('[data-choice-field="pick"]').inputValue(), '3');
   await saveRoot();
@@ -1838,7 +1859,7 @@ test('what an expansion brings is on the game’s own lists too, under its name;
   await editRoot();
   await open(page, 'Frontier');
   await page.locator('#roles-section .row-has').click();
-  await page.locator('#roles-section .role-panel [data-action="remove-setup-choice"]').click();
+  await page.locator('#roles-section .row-panel [data-action="remove-setup-choice"]').click();
   await box(page, 'Frontier').locator('.box-choice').nth(1).waitFor({ state: 'detached' });
   assert.deepEqual([await page.locator('.row-has').count(), Object.keys(await added(page, 'Frontier'))], [0, ['Faction', 'Relics']]);
   // One of the game itself goes with those, not after what the expansions bring.
@@ -1871,36 +1892,30 @@ test('two factions that can’t be in the same game: the game’s own or an expa
   await own.locator('.restriction-this').selectOption({ label: 'Eyrie' });
   assert.deepEqual((await offers(own.locator('.restriction-that')))[1], 'Root | Marquise de Cat | Alliance | Autumn (map)', 'not with itself');
   await page.click('#game-save');
-  assert.equal(await page.locator('#game-error').textContent(), 'Finish “Eyrie not in the same game as …”, or remove it.');
+  assert.equal(await page.locator('#game-error').textContent(), 'Finish “Eyrie excludes …”, or remove it.');
   await own.locator('.restriction-that').selectOption({ label: 'Alliance' });
-  // An expansion's: set there, with any other.
+  // An expansion's: under its faction there, with any other.
   await open(page, 'Depths');
-  await box(page, 'Depths').locator('[data-action="box-restriction"]').click();
-  const theirs = box(page, 'Depths').locator('.restriction');
-  const all = ['Which one?', 'Depths | Divers | Pearl (relic)', 'Root | Marquise de Cat | Eyrie | Alliance | Autumn (map)', 'Frontier | Machinists | Drifters | Idol (relic) | Mask (relic) | Drill (tool) | Lens (tool) | Rope (tool)'];
-  assert.deepEqual(await offers(theirs.locator('.restriction-this')), all, 'its own first');
-  await theirs.locator('.restriction-this').selectOption({ label: 'Drifters' }); // from another one: then the second is its own
-  assert.deepEqual(await offers(theirs.locator('.restriction-that')), ['Which one?', 'Divers', 'Pearl (relic)']);
-  assert.equal(await box(page, 'Frontier').locator('.restriction').count(), 0, 'it’s being filled in here');
-  await theirs.locator('.restriction-this').selectOption({ label: 'Divers' });
-  assert.deepEqual(await offers(theirs.locator('.restriction-that')), ['Which one?', 'Depths | Pearl (relic)', ...all.slice(2)]);
-  await theirs.locator('.restriction-that').selectOption({ label: 'Drifters' });
+  const depths = box(page, 'Depths');
+  const divers = await goTo(depths, 'Divers');
+  await divers.locator('[data-action="row-restriction"]').click();
+  assert.deepEqual(await offers(divers.locator('.restriction-that')), ['Which one?', 'Depths | Pearl (relic)', 'Root | Marquise de Cat | Eyrie | Alliance | Autumn (map)', 'Frontier | Machinists | Drifters | Idol (relic) | Mask (relic) | Drill (tool) | Lens (tool) | Rope (tool)'], 'its own first');
+  await divers.locator('.restriction-that').selectOption({ label: 'Drifters' });
   assert.equal(await own.count(), 1, 'the game itself only has its own');
-  assert.deepEqual([await page.locator('#restrictions-from-boxes').textContent(), await page.locator('[data-count="restrictions"]').textContent()], ['+ 1 from expansions', ' · 1 + 1 from expansions']);
-  await open(page, 'Frontier'); // and it's with the other one as well, its own faction first
-  const reads = (name) => box(page, name).locator('.restriction select').evaluateAll((els) => els.map((el) => el.selectedOptions[0].textContent).join(' '));
-  assert.equal(await reads('Frontier'), 'Drifters not in the same game as Divers');
-  // How they go together is a list as well. What's changed there is meant as it reads there, on the other one too.
-  const relation = box(page, 'Frontier').locator('.restriction-kind');
-  assert.deepEqual(await relation.locator('option').allTextContents(), ['not in the same game as', 'requires']);
+  assert.deepEqual([await page.locator('#restrictions-from-boxes').textContent(), await page.locator('[data-count="restrictions"]').textContent()], ['+ 1 from expansions, each under what it’s about', ' · 1 + 1 from expansions']);
+  await open(page, 'Frontier'); // and it's under the other one as well
+  const drifters = await goTo(box(page, 'Frontier'), 'Drifters');
+  assert.deepEqual(await reads(drifters), ['excludes Divers']);
+  // How they go together is a list as well. What's changed there is meant as it reads there; the Drifters requiring something is nothing to the Divers.
+  const relation = drifters.locator('.restriction-kind');
+  const mark = lineOf(depths, 'Divers').locator('.row-has');
+  assert.deepEqual([await relation.locator('option').allTextContents(), await mark.getAttribute('aria-label')], [['excludes', 'requires'], 'Divers: 1 restriction']);
   await relation.selectOption({ label: 'requires' });
-  assert.equal(await reads('Frontier'), 'Drifters requires Divers');
-  await box(page, 'Depths').locator('.restriction-kind', { has: page.locator('option:checked', { hasText: 'requires' }) }).waitFor({ state: 'attached' });
-  assert.equal(await reads('Depths'), 'Drifters requires Divers');
-  await relation.selectOption({ label: 'not in the same game as' });
-  assert.equal(await reads('Frontier'), 'Drifters not in the same game as Divers');
-  await box(page, 'Depths').locator('.restriction-kind', { has: page.locator('option:checked', { hasText: 'not in' }) }).waitFor({ state: 'attached' });
-  assert.equal(await reads('Depths'), 'Divers not in the same game as Drifters', 'its own first');
+  assert.deepEqual(await reads(drifters), ['requires Divers']);
+  await mark.waitFor({ state: 'detached' });
+  await relation.selectOption({ label: 'excludes' });
+  assert.deepEqual(await reads(drifters), ['excludes Divers']);
+  await mark.waitFor({ state: 'attached' });
   assert.equal(await overflow(page), 0);
   await page.locator('#role-list input').nth(1).fill('Eyrie Dynasties'); // it's still them
   await saveRoot();
@@ -1947,20 +1962,14 @@ test('and one that requires another: a relic with a map or another relic, what a
   page.setDefaultTimeout(5000);
   page.answer = false;
   await editRoot();
-  // The same on every expansion, whatever it adds.
-  for (const name of ['Frontier', 'Depths']) assert.deepEqual(await box(page, name).locator('[data-action="box-restriction"]').allTextContents(), ['+ restriction']);
-  const requires = async (name, i, one, other) => {
-    await box(page, name).locator('[data-action="box-restriction"]').click();
-    await box(page, name).locator('.restriction .restriction-kind').nth(i).selectOption({ label: 'requires' });
-    await box(page, name).locator('.restriction .restriction-this').nth(i).selectOption({ label: one });
-    await box(page, name).locator('.restriction .restriction-that').nth(i).selectOption({ label: other });
-  };
   await open(page, 'Depths');
-  await requires('Depths', 0, 'Pearl (relic)', 'Autumn (map)');
-  await requires('Depths', 1, 'Pearl (relic)', 'Mask (relic)'); // or that one
+  await restrict(box(page, 'Depths'), 'Pearl', 'requires', 'Autumn (map)');
+  await restrict(box(page, 'Depths'), 'Pearl', 'requires', 'Mask (relic)'); // or that one
   await open(page, 'Frontier');
-  await requires('Frontier', 1, 'Lens (tool)', 'Eyrie');
-  await requires('Frontier', 2, 'Lens (tool)', 'Eyrie'); // once will do
+  await goTo(box(page, 'Frontier'), 'Machinists'); // what they pick is in there
+  await restrict(box(page, 'Frontier'), 'Lens', 'requires', 'Eyrie');
+  await restrict(box(page, 'Frontier'), 'Lens', 'requires', 'Eyrie'); // once will do
+  assert.deepEqual(await page.locator('#box-list .row-has').evaluateAll((els) => els.map((el) => el.title)), ['Machinists: picks 2 of 3 tools', 'Lens: 2 restrictions', 'Pearl: 2 restrictions'], 'only under what requires it');
   assert.equal(await overflow(page), 0);
   await saveRoot();
   const needs = async () => (await game()).setup.filter((c) => c.needs);
@@ -2002,42 +2011,40 @@ test('whatever you pick can be what doesn’t go together: a relic and its facti
   page.answer = false;
   const namesIn = (list) => list.locator('option').allTextContents();
   await editRoot();
-  const line = (name, i) => box(page, name).locator('.restriction').nth(i);
-  const said = (name) => box(page, name).locator('.restriction').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('select:not(.restriction-kind)')].map((x) => x.selectedOptions[0].textContent).join(' / ')));
-  const notWith = async (name, i, one, other) => {
-    await box(page, name).locator('[data-action="box-restriction"]').click();
-    if (one) await line(name, i).locator('.restriction-this').selectOption({ label: one });
-    if (other) await line(name, i).locator('.restriction-that').selectOption({ label: other });
-  };
+  const [frontier, depths] = ['Frontier', 'Depths'].map((name) => box(page, name));
   await open(page, 'Frontier');
-  await notWith('Frontier', 0, 'Dunes (map)');
-  const offers = await namesIn(line('Frontier', 0).locator('.restriction-that'));
+  const dunes = await goTo(frontier, 'Dunes');
+  await dunes.locator('[data-action="row-restriction"]').click();
+  const offers = await namesIn(dunes.locator('.restriction-that'));
   assert.ok(!offers.includes('Autumn (map)') && offers.includes('Eyrie') && offers.includes('Pearl (relic)'), 'one map or the other: there’s nothing to say about two');
-  await line('Frontier', 0).locator('.restriction-this').selectOption({ label: 'Idol (relic)' });
-  assert.ok((await namesIn(line('Frontier', 0).locator('.restriction-that'))).includes('Mask (relic)'), 'there can be more than one relic');
-  await line('Frontier', 0).locator('.restriction-that').selectOption({ label: 'Eyrie' });
+  await dunes.locator('[data-action="remove-restriction"]').click();
+  const idol = await goTo(frontier, 'Idol');
+  await idol.locator('[data-action="row-restriction"]').click();
+  assert.ok((await namesIn(idol.locator('.restriction-that'))).includes('Mask (relic)'), 'there can be more than one relic');
+  await idol.locator('.restriction-that').selectOption({ label: 'Eyrie' });
   await open(page, 'Depths');
-  await notWith('Depths', 0, 'Pearl (relic)', 'Autumn (map)');
-  await notWith('Depths', 1, 'Pearl (relic)', 'Drifters');
+  await restrict(depths, 'Pearl', 'excludes', 'Autumn (map)');
+  await restrict(depths, 'Pearl', 'excludes', 'Drifters');
   assert.equal(await overflow(page), 0);
-  assert.deepEqual(await said('Depths'), ['Pearl (relic) / Autumn (map)', 'Pearl (relic) / Drifters']);
+  assert.deepEqual(await reads(await goTo(depths, 'Pearl')), ['excludes Autumn (map)', 'excludes Drifters']);
+  // Under the others too: on another expansion, and on the game's own lists.
   await open(page, 'Frontier');
-  assert.deepEqual(await said('Frontier'), ['Idol (relic) / Eyrie', 'Drifters / Pearl (relic)'], 'about something of both: on both');
+  assert.deepEqual(await reads(await goTo(frontier, 'Drifters')), ['excludes Pearl (relic)']);
+  assert.deepEqual(await reads(await goTo(page.locator('#setup-section'), 'Autumn')), ['excludes Pearl (relic)']);
   assert.equal(await page.locator('[data-count="restrictions"]').textContent(), ' · 3 from expansions');
-  // With the game's own, with something of an expansion's: it stays there while the game is open, and is on that expansion too.
+  // Under Restrictions, with something of an expansion's: it stays there while the game is open, and is under that as well.
   const own = page.locator('#restriction-list .restriction:visible');
   await own.locator('.restriction-this').focus();
   await own.locator('.restriction-this').selectOption({ label: 'Eyrie' });
   await own.locator('.restriction-that').selectOption({ label: 'Mask (relic)' });
-  await box(page, 'Frontier').locator('.restriction').nth(2).waitFor();
-  assert.deepEqual([await own.count(), await said('Frontier')], [1, ['Mask (relic) / Eyrie', 'Idol (relic) / Eyrie', 'Drifters / Pearl (relic)']]);
+  assert.deepEqual([await own.count(), await reads(await goTo(frontier, 'Mask'))], [1, ['excludes Eyrie']]);
   assert.equal(await overflow(page), 0);
   await saveRoot();
   assert.deepEqual((await game()).setup.filter((c) => c.apart).length, 4);
   await editRoot();
-  assert.equal(await own.count(), 0, 'the next time it’s with the expansion');
+  assert.equal(await own.count(), 0, 'the next time it’s just there');
   await open(page, 'Frontier');
-  await box(page, 'Frontier').locator('[data-action="remove-restriction"]').first().click();
+  await (await goTo(frontier, 'Mask')).locator('[data-action="remove-restriction"]').click();
   await saveRoot();
   const apart = async () => (await game()).setup.filter((c) => c.apart).map(({ options, of }) => [options, of]);
   assert.deepEqual(await apart(), [[['Idol', 'Eyrie'], ['Relics', '']], [['Pearl', 'Autumn'], ['Relics', 'Map']], [['Pearl', 'Drifters'], ['Relics', '']]]);
