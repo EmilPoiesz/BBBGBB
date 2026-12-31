@@ -5823,21 +5823,29 @@ function loadRules(game) {
 const CHOICE_FIELDS = { label: '.setup-label', several: '.setup-several input', for: '.choice-for', pick: '.choice-pick input[type="number"]', this: '.rule-this', that: '.rule-that' };
 const choiceField = (id, field) => document.querySelector(`#game-form :is(.setup-choice, .rule)[data-choice="${id}"] ${CHOICE_FIELDS[field]}`);
 /** A list to choose one from, filled in again: on its card, and on the expansion that shows it. offer: which ones, by that expansion ('': the
- * card). More than the game's own: under what they come with, on an expansion its own first. By row: something that gets another name is
- * still what was chosen. */
+ * card). Under what they come with, on an expansion its own first; what isn't a role says what it is, unless the heading does: "Forest
+ * Patrol (hireling)" under Marauder. A deck is its expansion, so those are together under Decks. By row: something that gets another name is still what was chosen. */
 function fillList(div, field, { rows, ask }, offer) {
   const real = div.querySelector(CHOICE_FIELDS[field]);
   const { value } = real;
   const all = rows();
-  const names = all.map((x) => x.name);
-  const twice = new Set(names.filter((name, i) => names.indexOf(name) !== i)); // a map called what a faction is
-  const option = (x) => `<option value="${x.row}">${esc(x.name || '…')}${x.of && twice.has(x.name) ? ` (${esc(x.of.toLowerCase())})` : ''}</option>`;
-  const nameOf = (id) => (id ? formBoxes.find((b) => b.id === id)?.name : $('#game-form').elements.name.value.trim()) || 'The game itself';
+  const kinds = all.some((x) => x.of !== all[0].of); // all the same: nothing to say
+  const heading = (id) => {
+    const b = formBoxes.find((x) => x.id === id);
+    return (b ? (isDeck(b) ? b.type : b.name) : $('#game-form').elements.name.value.trim()) || 'The game itself';
+  };
   for (const select of [real, ...document.querySelectorAll(`#box-list [data-choice="${div.dataset.choice}"][data-choice-field="${field}"]`)]) {
     const box = select === real ? '' : select.closest('.box-item').dataset.box;
     const shown = all.filter((x) => x.row === value || offer(x, box));
-    const from = [...new Set([box, '', ...formBoxes.map((b) => b.id)])].map((id) => [nameOf(id), shown.filter((x) => x.box === id)]).filter(([, list]) => list.length);
-    const html = `<option value="">${esc(ask())}</option>${from.length > 1 ? from.map(([name, list]) => `<optgroup label="${esc(name)}">${list.map(option).join('')}</optgroup>`).join('') : shown.map(option).join('')}`;
+    const groups = new Map(); // heading → its options
+    for (const id of new Set([box, '', ...formBoxes.map((b) => b.id), ...shown.map((x) => x.box)])) { // (a game that's being opened: its rows come before its expansions)
+      const title = heading(id);
+      const saysIt = id ? title.split(/[^\p{L}\p{N}]+/u).map(oneOf) : []; // Riverfolk Hirelings
+      const kind = (x) => (kinds && x.of && !x.role && !saysIt.includes(oneOf(x.of)) ? ` (${oneOf(x.of)})` : '');
+      const options = shown.filter((x) => x.box === id).map((x) => `<option value="${x.row}">${esc((x.name || '…') + kind(x))}</option>`).join('');
+      if (options) groups.set(title, (groups.get(title) ?? '') + options);
+    }
+    const html = `<option value="">${esc(ask())}</option>${[...groups].map(([title, options]) => (groups.size > 1 ? `<optgroup label="${esc(title)}">${options}</optgroup>` : options)).join('')}`;
     if (select.dataset.shown !== html) select.innerHTML = select.dataset.shown = html;
     select.value = value;
     if (select.selectedIndex < 0) select.value = ''; // it's gone

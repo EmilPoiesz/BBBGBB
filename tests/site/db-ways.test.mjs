@@ -361,7 +361,7 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else',
     '+ not in a game with…', '+ needs someone playing…']);
   // The rules about something of an expansion's are on that one, and none of them with the game's own.
-  assert.deepEqual((await rules(page.locator('.box-item[open]'))).toSorted(), ['Frog needs someone playing Lilypad Diaspora', 'Knaves of the Deepwood not in a game with The Exile',
+  assert.deepEqual((await rules(page.locator('.box-item[open]'))).toSorted(), ['Frog needs someone playing Lilypad Diaspora', 'Knaves of the Deepwood not in a game with The Exile (hireling)',
     'Knaves of the Deepwood not in a game with Vagabond', 'Lilypad Diaspora not in a game with River Roamers', 'Twilight Council not in a game with Sunny Advocates']);
   await page.locator('.box-item > summary', { hasText: 'Squires & Disciples' }).click();
   assert.deepEqual(await rules(page.locator('.box-item[open]')), []);
@@ -369,6 +369,12 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await page.locator('.box-item > summary', { hasText: 'Hireling Box' }).click();
   assert.deepEqual(await rules(page.locator('.box-item[open]')), ['Flame Bearers not in a game with Lord of the Hundreds', 'Vault Keepers not in a game with Keepers in Iron']);
   assert.equal(await page.locator('[data-count="apart"]').textContent(), ' · 14 from expansions');
+  const under = (label) => page.locator('.box-item[open] .rule-that').first().locator(`optgroup[label="${label}"] option`).allTextContents();
+  assert.deepEqual([await under('Decks'), await under('Marauder'), await under('Riverfolk Hirelings')], [
+    ['Exiles & Partisans', 'Squires & Disciples'],
+    ['Lord of the Hundreds', 'Keepers in Iron', 'Forest Patrol (hireling)', 'Last Dynasty (hireling)', 'Spring Uprising (hireling)', 'The Exile (hireling)'],
+    ['Riverfolk Flotilla', 'Warm Sun Prophets', 'Highway Bandits'],
+  ], 'what it is, unless the heading says so');
   assert.equal(await page.locator('#way-rules .rule:visible, #apart-rules .rule:visible').count(), 0);
   assert.equal(await overflow(page), 0);
   await saved();
