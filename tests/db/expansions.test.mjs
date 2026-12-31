@@ -183,7 +183,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   const g = await rootNow();
   assert.deepEqual(summary(g), [
     '|Maurauder|Lord of the Hundreds|Keepers in Iron|Forest Patrol|Last Dynasty|Spring Uprising|The Exile',
-    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge|Jailor|Gladiator|Cheat|Thief|Tinker|Ranger|Arbiter|Scoundrel|Vagrant|Ronin|Adventurer|Harrier|Jailor|Gladiator|Cheat|Foxburrow|Mousehold|Rabbittown',
+    '|Homeland|Lilypad Diaspora|Twilight Council|Knaves of the Deepwood|Marsh|Gorge|Jailor|Gladiator|Cheat|Thief|Tinker|Ranger|Arbiter|Scoundrel|Vagrant|Ronin|Adventurer|Harrier|Jailor|Gladiator|Cheat|Frog|Foxburrow|Mousehold|Rabbittown',
     '|Riverfolk|Riverfolk Company|Lizard Cult|Arbiter|Scoundrel|Vagrant',
     '|Underworld|Underground Duchy|Corvid Conspiracy|Lake|Mountain|Ferry|Tower',
     'Decks|Exiles & Partisans|Exiles & Partisans',
@@ -220,7 +220,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   ]);
   assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
   // Filled in by the script from before it knew the rest: that's added, and what's there stays.
-  const before = fresh.boxes.map(({ setup: { Hirelings, Landmarks, Character, Captains, ...setup } = {}, ...b }) => (Object.keys(setup).length ? { ...b, setup } : b));
+  const before = fresh.boxes.map(({ setup: { Hirelings, Landmarks, Character, Captains, Dominance, ...setup } = {}, ...b }) => (Object.keys(setup).length ? { ...b, setup } : b));
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup.slice(0, 2)), JSON.stringify(before)]);
   await db.exec(ROOT_SQL);
   const again = await rootNow();
@@ -231,7 +231,16 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.exec(ROOT_SQL);
   const [dominance, coalition] = waysToWin('Squires & Disciples');
   assert.deepEqual((await rootNow()).setup.slice(-2), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { ...dominance.win, players: 4 } }, coalition]);
-  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup)]);
+  // One added by hand in the app, under a name of its own, with the frogs among the game's own: they come with Homeland.
+  const byHand = [...fresh.setup.slice(0, -2), { label: 'Dominance card', options: ['Fox', 'Frog'], win: { noPoints: true } }];
+  const homeland = (g) => g.boxes.find((b) => b.name === 'Homeland').setup;
+  const without = fresh.boxes.map((b) => (b.name === 'Homeland' ? { ...b, setup: { Map: ['Marsh', 'Gorge'] } } : b));
+  await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(byHand), JSON.stringify(without)]);
+  await db.exec(ROOT_SQL);
+  const filled = await rootNow();
+  assert.deepEqual(filled.setup.slice(-2), [{ ...dominance, label: 'Dominance card', options: ['Fox', 'Frog', 'Mouse', 'Rabbit', 'Bird'] }, coalition]);
+  assert.deepEqual([homeland(filled)['Dominance card'], homeland(fresh).Dominance], [['Frog'], ['Frog']]);
+  await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup), JSON.stringify(fresh.boxes)]);
   // Saved by a page still open from before characters went with a faction: who picks them is filled in again.
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup.map(({ for: _, pick, ...c }) => c))]);
   await db.exec(ROOT_SQL);

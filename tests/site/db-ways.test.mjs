@@ -71,7 +71,7 @@ test('Root: dominance gives up the points and comes last unless it worked; the V
   await points(page, 'Ada').fill('30');
   await points(page, 'Dev').fill('12');
   await link(page, 'Ben').click();
-  assert.deepEqual(await asked(page, 'Ben'), { what: 'Dominance', offers: ['Mouse', 'Rabbit', 'Fox', 'Bird'] }, 'the only way for the Marquise; no frogs without the Diaspora');
+  assert.deepEqual(await asked(page, 'Ben'), { what: 'Dominance', offers: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'] }, 'the only way for the Marquise');
   assert.equal(await points(page, 'Ben').isVisible(), false);
   assert.deepEqual(await places(page), { Ada: 1, Ben: 4, Cleo: 0, Dev: 2 }, 'last');
   await pick(page, 'Ben', 'Rabbit');
@@ -128,7 +128,7 @@ test('Root: dominance gives up the points and comes last unless it worked; the V
   assert.deepEqual(page.errors, []);
 });
 
-test('Root: who can go for what: nobody with two players, the Vagabond only a coalition with four, frogs only with the Diaspora', async () => {
+test('Root: who can go for what: nobody with two players, the Vagabond only a coalition with four', async () => {
   const page = await open('?db=test#home');
   await record(page, ['Ada', 'Ben']);
   assert.equal(await page.locator('.aim-link:visible').count(), 0, 'two players: no dominance cards');
@@ -141,11 +141,10 @@ test('Root: who can go for what: nobody with two players, the Vagabond only a co
   assert.deepEqual((await asked(page, 'Cleo')).offers, ['Dominance', 'Coalition'], 'no faction noted: either');
   assert.equal(await points(page, 'Cleo').isVisible(), true, 'as long as it isn’t said which');
   await pick(page, 'Cleo', 'Dominance');
-  assert.deepEqual((await asked(page, 'Cleo')).offers, ['Dominance', 'Coalition', 'Mouse', 'Rabbit', 'Fox', 'Bird']);
+  assert.deepEqual((await asked(page, 'Cleo')).offers, ['Dominance', 'Coalition', 'Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog']);
   await faction(page, 'Cleo', 'Vagabond');
   assert.deepEqual(await asked(page, 'Cleo'), { what: 'Coalition with', offers: ['Ada', 'Ben', 'Dev'] }, 'then it can only have been a coalition');
   await faction(page, 'Cleo', 'Eyrie');
-  await faction(page, 'Dev', 'Lilypad Diaspora');
   assert.deepEqual(await asked(page, 'Cleo'), { what: 'Dominance', offers: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'] });
   await link(page, 'Cleo').click();
   assert.equal(await asked(page, 'Cleo'), null);
@@ -179,6 +178,42 @@ test('Root: with the Squires & Disciples deck a player can keep their points, an
   assert.deepEqual(page.errors, []);
 });
 
+test('Root: the frogs’ dominance can be picked before anyone’s faction; saving asks when nobody turns out to play the Diaspora', async () => {
+  const page = await open('?db=test#home');
+  const games = async () => (await db.query(`select count(*)::int n from public.plays where game_id = 'g-root'`)).rows[0].n;
+  await record(page, ['Ada', 'Ben', 'Cleo'], 'Standard');
+  await link(page, 'Ben').click();
+  await pick(page, 'Ben', 'Frog');
+  for (const [name, place] of [['Ben', 1], ['Ada', 2], ['Cleo', 3]]) await tapPlace(page, name, place);
+  await faction(page, 'Ben', 'Marquise');
+  await faction(page, 'Cleo', 'Twilight Council'); // from Homeland too, but not the frogs
+  assert.deepEqual(page.dialogs, [], 'not before it’s saved');
+  const before = await games();
+  page.answer = false;
+  await page.click('#record-form button[type=submit]');
+  await page.waitForTimeout(300);
+  assert.deepEqual(page.dialogs, ['Ben won with Dominance (Frog), but nobody is noted as Lilypad Diaspora.\n\nSave it anyway?']);
+  assert.equal(await games(), before, 'not saved');
+  assert.deepEqual((await row(page, 'Ben').locator('.aim-slot input:checked').evaluateAll((els) => els.map((x) => x.value))).slice(-1), ['Frog'], 'all still there');
+  // Put right: nothing to ask.
+  await faction(page, 'Cleo', 'Lilypad Diaspora');
+  await save(page);
+  assert.equal(page.dialogs.length, 1);
+  assert.equal(await games(), before + 1);
+  assert.deepEqual((await latest()).results.Ben, [1, null, { way: 'Dominance', picks: ['Frog'] }]);
+  // Or saved as it is; also when it didn't work.
+  page.answer = true;
+  await record(page, ['Ada', 'Ben', 'Cleo', 'Dev'], 'Standard');
+  await faction(page, 'Ben', 'Marquise');
+  await link(page, 'Ben').click();
+  await pick(page, 'Ben', 'Frog');
+  for (const [name, place] of [['Ada', 1], ['Cleo', 2], ['Dev', 3], ['Ben', 4]]) await tapPlace(page, name, place);
+  await save(page);
+  assert.match(page.dialogs[1], /^Ben went for Dominance \(Frog\), but nobody is noted as Lilypad Diaspora\./);
+  assert.deepEqual((await latest()).results.Ben, [4, null, { way: 'Dominance', picks: ['Frog'] }]);
+  assert.deepEqual(page.errors, []);
+});
+
 test('points typed, and 1st tapped for someone without the most: “How did they win?” offers the ways there are', async () => {
   const page = await open('?db=test#home');
   await record(page, ['Ada', 'Ben', 'Cleo', 'Dev'], 'Standard');
@@ -193,6 +228,78 @@ test('points typed, and 1st tapped for someone without the most: “How did they
   await save(page);
   assert.deepEqual((await latest()).results.Ben, [1, null, { way: 'Dominance', picks: ['Bird'] }]);
   assert.deepEqual(page.errors, []);
+});
+
+test('an expansion can add to a way to win: Homeland’s frogs, there when someone at the table has Homeland', async () => {
+  // Root as someone fills it in by hand: dominance with a frog among the game's own suits, and nothing with Homeland but its factions.
+  const boxes = [{ id: 'xh', name: 'Homeland', roles: ['Lilypad Diaspora'] }, { id: 'xo', name: 'Otters', setup: {} }];
+  await db.query(`update public.games set roles = '{Marquise,Eyrie,Vagabond,Lilypad Diaspora}', boxes = $1, setup = $2, scores_points = true where id = 'g-root'`, [
+    JSON.stringify(boxes),
+    JSON.stringify([{ label: 'Dominance', options: ['Fox', 'Frog'], win: { noPoints: true } }, { label: 'Coalition', options: [], win: { shares: true } }]),
+  ]);
+  await db.query(`update public.copies set expansions = '{Homeland}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  const page = await open('?db=test#mylibrary');
+  const box = (name) => page.locator('.box-item', { has: page.locator('strong', { hasText: name }) });
+  const edit = async () => {
+    await go(page, '#mylibrary');
+    await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+    await page.waitForSelector('#game-dialog[open]');
+    await page.click('#exp-section > summary');
+  };
+  const savedGame = async () => {
+    await page.click('#game-save');
+    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+    return (await db.query(`select setup, boxes from public.games where id = 'g-root'`)).rows[0];
+  };
+  await edit();
+  await box('Homeland').locator('> summary').click();
+  assert.deepEqual(await box('Homeland').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ dominance', '+ something else'], 'a coalition has nothing to add to');
+  for (const suit of ['Frog', 'Toad']) {
+    if (suit === 'Frog') await box('Homeland').locator('.box-adds .link-btn', { hasText: '+ dominance' }).click();
+    await page.keyboard.type(suit);
+    await page.keyboard.press('Enter');
+  }
+  assert.equal(await box('Homeland').locator('summary small').textContent(), '1 faction · 2 dominances');
+  assert.equal(await overflow(page), 0);
+  await box('Homeland').locator('[data-action="box-row-remove"][aria-label="Remove Toad"]').click();
+  await page.click('#ways-section > summary');
+  const way = page.locator('.way-choice').first();
+  assert.deepEqual(await way.locator('.setup-options li:visible input').evaluateAll((els) => els.map((x) => x.value)), ['Fox'], 'the frog is under Homeland now');
+  assert.equal(await way.locator('.from-boxes').textContent(), '+ 1 from expansions');
+  await way.locator('.setup-label').fill('Dominance card'); // a new name goes for the expansion too
+  const game = await savedGame();
+  assert.deepEqual(game.boxes.map((b) => b.setup), [{ 'Dominance card': ['Frog'] }, undefined]);
+  assert.deepEqual(game.setup[0], { label: 'Dominance card', options: ['Fox', 'Frog'], win: { noPoints: true } });
+  await edit();
+  assert.deepEqual([await savedGame()], [game], 'opened and saved: the same');
+
+  // Recording: Ada has Homeland, so the frog is there, whatever factions are noted.
+  await record(page, ['Ada', 'Ben', 'Cleo']);
+  await link(page, 'Ben').click();
+  await pick(page, 'Ben', 'Dominance card');
+  const offers = async () => (await asked(page, 'Ben')).offers.filter((x) => ['Fox', 'Frog'].includes(x));
+  assert.deepEqual(await offers(), ['Fox', 'Frog']);
+  await faction(page, 'Ada', 'Marquise');
+  await faction(page, 'Ben', 'Eyrie');
+  await faction(page, 'Cleo', 'Vagabond');
+  assert.deepEqual(await offers(), ['Fox', 'Frog']);
+  assert.equal(await page.locator('#boxes-needed').textContent(), '');
+  // Picked, it says Homeland was there.
+  await pick(page, 'Ben', 'Frog');
+  assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Homeland.');
+  for (const [name, place] of [['Ben', 1], ['Ada', 2], ['Cleo', 3]]) await tapPlace(page, name, place);
+  await save(page);
+  assert.deepEqual(page.dialogs, ['Ben won with Dominance card (Frog), but nobody is noted with any faction from Homeland.\n\nSave it anyway?'], 'which faction it needs isn’t set: any from Homeland');
+  const play = await latest();
+  assert.deepEqual([play.results.Ben[2], play.expansions], [{ way: 'Dominance card', picks: ['Frog'] }, ['Homeland']]);
+  // Nobody with Homeland at the table: no frogs.
+  await db.query(`update public.copies set expansions = '{}' where game_id = 'g-root'`);
+  const other = await open('?db=test#home');
+  await record(other, ['Ada', 'Ben', 'Cleo']);
+  await link(other, 'Ben').click();
+  await pick(other, 'Ben', 'Dominance card');
+  assert.deepEqual((await asked(other, 'Ben')).offers.filter((x) => ['Fox', 'Frog'].includes(x)), ['Fox']);
+  assert.deepEqual([...page.errors, ...other.errors], []);
 });
 
 test('any game: a way to win is added in its dialog, asked when it’s recorded, and a new name goes for the games before', async () => {
@@ -248,7 +355,7 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   assert.deepEqual(await page.locator('.way-choice').evaluateAll((els) => els.map((el) => [el.querySelector('.setup-label').value, el.querySelector('.way-for').selectedOptions[0].textContent, el.querySelector('.way-players').value])), [
     ['Dominance', 'Not Vagabond', '3'], ['Coalition', 'Only Vagabond', '4'],
   ]);
-  assert.equal(await page.locator('.way-note').textContent(), 'Frog: only when someone plays Lilypad Diaspora. With Squires & Disciples they may keep their points.');
+  assert.equal(await page.locator('.way-note').textContent(), 'Frog needs someone playing Lilypad Diaspora. With Squires & Disciples they may keep their points.');
   assert.equal(await overflow(page), 0);
   await saved();
   assert.deepEqual(await ways(), before);

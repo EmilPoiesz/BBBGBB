@@ -387,9 +387,11 @@ const boxNamed = (names, box) => names.some((n) => sameName(n, box.name));
 const addsChoices = (box) => Boolean(box.roles?.length || Object.values(box.setup ?? {}).some((o) => o.length));
 const optionBox = (game, label, option) => boxesOf(game).find((b) => b.setup?.[label]?.includes(option));
 const roleBox = (game, role) => boxesOf(game).find((b) => b.roles?.includes(role));
-/** Is something from this expansion picked: a role, what goes with a role, or in the game's setup? */
+/** Is something from this expansion picked: a role, what goes with a role, what someone played for (the frogs' dominance), or in the
+ * game's setup? */
 const boxUsed = (game, b, results, setup) =>
   results.some((r) => b.roles?.includes(r.role) || (r.picks?.length && r.picks.some((x) => b.setup?.[roleChoice(game, r.role)?.label]?.includes(x)))) ||
+  results.some((r) => r.aim?.picks?.some((x) => b.setup?.[r.aim.way]?.includes(x))) ||
   Object.entries(setup).some(([label, v]) => pickedIn(v).some((x) => b.setup?.[label]?.includes(x)));
 /** The expansions a recorded game was played with: the ones its roles and setup come from, and the ones ticked that add
  * nothing to pick (or where what they add wasn't noted, so all we know is that they were ticked). */
@@ -402,6 +404,7 @@ function playedBoxes(record) {
   const noted = (label) => {
     const c = choicesOf(game).find((x) => x.label === label);
     if (c?.for) return record.results.some((r) => r.role === c.for && r.picks?.length) || null;
+    if (c?.win) return null; // mostly nobody goes for it: that says nothing
     return c?.several ? null : label in setup; // (no hirelings may be just that, or not noted: that says nothing)
   };
   const used = (b) => {
@@ -433,7 +436,7 @@ const roleLabelOf = (game) => game?.roleLabel || 'Faction';
      noPoints: true              you give up your points for it, so when it fails you're last…
      keeps: 'Squires & Disciples'  …unless this is in the setup: then you may keep them (and go for more than one of the options)
      shares: true                you win along with someone else: a coalition
-     only: { Frog: 'Lilypad Diaspora' }  an option that's only there when someone plays this role
+     only: { Frog: 'Lilypad Diaspora' }  an option that needs someone playing this role: saving asks when nobody does
    } }. That's noted with a result as well, whether or not it worked: { aim: { way: 'Dominance', picks: ['Fox'] } }, or
    { way: 'Coalition', with: 'p-ben' }. */
 const choicesOf = (game) => game?.setup ?? [];
@@ -2541,7 +2544,11 @@ const placesOnPoints = () => placesFromPoints(draftIds(), draftScores(), {}, low
 function draftWays(pid) {
   if (draftIsCoop() || draftTeamSize() || draftNobodyWon()) return [];
   const { role } = draftRole(pid);
-  return waysOf(sharedGame(draft.gameId)).filter(({ win }) => draftPlaying().length >= (win.players ?? 0) && (!win.for || !role || role === win.for) && (!win.not || role !== win.not));
+  return waysOf(sharedGame(draft.gameId)).filter((c) => {
+    const { win } = c;
+    if (draftPlaying().length < (win.players ?? 0) || (win.for && role && role !== win.for) || (win.not && role === win.not)) return false;
+    return !c.options.length || draft.aims[pid]?.way === c.label || wayOptions(c).length > 0; // (all of it from expansions that aren't here)
+  });
 }
 const wayOf = (pid) => draftWays(pid).find((c) => c.label === draft.aims[pid]?.way);
 /** Can they have kept their points? With this in the setup (a deck); as long as it isn't noted: when it's here. */
@@ -2554,10 +2561,30 @@ function draftKeeps({ win }) {
 }
 /** Did they give up their points for it? Then there's no box for them. */
 const gaveUpPoints = (pid) => Boolean(wayOf(pid)?.win.noPoints && !draftKeeps(wayOf(pid)));
-/** What it can be: the Fox, Mouse… of dominance. */
+/** What it can be: the Fox, Mouse… of dominance, and what an expansion that's here adds (the Frog, with Homeland). Whatever roles are
+ * noted so far: they may come later, so that's only looked at when it's saved (withoutTheirRole). */
 function wayOptions(c) {
-  const roles = draftPlaying().map((p) => draftRole(p.id).role);
-  return c.options.filter((o) => !c.win.only?.[o] || roles.includes(c.win.only[o]));
+  const game = sharedGame(draft.gameId);
+  const { here } = draftBoxes();
+  const picked = draftPlaying().flatMap(({ id }) => (draft.aims[id]?.way === c.label ? draft.aims[id].picks ?? [] : []));
+  return c.options.filter((o) => {
+    const box = optionBox(game, c.label, o);
+    return !box || picked.includes(o) || here.some((b) => b.id === box.id);
+  });
+}
+/** Who went for something that can't have been there: "Ben won with Dominance (Frog), but nobody is noted as Lilypad Diaspora." Where the
+ * game doesn't say which role it needs, any from its expansion will do. A line each. */
+function withoutTheirRole(game, results) {
+  const noted = (roles) => results.some((r) => roles.includes(r.role));
+  return results.flatMap(({ playerId, rank, aim }) => {
+    const missing = (aim?.picks ?? []).flatMap((o) => {
+      const role = waysOf(game).find((c) => c.label === aim.way)?.win.only?.[o];
+      const box = optionBox(game, aim.way, o);
+      if (role) return noted([role]) ? [] : [`as ${role}`];
+      return !box?.roles?.length || noted(box.roles) ? [] : [`with any ${roleLabelOf(game).toLowerCase()} from ${box.name}`];
+    });
+    return missing.length ? [`${playerName(playerId)} ${rank === 1 ? 'won with' : 'went for'} ${aimText(aim)}, but nobody is noted ${joinNames([...new Set(missing)])}.`] : [];
+  });
 }
 /** Who they can be in it with: not someone who's in one themselves, or in one with somebody else. */
 function wayPartners(pid) {
@@ -2995,6 +3022,7 @@ function aimsChanged() {
   }
   applyPoints();
   renderAims();
+  renderNeededBoxes();
   updatePlaces();
 }
 
@@ -3414,7 +3442,9 @@ function renderExpansionPicker() {
 function renderNeededBoxes() {
   const el = $('#boxes-needed');
   if (!el) return;
-  const needed = boxesToTell(draftRecord()).filter((name) => boxesOf(sharedGame(draft.gameId)).some((b) => sameName(b.name, name) && addsChoices(b)));
+  const record = draftRecord();
+  record.results = draftPlaying().map((p) => ({ ...draftRole(p.id), aim: draftAim(p.id) }));
+  const needed = boxesToTell(record).filter((name) => boxesOf(sharedGame(draft.gameId)).some((b) => sameName(b.name, name) && addsChoices(b)));
   el.textContent = needed.length ? `Played with ${joinNames(needed)}.` : '';
 }
 /** Someone's role in the game being recorded, and what they picked for it: { role, picks }, each only when noted. */
@@ -3823,6 +3853,8 @@ async function saveRecord() {
       return { ...r, ...(score !== undefined && { score }), ...draftRole(r.playerId), ...(turn && { turn }), ...(aim && { aim }) };
     }),
   };
+  const odd = withoutTheirRole(sharedGame(draft.gameId), record.results);
+  if (odd.length && !confirm(`${odd.join('\n')}\n\nSave it anyway?`)) return;
   if (draftNobodyWon()) record.nobodyWon = true;
   else if (!coop && draftWinnerOnly()) record.winnerOnly = true;
   if (wonAnotherWay().length && draft.wonBy.trim()) record.wonBy = draft.wonBy.trim();
@@ -5693,9 +5725,9 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
   for (const o of options) addListRow(editor, o, o, boxOf(o));
   return div;
 }
-/** What a way to win has that isn't set in the dialog (Root's script does): an option for one role only, the deck that lets you keep your points. */
+/** What a way to win has that isn't set in the dialog (Root's script does): an option that needs one role, the deck that lets you keep your points. */
 function wayNoteHTML({ only = {}, keeps }) {
-  const notes = [...Object.entries(only).map(([option, role]) => `${option}: only when someone plays ${role}.`), ...(keeps ? [`With ${keeps} they may keep their points.`] : [])];
+  const notes = [...Object.entries(only).map(([option, role]) => `${option} needs someone playing ${role}.`), ...(keeps ? [`With ${keeps} they may keep their points.`] : [])];
   return notes.length ? `<p class="muted small way-note">${esc(notes.join(' '))}</p>` : '';
 }
 /** The roles in the dialog, the game's own and the expansions': { row: the row on the list, name }. */
@@ -5838,14 +5870,16 @@ function decksFollow() {
   }
 }
 
-/** What an expansion can add to: the roles, and each setup choice, as { kind: '' or the setup choice's name, what, rows }. */
+/** What an expansion can add to: the roles, each setup choice, and each other way to win (the frogs' dominance comes with Homeland), as
+ * { kind: '' or the choice's name, what, rows }. alone: a way with nothing to choose, like a coalition. */
 function boxLists() {
   const rows = (list) => [...list.children].map((li) => ({ li, name: li.querySelector('input').value.trim() })).filter((x) => x.name);
   const roles = { kind: '', what: $('#role-label').value.trim() || 'Faction', list: $('#role-list'), rows: rows($('#role-list')) };
-  const setup = [...document.querySelectorAll('#role-picks .setup-choice, #setup-list .setup-choice')].map((div) => {
+  const setup = [...document.querySelectorAll('#role-picks .setup-choice, #setup-list .setup-choice, #way-list .setup-choice')].map((div) => {
     const list = div.querySelector('.setup-options');
-    const several = div.querySelector('.setup-several input')?.checked || Number(div.querySelector('.choice-pick input[type=number]')?.value) > 1;
-    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: rows(list), several, decks: Boolean(list.querySelector('li[data-deck-of]')) };
+    const several = !div.win && (div.querySelector('.setup-several input')?.checked || Number(div.querySelector('.choice-pick input[type=number]')?.value) > 1);
+    const there = rows(list);
+    return { kind: div.querySelector('.setup-label').value.trim(), list, rows: there, several, decks: Boolean(list.querySelector('li[data-deck-of]')), alone: Boolean(div.win) && !there.length };
   });
   return [roles, ...setup.filter((x) => x.kind).map((x) => ({ ...x, what: x.kind }))].map((x) => ({
     ...x,
@@ -5926,6 +5960,7 @@ function renderBoxes() {
       `<div class="inline-add" hidden><input class="box-new" ${attrs} maxlength="${max}" autocomplete="off" placeholder="${esc(what)}" aria-label="${esc(label)}"><button type="button" class="btn small" data-action="box-add">Add</button></div>`;
     return `${rows}
           <p class="box-adds"><span class="exp-label">Adds</span> ${more
+            .filter((l) => !l.alone)
             .map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.one)}</button>`)
             .join(' ')} <button type="button" class="link-btn" data-action="box-new" data-new-choice>+ something else</button></p>
           ${more.map((l) => add(`data-kind="${esc(l.kind)}"`, `Name of the ${l.one}`, `Another ${l.one} from ${b.name}`, 60)).join('')}

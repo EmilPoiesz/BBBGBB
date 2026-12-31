@@ -56,7 +56,8 @@ declare
   -- (all twelve cards are in the Homeland box; for a pawn you don't have, take another).
   one_picks constant jsonb := '{"character": ["^(the )?vagabond$", 1], "captain": ["knaves", 3]}';
   -- Winning without 30 points (Law of Root 3.3, 9.2.8 and 16.2.2). Not with two players: the dominance cards are out then. The one
-  -- for frogs is only there with the Lilypad Diaspora. With Squires & Disciples someone can keep their points (Brazen Demagogue).
+  -- for frogs comes with Homeland, and needs the Lilypad Diaspora (saving a game asks when nobody plays them). With Squires &
+  -- Disciples someone can keep their points (Brazen Demagogue).
   vagabond constant text := '^(the )?vagabond$';
   ways   jsonb;
   way    jsonb;
@@ -153,7 +154,7 @@ begin
     jsonb_build_object('label', 'Coalition', 'options', '[]'::jsonb, 'win', jsonb_build_object(
       'for', pg_temp.known(roles, vagabond), 'players', 4, 'noPoints', true, 'shares', true)));
   for way in select value from jsonb_array_elements(ways) loop
-    label := pg_temp.known(labels, '^' || (way ->> 'label') || 's?$');
+    label := pg_temp.known(labels, way ->> 'label');
     if label is null then
       label := way ->> 'label';
       labels := labels || label;
@@ -163,6 +164,14 @@ begin
       from jsonb_array_elements_text(way -> 'options') with ordinality x(o, i)
       where pg_temp.known(array(select jsonb_array_elements_text(setup -> label)), o) is null));
     wins := wins || jsonb_build_object(label, way -> 'win');
+    -- The frogs' card: in Homeland's box, unless it comes with another one already.
+    name := case when way ->> 'label' = 'Dominance' then pg_temp.known(array(select jsonb_array_elements_text(setup -> label)), '^frogs?$') end;
+    if name is not null and not exists (select 1 from jsonb_array_elements(boxes) b where b -> 'setup' -> label ? name) then
+      boxes := (select jsonb_agg(case when b ->> 'name' ~* '^(the )?homelands?( expansion)?$'
+                                      then b || jsonb_build_object('setup', coalesce(b -> 'setup', '{}') || jsonb_build_object(label, coalesce(b -> 'setup' -> label, '[]') || to_jsonb(name)))
+                                      else b end order by i)
+                from jsonb_array_elements(boxes) with ordinality s(b, i));
+    end if;
   end loop;
 
   -- Each type together: the main ones first, then as listed above, then any other.
