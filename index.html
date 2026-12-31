@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.106">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.107">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.106",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.106",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.106",
-        "./js/config.js": "./js/config.js?v=2026-12-31.106",
-        "./js/db.js": "./js/db.js?v=2026-12-31.106",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.106"
+        "./js/store.js": "./js/store.js?v=2026-12-31.107",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.107",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.107",
+        "./js/config.js": "./js/config.js?v=2026-12-31.107",
+        "./js/db.js": "./js/db.js?v=2026-12-31.107",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.107"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.106"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.107"></script>
 </head>
 <body>
   <header class="site-header">
@@ -178,7 +178,7 @@
           <details class="plus-section board-only" id="roles-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
             <div class="plus-body">
-              <p>What each player picks, like the factions in Root. What an expansion brings is added there, under Expansions.</p>
+              <p>What each player picks, like the factions in Root. Tap one for what goes with it: a choice of its own, or a restriction. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
               <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
               <ul class="exp-list" id="role-list">
                 <li class="add-row">
@@ -191,13 +191,13 @@
               </ul>
               <div class="by-box"></div>
               <div id="role-picks" class="setup-list"></div>
-              <button type="button" class="link-btn" data-action="add-role-choice" hidden></button>
+              <button type="button" class="link-btn" data-action="add-each-choice">+ Add a choice for every player</button>
             </div>
           </details>
           <details class="plus-section" id="setup-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Game setup <em>map, variant…</em><span class="sum-count" data-count="setup"></span></span></summary>
             <div class="plus-body">
-              <p>Picked once per game, like the map in Root. What an expansion brings is added there, under Expansions.</p>
+              <p>Picked once per game, like the map in Root. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
               <div id="setup-list" class="setup-list"></div>
               <p class="muted small from-boxes" id="setup-from-boxes"></p>
               <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>

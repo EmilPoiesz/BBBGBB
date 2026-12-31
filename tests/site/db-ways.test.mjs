@@ -250,7 +250,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   };
   await edit();
   await box('Homeland').locator('> summary').click();
-  assert.deepEqual(await box('Homeland').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ dominance', '+ something else', '+ restriction'], 'a coalition has nothing to add to');
+  assert.deepEqual(await box('Homeland').locator('.box-adds .link-btn').allTextContents(), ['+ dominance', '+ choice per game', '+ choice per player', '+ restriction'], 'what it has none of yet; a coalition has nothing to add to');
   for (const suit of ['Frog', 'Toad']) {
     if (suit === 'Frog') await box('Homeland').locator('.box-adds .link-btn', { hasText: '+ dominance' }).click();
     await page.keyboard.type(suit);
@@ -262,7 +262,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   await page.click('#ways-section > summary');
   const way = page.locator('.way-choice').first();
   const values = (loc) => loc.evaluateAll((els) => els.map((x) => x.value));
-  assert.deepEqual([await values(way.locator('.setup-options li[data-row] input')), await way.locator('.by-box .exp-label').allTextContents(), await values(way.locator('.by-box input'))], [['Fox'], ['Homeland'], ['Frog']], 'the frog is under Homeland now');
+  assert.deepEqual([await values(way.locator('.setup-options li[data-row] input')), await way.locator('.by-box .exp-label').allTextContents(), await values(way.locator('.by-box li[data-row] input'))], [['Fox'], ['Homeland'], ['Frog']], 'the frog is under Homeland now');
   await way.locator('.setup-label').fill('Dominance card'); // a new name goes for the expansion too
   const game = await savedGame();
   assert.deepEqual(game.boxes.map((b) => b.setup), [{ 'Dominance card': ['Frog'] }, undefined]);
@@ -358,7 +358,9 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   assert.equal(await homeland.locator('summary small').textContent(), 'New: 3 factions, 3 vagabond characters, 12 knave captains, 2 maps, 3 landmarks, 1 dominance');
   await homeland.locator('> summary').click();
   assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.parentElement.querySelector(':scope > * > [data-choice-field="label"]')?.value ?? el.previousElementSibling.textContent)), ['Faction', 'Captains', 'Vagabond character', 'Map', 'Landmarks', 'Dominance']);
-  assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else', '+ restriction']);
+  assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ hireling', '+ choice per game', '+ choice per player', '+ restriction'], 'what it has none of yet');
+  await homeland.locator('.row-picks > summary').click();
+  assert.deepEqual(await homeland.locator('.add-tile').allTextContents(), ['+ Add a captain', '+ Add a faction', '+ Add a character', '+ Add a map', '+ Add a landmark', '+ Add a dominance'], 'and the rest where it is');
   const links = await page.locator('.box-item').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('[data-action="box-restriction"]')].map((x) => x.textContent).join(' ')));
   assert.deepEqual([...new Set(links)], ['+ restriction'], 'the same on every expansion');
   // The restrictions on something of an expansion's are on that one, and none of them with the game's own.
