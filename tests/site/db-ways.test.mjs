@@ -158,26 +158,20 @@ test('Root: who can go for what: nobody with two players, the Vagabond only a co
   assert.deepEqual(page.errors, []);
 });
 
-test('Root: with the Squires & Disciples deck a player can keep their points, and go for more than one', async () => {
+test('Root: someone who kept their points after all (the Squires & Disciples deck) just has points, like everyone', async () => {
   const page = await open('?db=test#home');
   await record(page, ['Ada', 'Ben', 'Cleo'], 'Squires & Disciples');
   await points(page, 'Ada').fill('30');
   await points(page, 'Cleo').fill('15');
   await faction(page, 'Ben', 'Eyrie');
   await link(page, 'Ben').click();
-  assert.equal(await points(page, 'Ben').isVisible(), true);
-  assert.match(await row(page, 'Ben').locator('.aim-slot').innerText(), /Kept their points \(Squires & Disciples\)\? Type them/);
-  assert.deepEqual(await places(page), { Ada: 1, Ben: 3, Cleo: 2 }, 'not kept: last');
+  assert.equal(await points(page, 'Ben').isVisible(), false, 'the same with any deck');
+  assert.deepEqual(await places(page), { Ada: 1, Ben: 3, Cleo: 2 });
+  await link(page, 'Ben').click(); // on points after all
   await points(page, 'Ben').fill('22');
-  assert.deepEqual(await places(page), { Ada: 1, Ben: 2, Cleo: 3 }, 'kept: by their points');
-  await pick(page, 'Ben', 'Fox', 'Bird');
+  assert.deepEqual(await places(page), { Ada: 1, Ben: 2, Cleo: 3 });
   await save(page);
-  assert.deepEqual((await latest()).results.Ben, [2, 22, { way: 'Dominance', picks: ['Fox', 'Bird'] }]);
-  // Another deck: no keeping them.
-  await record(page, ['Ada', 'Ben', 'Cleo'], 'Exiles & Partisans');
-  await faction(page, 'Ben', 'Eyrie');
-  await link(page, 'Ben').click();
-  assert.equal(await points(page, 'Ben').isVisible(), false);
+  assert.deepEqual((await latest()).results.Ben, [2, 22, null]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -365,17 +359,22 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await homeland.locator('> summary').click();
   assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.parentElement.querySelector(':scope > * > [data-choice-field="label"]')?.value ?? el.previousElementSibling.textContent)), ['Faction', 'Vagabond character', 'Captains', 'Map', 'Landmarks', 'Dominance']);
   assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else',
-    '+ not in a game with…', '+ needs someone playing…', '+ lets them keep their points for…']);
+    '+ not in a game with…', '+ needs someone playing…']);
   // The rules about something of an expansion's are on that one, and none of them with the game's own.
-  assert.deepEqual(await rules(page.locator('.box-item[open]')), ['Frog needs someone playing Lilypad Diaspora', 'Knaves of the Deepwood not in a game with Vagabond']);
+  assert.deepEqual((await rules(page.locator('.box-item[open]'))).toSorted(), ['Frog needs someone playing Lilypad Diaspora', 'Knaves of the Deepwood not in a game with The Exile',
+    'Knaves of the Deepwood not in a game with Vagabond', 'Lilypad Diaspora not in a game with River Roamers', 'Twilight Council not in a game with Sunny Advocates']);
   await page.locator('.box-item > summary', { hasText: 'Squires & Disciples' }).click();
-  assert.deepEqual(await rules(page.locator('.box-item[open]')), ['Squires & Disciples lets them keep their points for Dominance']);
-  assert.equal(await page.locator('#way-rules .rule:visible, #role-rules .rule:visible').count(), 0);
+  assert.deepEqual(await rules(page.locator('.box-item[open]')), []);
+  assert.deepEqual(await page.locator('.box-group[data-type="Hirelings"] strong').allTextContents(), ['Marauder Hirelings & Hireling Box', 'Riverfolk Hirelings', 'Underworld Hirelings', 'Homeland Hirelings']);
+  await page.locator('.box-item > summary', { hasText: 'Hireling Box' }).click();
+  assert.deepEqual(await rules(page.locator('.box-item[open]')), ['Flame Bearers not in a game with Lord of the Hundreds', 'Vault Keepers not in a game with Keepers in Iron']);
+  assert.equal(await page.locator('[data-count="apart"]').textContent(), ' · 14 from expansions');
+  assert.equal(await page.locator('#way-rules .rule:visible, #apart-rules .rule:visible').count(), 0);
   assert.equal(await overflow(page), 0);
   await saved();
   assert.deepEqual(await ways(), before);
   const labels = (await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup.map((c) => c.label);
-  assert.deepEqual(labels, ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition', 'Not together'], 'called what they were');
+  assert.deepEqual([...new Set(labels)], ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition', 'Not together'], 'called what they were');
   await edit('Root');
   await page.click('#roles-section summary');
   await page.locator('#role-list li', { has: page.locator('input') }).locator('input').evaluateAll((els) => {
@@ -388,12 +387,12 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await saved();
   const [dominance, coalition] = await ways();
   assert.deepEqual([dominance.options[2], dominance.win.not, coalition.win.for], ['Foxes', 'The Vagabond', 'The Vagabond']);
-  assert.deepEqual([dominance.win.only, dominance.win.keeps], [before[0].win.only, before[0].win.keeps]);
+  assert.deepEqual(dominance.win.only, before[0].win.only);
   assert.deepEqual(page.errors, []);
 });
 
-test('any game: an option that needs a faction, and what lets you keep your points, are set in the app; saving asks, and points stay', async () => {
-  // Nothing like Root: a siege by land or sea; the sea comes with an expansion, and so does one of the two treaties.
+test('any game: an option of a way to win that needs a faction is set in the app; saving asks', async () => {
+  // Nothing like Root: a siege by land or sea; the sea comes with an expansion.
   const boxes = [
     { id: 'xt', name: 'Tides', roles: ['Sailors', 'Divers'], setup: { Siege: ['Sea'] } },
     { id: 'xp', name: 'Pacts', setup: { Treaty: ['Long truce'] } },
@@ -421,19 +420,17 @@ test('any game: an option that needs a faction, and what lets you keep your poin
   const own = page.locator('#way-rules .rule:visible');
   const adds = (kind) => page.locator(`[data-action="add-rule"][data-kind="${kind}"]`);
   await edit();
-  // With the game itself: what comes with it.
-  assert.deepEqual([await adds('needs').textContent(), await adds('keeps').textContent()], ['+ One that needs a certain house', '+ Something that lets them keep their points']);
+  // With the game itself: everything there is, under what it comes with.
+  assert.equal(await adds('needs').textContent(), '+ One that needs a certain house');
   await adds('needs').click();
-  const offers = (loc) => loc.locator('option').allTextContents();
-  assert.deepEqual([await offers(own.locator('.rule-this')), await offers(own.locator('.rule-that'))], [['Which one?', 'Land'], ['Which house?', 'Bears', 'Wolves']]);
+  const offers = (loc) => loc.evaluate((el) => [...el.children].map((x) => (x.label && x.matches('optgroup') ? [x.label, ...[...x.children].map((o) => o.textContent)] : x.textContent)));
+  assert.deepEqual([await offers(own.locator('.rule-this')), await offers(own.locator('.rule-that'))], [
+    ['Which one?', ['Root', 'Land'], ['Tides', 'Sea']], ['Which house?', ['Root', 'Bears', 'Wolves'], ['Tides', 'Sailors', 'Divers']],
+  ]);
   await own.locator('.rule-this').selectOption({ label: 'Land' });
   await page.click('#game-save');
   assert.equal(await page.locator('#game-error').textContent(), 'Finish “Land needs someone playing …”, or remove it.');
   await own.locator('.rule-that').selectOption({ label: 'Bears' });
-  await adds('keeps').click();
-  assert.deepEqual([await offers(own.nth(1).locator('.rule-this')), await offers(own.nth(1).locator('.rule-that'))], [['What?', 'Open war', 'Truce'], ['Which way to win?', 'Siege']]);
-  await own.nth(1).locator('.rule-this').selectOption({ label: 'Truce' });
-  await own.nth(1).locator('.rule-that').selectOption({ label: 'Siege' });
   assert.equal(await overflow(page), 0);
   // With an expansion: what it brings, and what's the only one it can be is filled in.
   await box('Tides').locator('> summary').click();
@@ -443,13 +440,10 @@ test('any game: an option that needs a faction, and what lets you keep your poin
   await box('Tides').locator('.rule-that').selectOption({ label: 'Sailors' });
   await box('Tides').locator('[data-kind="needs"]').click(); // either of two
   await box('Tides').locator('.rule-that').nth(1).selectOption({ label: 'Divers' });
-  await box('Pacts').locator('> summary').click();
-  await box('Pacts').locator('[data-kind="keeps"]').click();
-  assert.deepEqual(await rules(box('Pacts')), ['Long truce lets them keep their points for Siege']);
-  assert.deepEqual(await rules(page.locator('#way-rules')), ['Land needs someone playing Bears', 'Truce lets them keep their points for Siege']);
+  assert.deepEqual(await rules(page.locator('#way-rules')), ['Land needs someone playing Bears']);
   // By another name it's still that one.
   await page.locator('.way-choice .setup-options li:visible input').fill('Overland');
-  const win = { noPoints: true, only: { Overland: 'Bears', Sea: ['Sailors', 'Divers'] }, keeps: ['Truce', 'Long truce'] };
+  const win = { noPoints: true, only: { Overland: 'Bears', Sea: ['Sailors', 'Divers'] } };
   const now = await saved();
   assert.deepEqual(now, [start[0], { label: 'Siege', options: ['Overland', 'Sea'], win }]);
   await edit();
@@ -467,22 +461,18 @@ test('any game: an option that needs a faction, and what lets you keep your poin
   await house('Ben', 'Wolves');
   await link(page, 'Ben').click();
   await pick(page, 'Ben', 'Sea');
-  assert.match(await row(page, 'Ben').locator('.aim-slot').innerText(), /Kept their points \(Long truce\)\? Type them/);
-  await points(page, 'Ben').fill('22');
-  assert.deepEqual(await places(page), { Ada: 1, Ben: 2, Cleo: 3 });
+  assert.deepEqual(await places(page), { Ada: 1, Ben: 3, Cleo: 2 });
   page.answer = false;
   await page.click('#record-form button[type=submit]');
   assert.deepEqual(page.dialogs, ['Ben went for Siege (Sea), but nobody is noted as Sailors or Divers.\n\nSave it anyway?']);
   await house('Cleo', 'Divers');
   await save(page);
   assert.equal(page.dialogs.length, 1);
-  assert.deepEqual((await latest()).results.Ben, [2, 22, { way: 'Siege', picks: ['Sea'] }]);
+  assert.deepEqual((await latest()).results.Ben, [3, null, { way: 'Siege', picks: ['Sea'] }]);
 
-  // Taken off, or without points to keep: gone from the game too.
+  // Taken off: gone from the game too.
   await edit();
   await page.locator('#way-rules .rule:visible').first().locator('[data-action="remove-rule"]').click();
-  await page.locator('.way-points').uncheck();
-  assert.equal(await adds('keeps').isVisible(), false);
-  assert.deepEqual((await saved())[1].win, { only: { Sea: ['Sailors', 'Divers'] } });
+  assert.deepEqual((await saved())[1].win, { noPoints: true, only: { Sea: ['Sailors', 'Divers'] } });
   assert.deepEqual(page.errors, []);
 });

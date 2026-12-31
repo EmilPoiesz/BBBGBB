@@ -1,13 +1,17 @@
 -- Root with everything there is for it: the four main expansions, the two decks, the hirelings and the extras (not the bots),
 -- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type; the two ways to win
--- other than on points: dominance and the Vagabond's coalition; and that the Knaves can't be in a game with the Vagabond. (As of
--- December 2026, from Wikipedia, the Root wiki, the Law of Root and Homeland's rulebook.)
+-- other than on points: dominance and the Vagabond's coalition; and what can't be in the same game: the Knaves and the Vagabond,
+-- and a hireling and the faction it's from. (As of December 2026, from Leder Games' own pages, the Law of Root, Homeland's rulebook,
+-- the Root Database, the Root wiki and Wikipedia.)
 --
 -- Only fills in: expansions, factions, maps and so on that Root already has keep their names, pictures and order, and what's
--- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. The one thing it takes off is
--- the bots (Clockwork), which it used to fill in: when nobody has them in their box and no recorded game used them. It also says that
--- Root scores points. Running it again changes nothing. Run it after 20261231000029_ways_to_win.sql; at the end it lists what Root
--- has then.
+-- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. Except for:
+--   * the bots (Clockwork), which it used to fill in: they go when nobody has them in their box and no recorded game used them;
+--   * the hirelings: the box for them, which came first, is first; it used to be called Marauder Hirelings here, and gets its whole
+--     name, also in people's boxes and recorded games; and a hireling listed on another expansion goes to the one it comes with;
+--   * that Squires & Disciples lets someone keep their points for dominance: the site doesn't ask that any more, so it's taken off.
+-- It also says that Root scores points. Running it again changes nothing. Run it after 20261231000029_ways_to_win.sql; at the end it
+-- lists what Root has then.
 
 begin;
 
@@ -15,11 +19,19 @@ begin;
 create or replace function pg_temp.known(names text[], pattern text) returns text language sql immutable as $$
   select n from unnest(names) with ordinality x(n, i) where n ~* pattern order by i limit 1
 $$;
+-- An expansion without these: they come with another one.
+create or replace function pg_temp.without(box jsonb, label text, names text[]) returns jsonb language sql immutable as $$
+  select case when not coalesce(box -> 'setup' -> label ?| names, false) then box
+              when not box -> 'setup' -> label <@ to_jsonb(names) then jsonb_set(box, array['setup', label], (box -> 'setup' -> label) - names)
+              when (box -> 'setup') - label = '{}' then box - 'setup'
+              else box #- array['setup', label] end
+$$;
 
 do $$
 declare
   -- What there is: each with how it may be written already ("is", and beside every name), its type, for up to how many
-  -- players it makes the game, and what it adds.
+  -- players it makes the game, and what it adds. After a hireling: the factions it can't be in a game with, its own (Law of Root
+  -- A.6.5; the Exile goes for the Vagabond and the Knaves). The ones with none are from no faction.
   all_of constant jsonb := '[
     {"base": true, "roles": [["Marquise de Cat", "marquise"], ["Eyrie Dynasties", "eyrie"], ["Woodland Alliance", "alliance"], ["Vagabond", "^(the )?vagabond$"]],
      "setup": {"Map": [["Autumn", "autumn|^fall"], ["Winter", "winter"]], "Deck": [["Standard", "standard|base|original"]],
@@ -29,7 +41,8 @@ declare
     {"name": "Underworld", "is": "^(the )?underworld( expansion)?$", "players": 6, "roles": [["Underground Duchy", "duchy"], ["Corvid Conspiracy", "corvid"]],
      "setup": {"Map": [["Lake", "lake"], ["Mountain", "mountain"]], "Landmarks": [["Ferry", "ferry"], ["Tower", "tower"]]}},
     {"name": "Marauder", "is": "^(the )?m[aur]+ders?( expansion)?$", "roles": [["Lord of the Hundreds", "hundreds"], ["Keepers in Iron", "keepers"]],
-     "setup": {"Hirelings": [["Forest Patrol", "forest patrol"], ["Last Dynasty", "last dynasty"], ["Spring Uprising", "spring uprising"], ["The Exile", "exile"]]}},
+     "setup": {"Hirelings": [["Forest Patrol", "forest patrol", "marquise"], ["Last Dynasty", "last dynasty", "eyrie"], ["Spring Uprising", "spring uprising", "alliance"],
+                             ["The Exile", "exile", "^(the )?vagabond$", "knaves"]]}},
     {"name": "Homeland", "is": "^(the )?homelands?( expansion)?$", "roles": [["Lilypad Diaspora", "diaspora"], ["Twilight Council", "twilight"], ["Knaves of the Deepwood", "knaves"]],
      "setup": {"Map": [["Marsh", "marsh"], ["Gorge", "gorge"]], "Landmarks": [["Foxburrow", "fox ?burrow"], ["Mousehold", "mouse ?hold"], ["Rabbittown", "rabbit.?town"]],
        "Character": [["Jailor", "jail[oe]r"], ["Gladiator", "gladiator"], ["Cheat", "cheat"]],
@@ -37,14 +50,14 @@ declare
                     ["Arbiter", "arbiter"], ["Scoundrel", "scoundrel"], ["Vagrant", "vagrant"], ["Ronin", "ronin"], ["Adventurer", "adventurer"], ["Harrier", "harrier"]]}},
     {"name": "Exiles & Partisans", "is": "exiles", "type": "Decks", "setup": {"Deck": [["Exiles & Partisans", "exiles"]]}},
     {"name": "Squires & Disciples", "is": "squires", "type": "Decks", "setup": {"Deck": [["Squires & Disciples", "squires"]]}},
+    {"name": "Marauder Hirelings & Hireling Box", "was": "Marauder Hirelings", "is": "m[aur]+ders? hireling|hirelings? box", "type": "Hirelings", "first": true,
+     "setup": {"Hirelings": [["Flame Bearers", "flame", "hundreds"], ["Vault Keepers", "vault", "keepers"], ["Popular Band", "popular band"]]}},
     {"name": "Riverfolk Hirelings", "is": "riverfolk hireling", "type": "Hirelings",
-     "setup": {"Hirelings": [["Riverfolk Flotilla", "flotilla"], ["Warm Sun Prophets", "prophets"], ["Highway Bandits", "bandits"]]}},
+     "setup": {"Hirelings": [["Riverfolk Flotilla", "flotilla", "riverfolk"], ["Warm Sun Prophets", "prophets", "lizard"], ["Highway Bandits", "bandits"]]}},
     {"name": "Underworld Hirelings", "is": "underworld hireling", "type": "Hirelings",
-     "setup": {"Hirelings": [["Sunward Expedition", "sunward"], ["Corvid Spies", "spies"], ["Furious Protector", "protector"]]}},
-    {"name": "Marauder Hirelings", "is": "m[aur]+ders? hireling", "type": "Hirelings",
-     "setup": {"Hirelings": [["Flame Bearers", "flame"], ["Vault Keepers", "vault"], ["Popular Band", "popular band"]]}},
+     "setup": {"Hirelings": [["Sunward Expedition", "sunward", "duchy"], ["Corvid Spies", "spies", "corvid"], ["Furious Protector", "protector"]]}},
     {"name": "Homeland Hirelings", "is": "homelands? hireling", "type": "Hirelings",
-     "setup": {"Hirelings": [["River Roamers", "roamers"], ["Sunny Advocates", "advocates"], ["Prosperous Farmers", "farmers"]]}},
+     "setup": {"Hirelings": [["River Roamers", "roamers", "diaspora"], ["Sunny Advocates", "advocates", "twilight"], ["Prosperous Farmers", "farmers"]]}},
     {"name": "Vagabond Pack", "is": "vagabond pack", "type": "Extras",
      "setup": {"Character": [["Ronin", "ronin"], ["Adventurer", "adventurer"], ["Harrier", "harrier"]]}},
     {"name": "Landmarks", "is": "landmark", "type": "Extras",
@@ -56,11 +69,13 @@ declare
   -- (all twelve cards are in the Homeland box; for a pawn you don't have, take another).
   one_picks constant jsonb := '{"character": ["^(the )?vagabond$", 1], "captain": ["knaves", 3]}';
   -- Winning without 30 points (Law of Root 3.3, 9.2.8 and 16.2.2). Not with two players: the dominance cards are out then. The one
-  -- for frogs comes with Homeland, and needs the Lilypad Diaspora (saving a game asks when nobody plays them). With Squires &
-  -- Disciples someone can keep their points (Brazen Demagogue).
+  -- for frogs comes with Homeland, and needs the Lilypad Diaspora (saving a game asks when nobody plays them).
   vagabond constant text := '^(the )?vagabond$';
-  -- Two that can't be in the same game (Law of Root 18.2.1): saving a game asks when both are.
-  apart  jsonb;       -- the ones it has, and this one
+  -- Two that can't be in the same game, the Vagabond and the Knaves (Law of Root 18.2.1) and the hirelings' above: saving a game asks
+  -- when both are.
+  apart  jsonb;       -- the ones it has, and these
+  first  text;        -- the id of the expansion that's first of its type
+  was    text;        -- what that was called here before
   ways   jsonb;
   way    jsonb;
   g      public.games;
@@ -100,6 +115,11 @@ begin
       box := coalesce(box, jsonb_build_object('id', 'xroot' || substr(md5(e ->> 'name'), 1, 8), 'name', e ->> 'name'));
       if e ? 'type' and not box ? 'type' then box := box || jsonb_build_object('type', e -> 'type'); end if;
       if e ? 'players' and not box ? 'players' then box := box || jsonb_build_object('players', e -> 'players'); end if;
+      if e ? 'first' then first := box ->> 'id'; end if;
+      if box ->> 'name' = e ->> 'was' then
+        was := e ->> 'was';
+        box := box || jsonb_build_object('name', e -> 'name');
+      end if;
     end if;
 
     -- Its factions: on Root's list, and in its box unless they come with another one already.
@@ -123,6 +143,11 @@ begin
         label := k;
         labels := labels || label;
         setup := setup || jsonb_build_object(label, '[]'::jsonb);
+      end if;
+      if k = 'Hirelings' then   -- not on another one
+        mine := array(select o from jsonb_array_elements_text(setup -> label) o, jsonb_array_elements(e -> 'setup' -> k) h where o ~* (h ->> 1));
+        boxes := (select coalesce(jsonb_agg(case when b ->> 'id' = box ->> 'id' then b else pg_temp.without(b, label, mine) end order by i), '[]')
+                  from jsonb_array_elements(boxes) with ordinality s(b, i));
       end if;
       select coalesce(array_agg(o), '{}') into taken
       from jsonb_array_elements(boxes) b, jsonb_array_elements_text(coalesce(b -> 'setup' -> label, '[]')) o where b ->> 'id' is distinct from box ->> 'id';
@@ -152,8 +177,7 @@ begin
   -- The other ways to win, by the names things have here. One that's there keeps what it has.
   ways := jsonb_build_array(
     jsonb_build_object('label', 'Dominance', 'options', '["Mouse", "Rabbit", "Fox", "Bird", "Frog"]'::jsonb, 'win', jsonb_build_object(
-      'not', pg_temp.known(roles, vagabond), 'players', 3, 'noPoints', true, 'only', jsonb_build_object('Frog', pg_temp.known(roles, 'diaspora')),
-      'keeps', (select pg_temp.known(array(select jsonb_array_elements_text(o.value)), 'squires') from jsonb_each(setup) o where o.key ~* '^decks?$' limit 1))),
+      'not', pg_temp.known(roles, vagabond), 'players', 3, 'noPoints', true, 'only', jsonb_build_object('Frog', pg_temp.known(roles, 'diaspora')))),
     jsonb_build_object('label', 'Coalition', 'options', '[]'::jsonb, 'win', jsonb_build_object(
       'for', pg_temp.known(roles, vagabond), 'players', 4, 'noPoints', true, 'shares', true)));
   for way in select value from jsonb_array_elements(ways) loop
@@ -177,13 +201,23 @@ begin
     end if;
   end loop;
 
+  -- What can't be in the same game: two factions, and a hireling ("of": which choice it's from) and its own.
   mine := array[pg_temp.known(roles, vagabond), pg_temp.known(roles, 'knaves')];
   if not exists (select 1 from jsonb_array_elements(apart) c where c -> 'options' @> to_jsonb(mine)) then
     apart := apart || jsonb_build_object('label', 'Not together', 'options', mine, 'apart', true);
   end if;
+  label := pg_temp.known(labels, '^hirelings?$');
+  for x in select h from jsonb_array_elements(all_of) with ordinality a(e, i), jsonb_array_elements(a.e -> 'setup' -> 'Hirelings') with ordinality b(h, j) order by i, j loop
+    for k in select value from jsonb_array_elements_text(x) with ordinality o(value, i) where i > 2 order by i loop
+      mine := array[pg_temp.known(array(select jsonb_array_elements_text(setup -> label)), x ->> 1), pg_temp.known(roles, k)];
+      if not exists (select 1 from jsonb_array_elements(apart) c where c -> 'options' @> to_jsonb(mine)) then
+        apart := apart || jsonb_build_object('label', 'Not together', 'options', mine, 'apart', true, 'of', jsonb_build_array(label, ''));
+      end if;
+    end loop;
+  end loop;
 
-  -- Each type together: the main ones first, then as listed above, then any other.
-  boxes := (select jsonb_agg(b order by coalesce(array_position(types, lower(coalesce(b ->> 'type', ''))), 99), lower(b ->> 'type'), i)
+  -- Each type together: the main ones first, then as listed above, then any other; the box for the hirelings before the other ones.
+  boxes := (select jsonb_agg(b order by coalesce(array_position(types, lower(coalesce(b ->> 'type', ''))), 99), lower(b ->> 'type'), b ->> 'id' <> first, i)
             from jsonb_array_elements(boxes) with ordinality s(b, i));
   update public.games t
   set boxes = root.boxes, roles = root.roles, setup = root.setup, role_label = coalesce(t.role_label, 'Faction'), scores_points = true
@@ -194,9 +228,14 @@ begin
                                  || jsonb_build_object('label', l, 'options', setup -> l)
                                  || case when l ~* several then '{"several": true}' else '{}' end::jsonb
                                  || case when wins ? l then jsonb_build_object('win', (wins -> l) || coalesce(
-                                      (select c -> 'win' from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')) else '{}' end
+                                      (select (c -> 'win') - 'keeps' from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')) else '{}' end
                                  order by i) from unnest(labels) with ordinality s(l, i)) || apart as setup) root
   where t.id = g.id and (t.boxes, t.roles, t.setup, t.scores_points) is distinct from (root.boxes, root.roles, root.setup, true);
+  if was is not null then   -- in the recorded games too (people's boxes follow by themselves)
+    update public.plays p
+    set expansions = array_replace(p.expansions, was, (select b ->> 'name' from jsonb_array_elements(boxes) b where b ->> 'id' = first))
+    where p.game_id = g.id and was = any (p.expansions);
+  end if;
 end $$;
 
 commit;

@@ -925,7 +925,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .rule > span { grid-column: 1; grid-row: 2; padding-left: .5rem; font-size: .82rem; color: var(--muted); }
 .rule > .rule-that { grid-column: 1; grid-row: 3; }
 .rule > .icon-btn { grid-column: 2; grid-row: 1; }
+/* On an expansion: all of them in one block */
+.box-rules { display: grid; gap: .4rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.box-rules .rule { row-gap: .1rem; padding: 0; background: none; border: 0; border-radius: 0; }
+.box-rules .rule + .rule { padding-top: .4rem; border-top: 1px dashed var(--line-soft); }
 @media (min-width: 40rem) {
+  .box-rules .rule + .rule { padding-top: 0; border-top: 0; }
   .box-body .rule { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
   .box-body .rule > * { grid-column: auto; grid-row: 1; }
   .box-body .rule > span { padding: 0; }

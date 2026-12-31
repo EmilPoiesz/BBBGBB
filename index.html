@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.101">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.102">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.101",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.101",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.101",
-        "./js/config.js": "./js/config.js?v=2026-12-31.101",
-        "./js/db.js": "./js/db.js?v=2026-12-31.101",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.101"
+        "./js/store.js": "./js/store.js?v=2026-12-31.102",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.102",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.102",
+        "./js/config.js": "./js/config.js?v=2026-12-31.102",
+        "./js/db.js": "./js/db.js?v=2026-12-31.102",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.102"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.101"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.102"></script>
 </head>
 <body>
   <header class="site-header">
@@ -167,7 +167,6 @@
               <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
               <div id="way-rules" class="setup-list"></div>
               <button type="button" class="link-btn board-only" data-action="add-rule" data-kind="needs" hidden></button>
-              <button type="button" class="link-btn" data-action="add-rule" data-kind="keeps" hidden>+ Something that lets them keep their points</button>
             </div>
           </details>
         </div>
@@ -192,8 +191,6 @@
               <div id="role-picks" class="setup-list"></div>
               <p class="muted small from-boxes" id="picks-from-boxes"></p>
               <button type="button" class="link-btn" data-action="add-role-choice" hidden></button>
-              <div id="role-rules" class="setup-list"></div>
-              <button type="button" class="link-btn" data-action="add-rule" data-kind="apart" hidden>+ Two that can’t be in the same game</button>
             </div>
           </details>
           <details class="plus-section" id="setup-section">
@@ -203,6 +200,15 @@
               <div id="setup-list" class="setup-list"></div>
               <p class="muted small from-boxes" id="setup-from-boxes"></p>
               <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
+            </div>
+          </details>
+          <details class="plus-section" id="apart-section">
+            <summary><span class="plus" aria-hidden="true"></span><span>Not together <em>what can’t be in the same game</em><span class="sum-count" data-count="apart"></span></span></summary>
+            <div class="plus-body">
+              <p>Two things you pick that exclude each other, like two factions, or a faction and a map. Saving a game asks when both were there. Once saved, those with something from an expansion are on that expansion.</p>
+              <div id="apart-rules" class="setup-list"></div>
+              <p class="muted small from-boxes" id="apart-from-boxes"></p>
+              <button type="button" class="link-btn" data-action="add-rule" data-kind="apart" hidden>+ Two that can’t be in the same game</button>
             </div>
           </details>
           <details class="plus-section" id="scenario-section">
