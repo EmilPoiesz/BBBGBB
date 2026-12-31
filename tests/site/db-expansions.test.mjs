@@ -1075,11 +1075,27 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   assert.equal(await page.locator('#vote-note').isVisible(), false);
   // Two that can't be in the same game: a rule of the game's, so that takes one too.
   await open(page, 'Homeland');
-  await box(page, 'Homeland').locator('[data-action="box-apart"]').click();
-  await box(page, 'Homeland').locator('.apart-that').selectOption({ label: 'Eyrie' });
+  await box(page, 'Homeland').locator('[data-action="box-rule"][data-kind="apart"]').click();
+  await box(page, 'Homeland').locator('.rule-that').selectOption({ label: 'Eyrie' });
   assert.match(await flat(page.locator('#vote-note')), /Game setup: .*→ .*not in the same game: Knaves & Eyrie/);
-  await box(page, 'Homeland').locator('[data-action="remove-apart"]').click();
+  await box(page, 'Homeland').locator('[data-action="remove-rule"]').click();
   await page.locator('#vote-note').waitFor({ state: 'hidden' });
+  await page.click('#ways-section > summary');
+  const way = page.locator('.way-choice');
+  await way.locator('.setup-label').fill('Siege');
+  await way.locator('.way-points').check();
+  await way.locator('.setup-new').fill('Land');
+  await page.keyboard.press('Enter');
+  for (const [kind, one, other] of [['needs', 'Land', 'Eyrie'], ['keeps', 'Autumn', 'Siege']]) {
+    await page.click(`[data-action="add-rule"][data-kind="${kind}"]`);
+    const rule = page.locator(`#way-rules .rule[data-kind="${kind}"]`);
+    await rule.locator('.rule-this').selectOption({ label: one });
+    await rule.locator('.rule-that').selectOption({ label: other });
+  }
+  assert.match(await flat(page.locator('#vote-note')), /→ .*Siege \(Land; to win, without points, keeping them with Autumn, Land needs Eyrie\)/);
+  await way.locator('[data-action="remove-setup-choice"]').click();
+  await page.locator('#vote-note').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.rule').count(), 0, 'its rules go with it');
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes.map((b) => b.name), ['Riverfolk', 'Underworld', 'Homeland']);
@@ -1395,24 +1411,24 @@ test('two factions that can’t be in the same game: the game’s own or an expa
   page.setDefaultTimeout(5000);
   page.answer = false;
   await editRoot();
-  const rules = page.locator('#apart-list .apart:visible');
-  await page.click('[data-action="add-apart"]');
-  assert.deepEqual(await rules.locator('.apart-that option').allTextContents(), ['Which faction?', 'Marquise de Cat', 'Eyrie', 'Alliance']);
-  await rules.locator('.apart-this').selectOption({ label: 'Eyrie' });
-  assert.deepEqual(await rules.locator('.apart-that option').allTextContents(), ['Which faction?', 'Marquise de Cat', 'Alliance'], 'not with itself');
+  const rules = page.locator('#role-rules .rule:visible');
+  await page.click('[data-action="add-rule"][data-kind="apart"]');
+  assert.deepEqual(await rules.locator('.rule-that option').allTextContents(), ['Which faction?', 'Marquise de Cat', 'Eyrie', 'Alliance']);
+  await rules.locator('.rule-this').selectOption({ label: 'Eyrie' });
+  assert.deepEqual(await rules.locator('.rule-that option').allTextContents(), ['Which faction?', 'Marquise de Cat', 'Alliance'], 'not with itself');
   await page.click('#game-save');
-  assert.equal(await page.locator('#game-error').textContent(), 'Say who can’t be in the same game as Eyrie, or remove that.');
-  await rules.locator('.apart-that').selectOption({ label: 'Alliance' });
+  assert.equal(await page.locator('#game-error').textContent(), 'Finish “Eyrie not in a game with …”, or remove it.');
+  await rules.locator('.rule-that').selectOption({ label: 'Alliance' });
   // An expansion's: set there, with any other.
   await open(page, 'Depths');
-  await box(page, 'Depths').locator('[data-action="box-apart"]').click();
-  const theirs = box(page, 'Depths').locator('.apart');
+  await box(page, 'Depths').locator('[data-action="box-rule"][data-kind="apart"]').click();
+  const theirs = box(page, 'Depths').locator('.rule');
   assert.deepEqual(await theirs.locator('select').evaluateAll((els) => els.map((el) => el.selectedOptions[0].textContent)), ['Divers', 'Which faction?']);
-  assert.deepEqual(await theirs.locator('.apart-that option').allTextContents(), ['Which faction?', 'Marquise de Cat', 'Eyrie', 'Alliance', 'Machinists', 'Drifters']);
-  await theirs.locator('.apart-that').selectOption({ label: 'Drifters' });
+  assert.deepEqual(await theirs.locator('.rule-that option').allTextContents(), ['Which faction?', 'Marquise de Cat', 'Eyrie', 'Alliance', 'Machinists', 'Drifters']);
+  await theirs.locator('.rule-that').selectOption({ label: 'Drifters' });
   assert.equal(await rules.count(), 1, 'the game itself only has its own');
   await open(page, 'Frontier'); // and it's with the other one as well, its own faction first
-  assert.deepEqual(await box(page, 'Frontier').locator('.apart select').evaluateAll((els) => els.map((el) => el.selectedOptions[0].textContent)), ['Drifters', 'Divers']);
+  assert.deepEqual(await box(page, 'Frontier').locator('.rule select').evaluateAll((els) => els.map((el) => el.selectedOptions[0].textContent)), ['Drifters', 'Divers']);
   assert.equal(await overflow(page), 0);
   await page.locator('#role-list input').nth(1).fill('Eyrie Dynasties'); // it's still them
   await saveRoot();
@@ -1446,8 +1462,8 @@ test('two factions that can’t be in the same game: the game’s own or an expa
   await editRoot();
   await open(page, 'Depths');
   await removeAdded(page, 'Depths', 'Divers');
-  assert.equal(await page.locator('#apart-list .apart').count(), 1);
-  await rules.locator('[data-action="remove-apart"]').click();
+  assert.equal(await page.locator('#role-rules .rule').count(), 1);
+  await rules.locator('[data-action="remove-rule"]').click();
   await saveRoot();
   assert.deepEqual(await apart(), []);
   assert.deepEqual(page.errors, []);

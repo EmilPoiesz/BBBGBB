@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.100">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.101">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.100",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.100",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.100",
-        "./js/config.js": "./js/config.js?v=2026-12-31.100",
-        "./js/db.js": "./js/db.js?v=2026-12-31.100",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.100"
+        "./js/store.js": "./js/store.js?v=2026-12-31.101",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.101",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.101",
+        "./js/config.js": "./js/config.js?v=2026-12-31.101",
+        "./js/db.js": "./js/db.js?v=2026-12-31.101",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.101"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.100"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.101"></script>
 </head>
 <body>
   <header class="site-header">
@@ -165,6 +165,9 @@
               <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one.</p>
               <div id="way-list" class="setup-list"></div>
               <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
+              <div id="way-rules" class="setup-list"></div>
+              <button type="button" class="link-btn board-only" data-action="add-rule" data-kind="needs" hidden></button>
+              <button type="button" class="link-btn" data-action="add-rule" data-kind="keeps" hidden>+ Something that lets them keep their points</button>
             </div>
           </details>
         </div>
@@ -189,8 +192,8 @@
               <div id="role-picks" class="setup-list"></div>
               <p class="muted small from-boxes" id="picks-from-boxes"></p>
               <button type="button" class="link-btn" data-action="add-role-choice" hidden></button>
-              <div id="apart-list" class="setup-list"></div>
-              <button type="button" class="link-btn" data-action="add-apart" hidden>+ Two that can’t be in the same game</button>
+              <div id="role-rules" class="setup-list"></div>
+              <button type="button" class="link-btn" data-action="add-rule" data-kind="apart" hidden>+ Two that can’t be in the same game</button>
             </div>
           </details>
           <details class="plus-section" id="setup-section">

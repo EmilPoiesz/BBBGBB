@@ -861,6 +861,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
 /* What comes with an expansion: only counted under the game's own lists, and changed under Expansions */
 .exp-list li[data-box]:not([data-box=""]), .from-boxes:empty, .setup-choice:has(li[data-box]:not([data-box=""])) [data-action="remove-setup-choice"] { display: none; }
+.plus-body > .link-btn { justify-self: start; text-align: left; }
 .plus-body > .from-boxes, .setup-choice .from-boxes { margin: 0; }
 .setup-choice .from-boxes { padding-left: .9rem; }
 /* Something else to pick, and by whom: on a phone two lines */
@@ -918,17 +919,17 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-several { display: flex; align-items: center; gap: .4rem; padding-left: .9rem; font-size: .82rem; color: var(--muted); cursor: pointer; }
 .setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 /* One that goes with a role: "Vagabond picks 1 Character" */
-.choice-for, .apart select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
-/* "Knaves of the Deepwood, not in a game with Vagabond" */
-.apart { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
-.apart > span { grid-column: 1; grid-row: 2; padding-left: .5rem; font-size: .82rem; color: var(--muted); }
-.apart > .apart-that { grid-column: 1; grid-row: 3; }
-.apart > .icon-btn { grid-column: 2; grid-row: 1; }
+.choice-for, .rule select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
+/* A rule: "Knaves of the Deepwood, not in a game with Vagabond" */
+.rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.rule > span { grid-column: 1; grid-row: 2; padding-left: .5rem; font-size: .82rem; color: var(--muted); }
+.rule > .rule-that { grid-column: 1; grid-row: 3; }
+.rule > .icon-btn { grid-column: 2; grid-row: 1; }
 @media (min-width: 40rem) {
-  .box-body .apart { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
-  .box-body .apart > * { grid-column: auto; grid-row: 1; }
-  .box-body .apart > span { padding: 0; }
-  .box-body .apart > .icon-btn { grid-column: 4; }
+  .box-body .rule { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
+  .box-body .rule > * { grid-column: auto; grid-row: 1; }
+  .box-body .rule > span { padding: 0; }
+  .box-body .rule > .icon-btn { grid-column: 4; }
 }
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
@@ -938,9 +939,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .way-who .way-for { flex: 1 0 100%; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; }
 .way-who > span { font-size: .82rem; color: var(--muted); }
 .way-who input { flex: none; width: 3rem; }
-.way-note { margin: 0; }
-.setup-choice .way-note { padding-left: .9rem; }
-.way-note:empty { display: none; }
 /* More than one to pick (hirelings): looks like the lists beside it, and unfolds to things to tap */
 .pick-many > summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; list-style: none; font-weight: 400; cursor: pointer; }
 .pick-many > summary::-webkit-details-marker { display: none; }
