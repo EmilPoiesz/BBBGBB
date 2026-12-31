@@ -620,6 +620,10 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 .whole-card > .plus-body { padding: .6rem 0 0; }
 /* Side by side when there's room */
 .form-part .setup-list { grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); align-items: start; }
+/* What expansions add to is as wide as there's room for, like the roles */
+#setup-list > .setup-choice:has(> .by-box li) { grid-column: 1 / -1; }
+#setup-list > .setup-choice:has(> .by-box li) :is(.setup-options, .by-box > .exp-list) { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+#setup-list > .setup-choice:has(> .by-box li) > .setup-head { max-width: 32rem; }
 .form-part :is(.exp-list:not(.setup-options), .row-panel .setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
 /* The fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
@@ -859,13 +863,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
-.by-box:empty, .from-boxes:empty, .setup-choice:has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
+.by-box:empty, .setup-choice:has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .link-btn { justify-self: start; text-align: left; }
-.plus-body > .from-boxes { margin: 0; }
 /* What expansions add to a list, under the game's own: a small heading for each */
 .by-box { display: grid; gap: .3rem; }
-.by-box .exp-label { margin: .25rem 0 0; }
-.setup-choice .by-box { padding-left: .9rem; }
+.by-box .exp-label, .own-label { margin: .25rem 0 0; }
+.setup-choice :is(.by-box, .own-label) { padding-left: .9rem; }
 .exp-list li[data-deck-of] > .row-line > input { background: none; border-color: var(--line-soft); }
 .exp-list li[data-deck-of] > .row-line > .icon-btn { display: none; }
 /* What there's to add, in a line */
