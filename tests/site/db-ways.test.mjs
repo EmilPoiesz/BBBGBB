@@ -359,7 +359,7 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await homeland.locator('> summary').click();
   assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.parentElement.querySelector(':scope > * > [data-choice-field="label"]')?.value ?? el.previousElementSibling.textContent)), ['Faction', 'Captains', 'Vagabond character', 'Map', 'Landmarks', 'Dominance']);
   assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ hireling', '+ choice per game', '+ choice per player', '+ restriction'], 'what it has none of yet');
-  await homeland.locator('.row-picks > summary').click();
+  await homeland.locator('.row-has').click();
   assert.deepEqual(await homeland.locator('.add-tile').allTextContents(), ['+ Add a captain', '+ Add a faction', '+ Add a character', '+ Add a map', '+ Add a landmark', '+ Add a dominance'], 'and the rest where it is');
   const links = await page.locator('.box-item').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('[data-action="box-restriction"]')].map((x) => x.textContent).join(' ')));
   assert.deepEqual([...new Set(links)], ['+ restriction'], 'the same on every expansion');
