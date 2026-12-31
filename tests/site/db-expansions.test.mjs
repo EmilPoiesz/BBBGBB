@@ -71,14 +71,14 @@ test('editing a game: each expansion with its picture and what it adds, one open
   await box(page, 'Riverfolk').locator('[data-box-field="players"]').fill('6');
   await box(page, 'Riverfolk').locator('[data-box-field="file"]').setInputFiles({ name: 'box.png', mimeType: 'image/png', buffer: PNG });
   await box(page, 'Riverfolk').locator('summary .box-img').waitFor();
-  assert.equal(await flat(box(page, 'Riverfolk').locator('summary')), 'Riverfolk 2 factions · up to 6 players');
+  assert.equal(await flat(box(page, 'Riverfolk').locator('summary')), 'Riverfolk New: 2 factions · up to 6 players');
   // Another one folds the first; what comes with the first isn't offered here.
   await open(page, 'Underworld');
   assert.equal(await page.locator('.box-item[open]').count(), 1);
   assert.deepEqual(await added(page, 'Underworld'), {});
   await add(page, 'Underworld', 'map', 'Lake');
   await add(page, 'Underworld', 'faction', 'Underground Duchy', 'Corvid Conspiracy');
-  assert.equal(await flat(box(page, 'Underworld').locator('summary small')), '2 factions · 1 map');
+  assert.equal(await flat(box(page, 'Underworld').locator('summary small')), 'New: 2 factions, 1 map');
   await page.keyboard.type('Lizard Cult');
   await page.keyboard.press('Enter');
   assert.equal(await toast(page), 'Lizard Cult comes with Riverfolk.');
@@ -99,7 +99,7 @@ test('editing a game: each expansion with its picture and what it adds, one open
   assert.deepEqual(await added(page, 'Riverfolk'), { Faction: ['Riverfolk Company', 'Lizards'] });
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   const saved = await game();
   assert.match((await pictures('g-root'))[`box:${saved.boxes[0].id}`], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
@@ -157,7 +157,7 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   assert.equal(await page.locator('#vote-note').isVisible(), false);
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('.lib-card .box-row li')?.innerText.includes('Homeland'));
   assert.deepEqual((await game()).boxes, [BOXES[2], BOXES[0], BOXES[1]]);
   assert.equal((await db.query('select count(*)::int n from public.game_changes')).rows[0].n, 0);
@@ -218,7 +218,7 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   assert.equal(await page.locator('.box-item[open]').count(), 0);
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes, [...BOXES, { ...all[4], type: 'Hirelings' }, { ...all[5], type: 'Hirelings' }, { ...deck, type: 'Decks', setup: { Deck: ['Exiles & Partisans'] } }]);
   assert.deepEqual(await card(page).locator('.exp-line').evaluateAll((els) => els.map((el) => [el.querySelector('.exp-label').textContent, el.querySelectorAll('li').length])), [['Expansions', 3], ['Hirelings', 2], ['Decks', 1]]);
@@ -263,7 +263,7 @@ test('a deck is added once: under Decks it’s an option of Deck too, renamed an
   const shown = async () => { const { Roles, ...setup } = await own(page); return setup; };
   const save = async () => {
     await page.click('#game-save');
-    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+    await page.waitForSelector('#game-page', { state: 'hidden' });
   };
   const type = (name, text) => box(page, name).locator('.owner-opt:has([data-box-type])', { hasText: text }).click();
   const Map = ['Autumn', '+ 2 from expansions'];
@@ -327,7 +327,7 @@ test('an expansion adds what the game itself has no choice of; taken off, what i
   assert.equal(await overflow(page), 0);
   const save = async () => {
     await page.click('#game-save');
-    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+    await page.waitForSelector('#game-page', { state: 'hidden' });
   };
   await save();
   let now = await game();
@@ -371,16 +371,16 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   page = await as(ada, '?db=test#mylibrary');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
-  assert.equal(await flat(box(page, 'Underworld').locator('summary small')), '1 faction · 1 map · 2 landmarks');
+  assert.equal(await flat(box(page, 'Underworld').locator('summary small')), 'New: 1 faction, 1 map, 2 landmarks');
   await open(page, 'Marauder Hirelings');
   assert.deepEqual(await box(page, 'Marauder Hirelings').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ map', '+ landmark', '+ something else']);
   await add(page, 'Marauder Hirelings', 'something else', 'Hirelings', 'Flame Bearers', 'Vault Keepers', 'Popular Bnad');
   await page.click('#setup-section > summary');
   await page.locator('.setup-choice').last().locator('.setup-several').click();
-  assert.equal(await flat(box(page, 'Marauder Hirelings').locator('summary small')), '3 hirelings');
+  assert.equal(await flat(box(page, 'Marauder Hirelings').locator('summary small')), 'New: 3 hirelings');
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   assert.deepEqual((await game()).setup.slice(1), [
     { label: LM, options: ['Ferry', 'Tower', 'Black Market', 'Lost City'], several: true },
     { label: 'Hirelings', options: ['Flame Bearers', 'Vault Keepers', 'Popular Bnad'], several: true },
@@ -423,7 +423,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   await box(page, 'Marauder Hirelings').locator('[data-box-row]').nth(2).fill('Popular Band');
   await page.keyboard.press('Enter');
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   assert.deepEqual((await last()).setup, { Hirelings: ['Flame Bearers', 'Popular Band'] });
   // Shown, edited (a landmark too), and what changed.
   await go(page, '#mygames');
@@ -538,16 +538,16 @@ test('a choice for one faction: added under Player roles, an expansion adds to i
   await choice.locator('.choice-for').selectOption({ label: 'Vagabond' });
   await page.click('#exp-section > summary');
   await open(page, 'Vagabond Pack');
-  assert.deepEqual(await box(page, 'Vagabond Pack').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ character', '+ map', '+ something else']);
-  await add(page, 'Vagabond Pack', 'character', 'Ronin', 'Harrier');
-  assert.equal(await flat(box(page, 'Vagabond Pack').locator('summary small')), '2 characters');
+  assert.deepEqual(await box(page, 'Vagabond Pack').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ map', '+ something else']);
+  await add(page, 'Vagabond Pack', 'vagabond character', 'Ronin', 'Harrier');
+  assert.equal(await flat(box(page, 'Vagabond Pack').locator('summary small')), 'New: 2 vagabond characters');
   assert.equal(await choice.locator('.from-boxes').textContent(), '+ 2 from expansions');
   // The faction gets another name: still its choice.
   await page.locator('#role-list input').last().fill('The Vagabond');
   assert.equal(await choice.locator('.choice-for option:checked').textContent(), 'The Vagabond');
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   const g = await game();
   assert.deepEqual(g.setup.find((c) => c.for), { label: 'Character', options: ['Thief', 'Ronin', 'Harrier'], for: 'The Vagabond', pick: 1 });
   assert.deepEqual(g.boxes.find((b) => b.id === 'xv').setup, { Character: ['Ronin', 'Harrier'] });
@@ -623,10 +623,10 @@ test('the Vagabond’s character and the Knaves’ three captains: picked below 
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await open(page, 'Homeland');
-  await box(page, 'Homeland').locator('[aria-label="Captains from Homeland"]').nth(2).fill('Master Thief');
+  await box(page, 'Homeland').locator('[aria-label="Knave captains from Homeland"]').nth(2).fill('Master Thief');
   await page.keyboard.press('Enter');
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   assert.deepEqual((await lastPlay()).roles.map((r) => r[2]), [['Thief'], ['Cheat', 'Master Thief', 'Ronin']]);
   // Counted under the faction.
   await go(page, '#stats/g-root');
@@ -677,7 +677,7 @@ test('pictures of factions and characters: a square in front of each name, to fi
   await page.locator('#pic-dialog button[value="done"]').click();
   await page.waitForSelector('#picture-home #picture-search', { state: 'attached' });
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   const saved = await pictures('g-root');
   assert.deepEqual(Object.keys(saved), ['name:Eyrie Dynasties', 'name:Thief']);
   assert.match(saved['name:Thief'], /^data:image\/jpeg;base64,/);
@@ -1111,11 +1111,11 @@ async function finder(page, { photos = true } = {}) {
 }
 const edit = async (page) => {
   await card(page).locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
 };
 const saveGame = async (page) => {
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
 };
 const accent = (page) => card(page).evaluate((el) => el.style.getPropertyValue('--accent'));
 
@@ -1186,7 +1186,7 @@ test('a game that isn’t yours has nowhere to put a picture; and no photos to r
   await db.value(ada.id, `select public.leave_copy('g-root')`);
   page = await as(ada, '?db=test#library');
   await card(page).locator('[data-action="edit-game"], [data-action="suggest-change"]').first().click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.click('#roles-section > summary');
   await page.click('#exp-section > summary');
   await open(page, 'Riverfolk');
@@ -1234,7 +1234,7 @@ test('a new name that goes to a vote: your picture is there before and after', a
 test('a new game with a photo of your own, and taking it off again', async () => {
   page = await as(ada, '?db=test#mylibrary');
   await page.locator('[data-action="add-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.fill('#game-form [name="name"]', 'Everdell');
   await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
   await page.waitForSelector('#image-preview img');
@@ -1245,7 +1245,7 @@ test('a new game with a photo of your own, and taking it off again', async () =>
   const everdell = page.locator('.lib-card', { hasText: 'Everdell' });
   assert.equal(await everdell.locator('.lib-thumb img').count(), 1);
   await everdell.locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.locator('[data-action="clear-image"]').first().click();
   await saveGame(page);
   assert.deepEqual(await pictures(id), {});

@@ -17,7 +17,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   await page.waitForTimeout(500); // started: its page
   const league = decodeURIComponent((await page.evaluate(() => location.hash)).replace('#tournament/', ''));
   assert.match(league, /^l-/);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Thursdays');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Thursdays');
   assert.equal(await page.locator('.lg-season').textContent(), 'Season 1');
   assert.match(await page.locator('.board-empty').textContent(), /No games yet\. Playing: Ada, Ben & Cleo\./);
   assert.equal(await page.locator('.finish-row').count(), 0, 'nothing to end before its first game');
@@ -36,9 +36,9 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   assert.match(page.dialogs.at(-1), /^End Season 1 of Thursdays\? Ben is the champion after 2 games\. The league’s next game starts Season 2\.$/);
   const season1 = decodeURIComponent((await page.evaluate(() => location.hash)).replace('#tournament/', ''));
   assert.notEqual(season1, league);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Season 1');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Season 1');
   assert.equal(await page.title(), 'Thursdays · Season 1 · BBBGBB');
-  assert.equal(await page.locator('.back-link').textContent(), '‹ Thursdays');
+  assert.equal(await page.locator('.back-link:visible').textContent(), '‹ Thursdays');
   assert.equal(await page.locator('.standings:not(.champs) tbody tr.is-leader .player-cell').innerText(), 'B\nBen');
   assert.deepEqual(await texts(page.locator('.champs tbody tr')), ['Azul A Ada 1 of 1', 'Root B Ben 1 of 1']);
   assert.equal(await page.locator('.finish-row, [data-action="record-for-tournament"]').count(), 0, 'finished');
@@ -61,7 +61,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   await recordGame(page, { tournament: 'Thursdays', game: 'Azul', places: { Cleo: 1, Ada: 2, Ben: 3 } });
   await page.click('.finish-row button');
   await page.waitForTimeout(500);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Season 2');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Season 2');
   const cleo = page.locator('.standings:not(.champs) tbody tr', { hasText: 'Cleo' });
   assert.equal(await cleo.locator('.move').textContent(), '▲2', '3rd in Season 1, 1st now');
   assert.equal(await cleo.locator('.move').getAttribute('title'), 'Up 2 since Season 1');
@@ -98,7 +98,7 @@ test('a league’s players see it; only whoever started it, or an admin, ends a 
   // An old link to its running season opens the league.
   await go(theirs, '#tournament/s-season-s1');
   await theirs.waitForTimeout(200);
-  assert.equal((await theirs.locator('h1').textContent()).trim(), 'Season');
+  assert.equal((await theirs.locator('h1:visible').textContent()).trim(), 'Season');
   assert.deepEqual([...mine.errors, ...theirs.errors], []);
 });
 
@@ -138,13 +138,13 @@ test('a league lists only its players; whoever started it (or an admin) adds, ta
   await page.fill('#tp-rename input', 'Thursdays');
   await page.click('#tp-rename button.primary');
   await page.waitForTimeout(400);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Thursdays');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Thursdays');
   assert.equal((await db.query(`select name from public.tournaments where id = 's-season'`)).rows[0].name, 'Thursdays');
   await page.click('h1 [data-action="rename-tournament"]');
   await page.fill('#tp-rename input', 'Something else');
   await page.press('#tp-rename input', 'Escape');
   await page.waitForTimeout(200);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Thursdays');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Thursdays');
   assert.equal(await page.locator('.tp-manage input').count(), 0, 'no name box at the bottom any more');
 
   // Ben plays in it: he sees its players, but adds, takes out and renames nothing.

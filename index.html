@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.95">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.97">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.95",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.95",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.95",
-        "./js/config.js": "./js/config.js?v=2026-12-31.95",
-        "./js/db.js": "./js/db.js?v=2026-12-31.95",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.95"
+        "./js/store.js": "./js/store.js?v=2026-12-31.97",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.97",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.97",
+        "./js/config.js": "./js/config.js?v=2026-12-31.97",
+        "./js/db.js": "./js/db.js?v=2026-12-31.97",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.97"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.95"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.97"></script>
 </head>
 <body>
   <header class="site-header">
@@ -66,173 +66,203 @@
     <p class="loading">Shuffling the deck…</p>
   </main>
 
+  <!-- Adding a game or changing one (#game, #game/<id>): a page of its own, beside #view, so what's filled in stays while the rest is
+       drawn again (openGame and fillGameForm in js/app.js) -->
+  <main id="game-page" class="wrap" hidden>
+    <div class="view-head">
+      <div>
+        <a class="back-link" id="game-back" href="#home"></a>
+        <h1 id="game-title" tabindex="-1">Add a game</h1>
+      </div>
+    </div>
+    <form id="game-form" class="game-form" novalidate aria-labelledby="game-title">
+      <div class="form-cols">
+        <section class="card form-part part-game">
+          <h2>The game</h2>
+          <div class="seg game-kind" role="radiogroup" aria-label="Kind of game">
+            <label><input type="radio" name="kind" value="board" checked><span>Board game</span></label>
+            <label><input type="radio" name="kind" value="cards"><span>Card game</span></label>
+          </div>
+          <p class="muted small cards-only" id="cards-note">Everyone has a deck of cards: add the ones you know how to play.</p>
+          <p class="suggest-note" id="suggest-note" hidden></p>
+          <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
+          <div class="game-found" id="game-found" aria-live="polite" hidden></div>
+          <div class="form-grid two cards-only">
+            <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
+            <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
+          </div>
+          <div class="field board-only own-pic">
+            <span id="picture-label">Picture</span>
+            <div class="image-picker">
+              <div>
+                <div class="image-preview" id="image-preview"></div>
+                <p class="image-credit" id="image-credit"></p>
+              </div>
+              <div class="image-controls">
+                <button type="button" class="btn small primary" data-action="find-pictures">Find a picture</button>
+                <div class="btn-row tight">
+                  <label class="btn small">Take photo<input type="file" id="image-camera" class="visually-hidden" accept="image/*" capture="environment"></label>
+                  <label class="btn small">Upload<input type="file" id="image-file" class="visually-hidden" accept="image/*"></label>
+                  <button type="button" class="btn small" data-action="paste-picture">Paste</button>
+                  <button type="button" class="btn small ghost danger" data-action="clear-image">Remove</button>
+                </div>
+                <input type="url" name="imageUrl" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
+              </div>
+            </div>
+            <div id="picture-home">
+            <div class="picture-search" id="picture-search" hidden>
+              <div class="ps-bar">
+                <input type="search" id="picture-query" placeholder="Game name" autocomplete="off" aria-label="Search for a picture">
+                <button type="button" class="btn small" data-action="search-pictures">Search</button>
+              </div>
+              <p class="ps-status" id="picture-status" aria-live="polite"></p>
+              <div id="picture-results"></div>
+              <p class="ps-foot">Not there? Take a photo of your own, or upload or paste one you may use. <a href="privacy.html#pictures" target="_blank" rel="noopener">About pictures</a></p>
+            </div>
+            </div>
+          </div>
+          <div class="form-grid three">
+            <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
+            <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>
+            <label class="field"><span>Play time (min)</span><input type="number" name="playTime" min="1" max="1440" step="5" inputmode="numeric"></label>
+          </div>
+          <details class="plus-section" id="family-section">
+            <summary><span class="plus" aria-hidden="true"></span><span>Game family <em>standalone spin-offs</em><span class="sum-count" data-count="family"></span></span></summary>
+            <div class="plus-body">
+              <p>Games in the same family share a card in the library.</p>
+              <input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza" aria-label="Game family"><datalist id="family-list"></datalist>
+            </div>
+          </details>
+        </section>
+        <div class="form-main">
+          <section class="card form-part">
+            <h2>How it’s played and won</h2>
+            <div class="points-ticks">
+              <label class="tick"><input type="checkbox" name="scoresPoints"><span>Scores points <em>noted per player</em></span></label>
+              <label class="tick low-wins"><input type="checkbox" name="lowWins"><span>Lowest wins</span></label>
+            </div>
+            <div class="plus-list">
+              <details class="plus-section" id="rules-section">
+                <summary><span class="plus" aria-hidden="true"></span><span>Special rules <em>co-op, teams…</em><span class="sum-count" data-count="rules"></span></span></summary>
+                <div class="plus-body">
+                  <p>None ticked: everyone gets a place.</p>
+                  <label class="tick"><input type="checkbox" name="coop"><span>Cooperative <em>you vs the game</em></span></label>
+                  <div class="tick-row">
+                    <label class="tick"><input type="checkbox" name="teams"><span>Played in teams <em>pairs, trios…</em></span></label>
+                    <label class="team-size"><span>of</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric" aria-label="Players per team"></label>
+                  </div>
+                  <label class="tick"><input type="checkbox" name="twoSides"><span>Two sides <em>any number on each</em></span></label>
+                  <div class="plus-pair side-names">
+                    <input name="sideA" maxlength="30" autocomplete="off" placeholder="e.g. Mr. X" aria-label="First side">
+                    <input name="sideB" maxlength="30" autocomplete="off" placeholder="e.g. Detectives" aria-label="Second side">
+                  </div>
+                  <label class="tick"><input type="checkbox" name="winnerOnly"><span>Losers unranked <em>just who won</em></span></label>
+                  <label class="tick"><input type="checkbox" name="canLose"><span>Everyone can lose <em>or one wins</em></span></label>
+                  <label class="tick"><input type="checkbox" name="noTurns"><span>No turn order <em>or the start rotates</em></span></label>
+                </div>
+              </details>
+              <details class="plus-section" id="ways-section">
+                <summary><span class="plus" aria-hidden="true"></span><span>Other ways to win <em>dominance…</em><span class="sum-count" data-count="ways"></span></span></summary>
+                <div class="plus-body">
+                  <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one.</p>
+                  <div id="way-list" class="setup-list"></div>
+                  <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
+                </div>
+              </details>
+            </div>
+          </section>
+          <section class="card form-part">
+            <div class="part-head">
+              <h2>When you record it</h2>
+              <p class="muted small">What there is to pick, for each player and for the whole game.</p>
+            </div>
+            <div class="plus-list">
+              <details class="plus-section board-only" id="roles-section">
+                <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
+                <div class="plus-body">
+                  <p>What each player picks, like the factions in Root. Those from an expansion go under Expansions.</p>
+                  <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
+                  <ul class="exp-list" id="role-list"></ul>
+                  <p class="muted small from-boxes"></p>
+                  <div class="inline-add">
+                    <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
+                    <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
+                  </div>
+                  <div id="role-picks" class="setup-list"></div>
+                  <button type="button" class="link-btn" data-action="add-role-choice" hidden></button>
+                </div>
+              </details>
+              <details class="plus-section" id="setup-section">
+                <summary><span class="plus" aria-hidden="true"></span><span>Game setup <em>map, variant…</em><span class="sum-count" data-count="setup"></span></span></summary>
+                <div class="plus-body">
+                  <p>Picked once per game, like the map in Root. Those from an expansion go under Expansions.</p>
+                  <div id="setup-list" class="setup-list"></div>
+                  <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
+                </div>
+              </details>
+              <details class="plus-section board-only" id="exp-section">
+                <summary><span class="plus" aria-hidden="true"></span><span>Expansions <em>and what each adds</em><span class="sum-count" data-count="expansions"></span></span></summary>
+                <div class="plus-body">
+                  <div id="box-list"></div>
+                  <div class="inline-add">
+                    <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
+                    <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
+                  </div>
+                </div>
+              </details>
+              <details class="plus-section" id="scenario-section">
+                <summary><span class="plus" aria-hidden="true"></span><span>Scenarios <em>missions, chapters…</em><span class="sum-count" data-count="scenarios"></span></span></summary>
+                <div class="plus-body">
+                  <p>Numbered ones you work through, like the missions in Bomb Busters.</p>
+                  <div class="plus-pair">
+                    <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
+                    <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </section>
+        </div>
+        <section class="card form-part copy-part">
+          <div class="part-head board-only" id="copy-head" hidden>
+            <h2>This copy</h2>
+            <p class="muted small">Just this box: other people’s copies stay as they are.</p>
+          </div>
+          <fieldset class="plain board-only" id="owner-fieldset">
+            <legend>Owned by</legend>
+            <div class="own-copy" id="own-copy" hidden></div>
+            <div class="owner-options" id="owner-options"></div>
+            <div class="copy-options" id="copy-options" hidden></div>
+          </fieldset>
+          <fieldset class="plain board-only" id="own-boxes" hidden>
+            <legend>Expansions in this box</legend>
+            <div class="owner-options" id="own-box-options"></div>
+          </fieldset>
+          <div class="field color-field">
+            <span>Colour <em>(its card’s band and edge)</em></span>
+            <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
+          </div>
+          <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="House rules, missing pieces…"></textarea></label>
+        </section>
+      </div>
+      <div class="form-votes">
+        <div class="suggest-note" id="vote-note" aria-live="polite" hidden></div>
+        <label class="field" id="vote-why" hidden><span>Why? <em>(optional, for those who vote)</em></span><textarea name="changeNote" rows="2" maxlength="500" placeholder="It says so on the box…"></textarea></label>
+      </div>
+      <div class="form-save">
+        <p class="form-error" id="game-error" role="alert"></p>
+        <button type="button" class="btn ghost" data-action="close-game">Cancel</button>
+        <button type="submit" class="btn primary" id="game-save">Save game</button>
+      </div>
+    </form>
+  </main>
+
   <footer class="site-footer">
     <div class="wrap">
       <p id="footer-account" class="footer-account" hidden><button type="button" class="btn small" data-action="sign-out">Sign out</button></p>
       BBBGBB · Lowest score wins · May the dice be ever in your favour · <a href="privacy.html">Privacy</a>
     </div>
   </footer>
-
-  <dialog id="game-dialog" class="dialog" aria-labelledby="game-dialog-title">
-    <form id="game-form" class="form" novalidate>
-      <h2 id="game-dialog-title" tabindex="-1">Add a game</h2>
-      <div class="seg game-kind" role="radiogroup" aria-label="Kind of game">
-        <label><input type="radio" name="kind" value="board" checked><span>Board game</span></label>
-        <label><input type="radio" name="kind" value="cards"><span>Card game</span></label>
-      </div>
-      <p class="muted small cards-only" id="cards-note">Everyone has a deck of cards: add the ones you know how to play.</p>
-      <p class="suggest-note" id="suggest-note" hidden></p>
-      <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
-      <div class="game-found" id="game-found" aria-live="polite" hidden></div>
-      <div class="form-grid two cards-only">
-        <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
-        <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
-      </div>
-      <div class="field board-only own-pic">
-        <span id="picture-label">Picture</span>
-        <div class="image-picker">
-          <div>
-            <div class="image-preview" id="image-preview"></div>
-            <p class="image-credit" id="image-credit"></p>
-          </div>
-          <div class="image-controls">
-            <button type="button" class="btn small primary" data-action="find-pictures">Find a picture</button>
-            <div class="btn-row tight">
-              <label class="btn small">Take photo<input type="file" id="image-camera" class="visually-hidden" accept="image/*" capture="environment"></label>
-              <label class="btn small">Upload<input type="file" id="image-file" class="visually-hidden" accept="image/*"></label>
-              <button type="button" class="btn small" data-action="paste-picture">Paste</button>
-              <button type="button" class="btn small ghost danger" data-action="clear-image">Remove</button>
-            </div>
-            <input type="url" name="imageUrl" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
-          </div>
-        </div>
-        <div id="picture-home">
-        <div class="picture-search" id="picture-search" hidden>
-          <div class="ps-bar">
-            <input type="search" id="picture-query" placeholder="Game name" autocomplete="off" aria-label="Search for a picture">
-            <button type="button" class="btn small" data-action="search-pictures">Search</button>
-          </div>
-          <p class="ps-status" id="picture-status" aria-live="polite"></p>
-          <div id="picture-results"></div>
-          <p class="ps-foot">Not there? Take a photo of your own, or upload or paste one you may use. <a href="privacy.html#pictures" target="_blank" rel="noopener">About pictures</a></p>
-        </div>
-        </div>
-      </div>
-      <div class="plus-list">
-        <details class="plus-section" id="rules-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Special rules <em>co-op, teams…</em><span class="sum-count" data-count="rules"></span></span></summary>
-          <div class="plus-body">
-            <p>None ticked: everyone gets a place.</p>
-            <label class="tick"><input type="checkbox" name="coop"><span>Cooperative <em>you vs the game</em></span></label>
-            <div class="tick-row">
-              <label class="tick"><input type="checkbox" name="teams"><span>Played in teams <em>pairs, trios…</em></span></label>
-              <label class="team-size"><span>of</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric" aria-label="Players per team"></label>
-            </div>
-            <label class="tick"><input type="checkbox" name="twoSides"><span>Two sides <em>any number on each</em></span></label>
-            <div class="plus-pair side-names">
-              <input name="sideA" maxlength="30" autocomplete="off" placeholder="e.g. Mr. X" aria-label="First side">
-              <input name="sideB" maxlength="30" autocomplete="off" placeholder="e.g. Detectives" aria-label="Second side">
-            </div>
-            <label class="tick"><input type="checkbox" name="winnerOnly"><span>Losers unranked <em>just who won</em></span></label>
-            <label class="tick"><input type="checkbox" name="canLose"><span>Everyone can lose <em>or one wins</em></span></label>
-            <label class="tick"><input type="checkbox" name="noTurns"><span>No turn order <em>or the start rotates</em></span></label>
-          </div>
-        </details>
-        <details class="plus-section board-only" id="roles-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
-          <div class="plus-body">
-            <p>What each player picks, like the factions in Root. Those from an expansion go under Expansions.</p>
-            <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
-            <ul class="exp-list" id="role-list"></ul>
-            <p class="muted small from-boxes"></p>
-            <div class="inline-add">
-              <input id="role-new" class="list-new" data-list="role" placeholder="Add a faction, e.g. Marquise de Cat" maxlength="60" autocomplete="off" aria-label="New role name">
-              <button type="button" class="btn small" data-action="add-to-list" data-list="role">Add</button>
-            </div>
-            <div id="role-picks" class="setup-list"></div>
-            <button type="button" class="link-btn" data-action="add-role-choice" hidden></button>
-          </div>
-        </details>
-        <details class="plus-section" id="setup-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Game setup <em>map, variant…</em><span class="sum-count" data-count="setup"></span></span></summary>
-          <div class="plus-body">
-            <p>Picked once per game, like the map in Root. Those from an expansion go under Expansions.</p>
-            <div id="setup-list" class="setup-list"></div>
-            <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
-          </div>
-        </details>
-        <details class="plus-section" id="ways-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Other ways to win <em>dominance…</em><span class="sum-count" data-count="ways"></span></span></summary>
-          <div class="plus-body">
-            <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one.</p>
-            <div id="way-list" class="setup-list"></div>
-            <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
-          </div>
-        </details>
-        <details class="plus-section board-only" id="exp-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Expansions <em>and what each adds</em><span class="sum-count" data-count="expansions"></span></span></summary>
-          <div class="plus-body">
-            <div id="box-list"></div>
-            <div class="inline-add">
-              <input id="exp-new" class="list-new" data-list="expansion" placeholder="Add an expansion, e.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
-              <button type="button" class="btn small" data-action="add-to-list" data-list="expansion">Add</button>
-            </div>
-          </div>
-        </details>
-        <details class="plus-section" id="scenario-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Scenarios <em>missions, chapters…</em><span class="sum-count" data-count="scenarios"></span></span></summary>
-          <div class="plus-body">
-            <p>Numbered ones you work through, like the missions in Bomb Busters.</p>
-            <div class="plus-pair">
-              <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
-              <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
-            </div>
-          </div>
-        </details>
-        <details class="plus-section" id="family-section">
-          <summary><span class="plus" aria-hidden="true"></span><span>Game family <em>standalone spin-offs</em><span class="sum-count" data-count="family"></span></span></summary>
-          <div class="plus-body">
-            <p>Games in the same family share a card in the library.</p>
-            <input name="family" list="family-list" maxlength="40" autocomplete="off" placeholder="e.g. Bohnanza" aria-label="Game family"><datalist id="family-list"></datalist>
-          </div>
-        </details>
-      </div>
-      <div class="form-grid three">
-        <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
-        <label class="field"><span>Max players</span><input type="number" name="maxPlayers" min="1" max="30" inputmode="numeric"></label>
-        <label class="field"><span>Play time (min)</span><input type="number" name="playTime" min="1" max="1440" step="5" inputmode="numeric"></label>
-      </div>
-      <div class="points-ticks">
-        <label class="tick"><input type="checkbox" name="scoresPoints"><span>Scores points <em>noted per player</em></span></label>
-        <label class="tick low-wins"><input type="checkbox" name="lowWins"><span>Lowest wins</span></label>
-      </div>
-      <div class="copy-part">
-        <p class="part-head board-only" id="copy-head" hidden>This copy <em>(just this box: other people’s copies stay as they are)</em></p>
-        <fieldset class="plain board-only" id="owner-fieldset">
-          <legend>Owned by</legend>
-          <div class="own-copy" id="own-copy" hidden></div>
-          <div class="owner-options" id="owner-options"></div>
-          <div class="copy-options" id="copy-options" hidden></div>
-        </fieldset>
-        <fieldset class="plain board-only" id="own-boxes" hidden>
-          <legend>Expansions in this box</legend>
-          <div class="owner-options" id="own-box-options"></div>
-        </fieldset>
-        <div class="field color-field">
-          <span>Colour <em>(its card’s band and edge)</em></span>
-          <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
-        </div>
-        <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="House rules, missing pieces…"></textarea></label>
-      </div>
-      <div class="suggest-note" id="vote-note" aria-live="polite" hidden></div>
-      <label class="field" id="vote-why" hidden><span>Why? <em>(optional, for those who vote)</em></span><textarea name="changeNote" rows="2" maxlength="500" placeholder="It says so on the box…"></textarea></label>
-      <p class="form-error" id="game-error" role="alert"></p>
-      <div class="dialog-actions">
-        <button type="button" class="btn ghost" data-action="close-dialog">Cancel</button>
-        <button type="submit" class="btn primary" id="game-save">Save game</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- A role's or character's picture (the square in front of its name) -->
   <dialog id="pic-dialog" class="dialog" aria-labelledby="pic-title">

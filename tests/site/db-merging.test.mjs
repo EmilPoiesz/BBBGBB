@@ -74,7 +74,7 @@ test('merging: the Merge button on a player’s page, and the name to keep', asy
   await page.click('#merge-form button[type="submit"]');
   await page.waitForFunction(() => location.hash === '#player/p-x2');
   await page.waitForSelector('.pf-head');
-  assert.equal(await page.locator('h1').first().textContent(), 'Xav', 'the kept player, with the name picked');
+  assert.equal(await page.locator('h1:visible').first().textContent(), 'Xav', 'the kept player, with the name picked');
   assert.deepEqual(page.errors, []);
 });
 

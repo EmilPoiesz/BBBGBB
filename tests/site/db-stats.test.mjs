@@ -72,7 +72,7 @@ test('a game’s own statistics: from the list and from your library, back where
   await page.waitForSelector('.st-game');
   assert.equal(await page.evaluate(() => location.hash), '#stats/g-azul');
   assert.equal(await page.title(), 'Azul · BBBGBB');
-  assert.equal(await page.locator('.back-link').textContent(), '‹ My statistics');
+  assert.equal(await page.locator('.back-link:visible').textContent(), '‹ My statistics');
   assert.deepEqual(await page.locator('.st-game .chip').allTextContents(), ['2–4 players', 'In your library']);
   assert.deepEqual(await tiles(page), ['PLAYED 7 last on 27 Dec 2026', 'WON 5']);
   assert.deepEqual(await table(page, 'Who I play it with'), ['Dev 5 3 0', 'Ben 4 2 2', 'Cleo 3 1 0'], 'never in teams: played, you won, they won');
@@ -101,7 +101,7 @@ test('a game’s own statistics: from the list and from your library, back where
   await go(page, '#mylibrary');
   await page.locator('.lib-card', { hasText: 'Azul' }).locator('a', { hasText: 'My stats' }).click();
   await page.waitForSelector('.st-game');
-  assert.equal(await page.locator('.back-link').textContent(), '‹ My games library');
+  assert.equal(await page.locator('.back-link:visible').textContent(), '‹ My games library');
   await page.click('.back-link');
   await page.waitForSelector('.lib-card');
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary');

@@ -243,12 +243,12 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   const edit = async () => {
     await go(page, '#mylibrary');
     await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
-    await page.waitForSelector('#game-dialog[open]');
+    await page.waitForSelector('#game-page:not([hidden])');
     await page.click('#exp-section > summary');
   };
   const savedGame = async () => {
     await page.click('#game-save');
-    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+    await page.waitForSelector('#game-page', { state: 'hidden' });
     return (await db.query(`select setup, boxes from public.games where id = 'g-root'`)).rows[0];
   };
   await edit();
@@ -259,7 +259,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
     await page.keyboard.type(suit);
     await page.keyboard.press('Enter');
   }
-  assert.equal(await box('Homeland').locator('summary small').textContent(), '1 faction · 2 dominances');
+  assert.equal(await box('Homeland').locator('summary small').textContent(), 'New: 1 faction, 2 dominances');
   assert.equal(await overflow(page), 0);
   await box('Homeland').locator('[data-action="box-row-remove"][aria-label="Remove Toad"]').click();
   await page.click('#ways-section > summary');
@@ -307,18 +307,18 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   const edit = async (game) => {
     await go(page, '#mylibrary');
     await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) }).locator('[data-action="edit-game"]').click();
-    await page.waitForSelector('#game-dialog[open]');
+    await page.waitForSelector('#game-page:not([hidden])');
   };
   const saved = async () => {
     await page.click('#game-save');
-    await page.waitForSelector('#game-dialog', { state: 'hidden' });
+    await page.waitForSelector('#game-page', { state: 'hidden' });
   };
   await edit('Azul');
   await page.click('#ways-section .plus');
   assert.match(await page.evaluate(() => document.activeElement.className), /setup-label/, 'straight away adding the first');
   assert.equal(await page.locator('.way-for').isVisible(), false, 'no roles: nothing to pick there');
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' }); // left empty: not saved
+  await page.waitForSelector('#game-page', { state: 'hidden' }); // left empty: not saved
   assert.deepEqual((await db.query(`select setup from public.games where id = 'g-azul'`)).rows[0].setup, []);
   await edit('Azul');
   await page.click('#ways-section .plus');
@@ -355,10 +355,19 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   assert.deepEqual(await page.locator('.way-choice').evaluateAll((els) => els.map((el) => [el.querySelector('.setup-label').value, el.querySelector('.way-for').selectedOptions[0].textContent, el.querySelector('.way-players').value])), [
     ['Dominance', 'Not Vagabond', '3'], ['Coalition', 'Only Vagabond', '4'],
   ]);
+  // What an expansion adds, by whose it is, and in the order it's asked.
+  await page.click('#exp-section > summary');
+  const homeland = page.locator('.box-item', { has: page.locator('strong', { hasText: /^Homeland$/ }) });
+  assert.equal(await homeland.locator('summary small').textContent(), 'New: 3 factions, 3 vagabond characters, 12 knave captains, 2 maps, 3 landmarks, 1 dominance');
+  await homeland.locator('> summary').click();
+  assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.previousElementSibling.textContent)), ['Faction', 'Vagabond character', 'Knave captains', 'Map', 'Landmarks', 'Dominance']);
+  assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else']);
   assert.equal(await page.locator('.way-note').textContent(), 'Frog needs someone playing Lilypad Diaspora. With Squires & Disciples they may keep their points.');
   assert.equal(await overflow(page), 0);
   await saved();
   assert.deepEqual(await ways(), before);
+  const labels = (await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup.map((c) => c.label);
+  assert.deepEqual(labels, ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition'], 'called what they were');
   await edit('Root');
   await page.click('#roles-section summary');
   await page.locator('#role-list li', { has: page.locator('input') }).locator('input').evaluateAll((els) => {

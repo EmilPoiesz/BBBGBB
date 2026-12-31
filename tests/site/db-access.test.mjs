@@ -21,7 +21,7 @@ test('a visitor sees only the sign-in page, whichever page the link is to', asyn
 test('signing in from a link carries on to the page it was for', async () => {
   const page = await openPage(browser, server.url, { db, login: ada, path: '?db=test#library/p-cleo' });
   await page.waitForSelector('.lib-card');
-  assert.equal(await page.locator('h1').textContent(), 'Cleo’s games library');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Cleo’s games library');
 });
 
 test('Sign out at the bottom of every page, while signed in', async () => {

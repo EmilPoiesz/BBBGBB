@@ -22,17 +22,17 @@ const copyOf = async (person) => (await db.query(`select c.notes, c.expansions, 
 const card = (page, name = 'Hive') => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) });
 const edit = async (page, name = 'Hive', action = 'edit-game') => {
   await card(page, name).locator(`[data-action="${action}"]`).click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
 };
 const saveDialog = async (page) => {
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForTimeout(200);
 };
-/** What the dialog starts with: everything showing down to the name's label. */
+/** What the form starts with: its page's title, and everything showing down to the name's label. */
 const topOf = (page) =>
-  page.locator('#game-form > *').evaluateAll((els) => {
-    const shown = els.filter((el) => el.checkVisibility()).map((el) => el.innerText.trim());
+  page.locator('#game-title, .part-game > *').evaluateAll((els) => {
+    const shown = els.filter((el) => el.checkVisibility()).map((el) => el.textContent.trim());
     return shown.slice(0, shown.indexOf('Name') + 1);
   });
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
@@ -42,7 +42,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   await card(page).waitFor();
   await edit(page);
   assert.notEqual(await page.evaluate(() => document.activeElement?.name), 'name', 'no keyboard popping up');
-  assert.deepEqual(await topOf(page), ['Edit Hive', 'Name'], 'no text above the fields');
+  assert.deepEqual(await topOf(page), ['Edit Hive', 'The game', 'Name'], 'no text above the fields');
   assert.equal(await page.locator('.game-kind').isVisible(), false, 'it stays a board game');
   await page.fill('#game-form [name="notes"]', 'One ant is missing');
   await page.click('#exp-section summary');
@@ -105,8 +105,8 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   await page.click('#game-save');
   await page.waitForTimeout(300);
   assert.equal(await toast(page), 'That’s being voted on already. Wait for the answers first.');
-  assert.equal(await page.locator('#game-dialog').isVisible(), true);
-  await page.click('#game-dialog [data-action="close-dialog"]');
+  assert.equal(await page.locator('#game-page').isVisible(), true);
+  await page.click('#game-page [data-action="close-game"]');
   await go(page, '#home');
   assert.match(await text(request(page)), /Your change to Hive is being voted on: Max players: 2 → 4 Roles: add Spider “It says so on the box” 0 of 1 answered\. It’s decided by \d+ \w+ at the latest\. Take it back$/);
 
@@ -214,8 +214,8 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
   await card(page, 'Pairs Game').waitFor();
   assert.equal(await card(page).locator('[data-action="edit-facts"]').textContent(), 'Edit details', 'she has Hive too');
   await edit(page, 'Pairs Game', 'suggest-change');
-  assert.equal(await page.locator('#game-dialog-title').textContent(), 'Suggest a change to Pairs Game');
-  assert.deepEqual(await topOf(page), ['Suggest a change to Pairs Game', 'Name']);
+  assert.equal(await page.locator('#game-title').textContent(), 'Suggest a change to Pairs Game');
+  assert.deepEqual(await topOf(page), ['Suggest a change to Pairs Game', 'The game', 'Name']);
   for (const sel of ['[name="notes"]', '#own-boxes', '#own-copy', '.color-field']) assert.equal(await page.locator(`#game-form ${sel}`).isVisible(), false, `${sel}: his copy’s, not hers to suggest`);
   await page.click('#game-save');
   assert.equal(await text(page.locator('#game-error')), 'Change what should be different first.');
@@ -258,7 +258,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   assert.match(await text(card(page, 'President')), /Also known by Ben .*Twos are high/);
   assert.equal(await card(page, 'President').locator('[data-action="remove-game"]').count(), 0, 'she has played it: she knows it');
   await edit(page, 'President');
-  assert.deepEqual(await topOf(page), ['Edit President', 'Name'], 'no text above the fields');
+  assert.deepEqual(await topOf(page), ['Edit President', 'The game', 'Name'], 'no text above the fields');
   assert.equal(await page.locator('#vote-note').isVisible(), false);
   // Taking the note off, and a few more of her own.
   await page.fill('#game-form [name="notes"]', '');
@@ -311,7 +311,7 @@ test('a card game someone already added: “I know it” puts it in your games, 
   await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
   assert.match(await text(page.locator('#lib-grid')), /The card games you know go here/);
   await page.click('[data-action="add-game"]');
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.fill('#game-form [name="name"]', 'amerikaner');
   await page.click('#game-save');
   assert.equal(await text(page.locator('#game-error')), 'Amerikaner is here already: tap it under the name.');
@@ -324,7 +324,7 @@ test('a card game someone already added: “I know it” puts it in your games, 
   await page.click('[data-action="add-game"]');
   await page.fill('#game-form [name="name"]', 'amer');
   assert.match(await text(page.locator('#game-found')), /You know it/);
-  await page.click('[data-action="close-dialog"]:visible');
+  await page.click('[data-action="close-game"]');
   await card(page, 'Amerikaner').locator('[data-action="remove-game"]').click();
   await page.waitForSelector('#toast.show:has-text("Amerikaner is off your library.")');
   assert.equal(await card(page, 'Amerikaner').count(), 0);

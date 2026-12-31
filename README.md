@@ -67,6 +67,7 @@ The **Library** has two halves: **Board games**, with who owns them, and **Card 
 
 **What's yours, and what's everyone's:** when several of you have the same game, each library has its own copy of it.
 
+- **Edit** (and **+ Add game**) opens a page: what the game is, how it's played and won, what you're asked when you record it, and your copy. On a computer that's side by side. **Save game** takes you back to where you were; if you go somewhere else with something changed, it asks first.
 - **Your copy** holds your **notes**, which **expansions** are in your box and the **colour** you picked. Change them as you like: nobody else's copy changes. If you share one box, you share them.
 - **What the game is** (its name, players, play time, roles, setup, expansions, scenarios and rules) is the same for everyone who has it, and nobody is in charge of it. If you're the only one with the game, you just change it. If others have it too, you can fill in what's missing straight away, and changing what's already there **goes to a vote**. **Edit** shows what will be voted on before you save, with room to say why.
 - **The vote:** up to five of the others who have the game are picked at random (people who've played lately first) and asked on their page: **Yes, change it** or **No**. It goes live, for everyone, when at least two in three of the answers are yes. Silence is a yes: if nobody has said no after a week, it goes live too.
@@ -87,7 +88,7 @@ Others are the same game on a new map, like the Ticket to Ride standalones (Euro
 
 **More than one per game:** a game can have several hirelings or landmarks at once. Tick **More than one per game** under that choice in **Game setup**, and add each one on the expansion it comes with. When you record a game you tap the ones you had, then **Done** (or **None**); they're only asked for when someone playing has an expansion with them: for Root, landmarks come with Underworld, Homeland or the Landmarks pack.
 
-**A choice for one faction:** the Vagabond is also a character (Thief, Ronin…), and the Knaves pick three captains. Under **Player roles** tap **+ A choice for one faction**: who, how many, and what (*Vagabond picks 1 Character*). Expansions add to it like to anything else (**+ character** on the Vagabond Pack). When you record a game it's asked under the player who has that faction (you can leave it open), shown with it (*Vagabond (Ronin)*), and counted under it in the statistics.
+**A choice for one faction:** the Vagabond is also a character (Thief, Ronin…), and the Knaves pick three captains. Under **Player roles** tap **+ A choice for one faction**: who, how many, and what (*Vagabond picks 1 Character*). Expansions add to it like to anything else (**+ vagabond character** on the Vagabond Pack). When you record a game it's asked under the player who has that faction (you can leave it open), shown with it (*Vagabond (Ronin)*), and counted under it in the statistics.
 
 **Pictures are yours:** box art and faction art belong to their publishers, so BBBGBB doesn't hand them around. A game starts out as its initials on a set colour, the same for everyone. A picture you add (of a game, an expansion, or a faction, character or captain) is on your copy: only you see it, and whoever co-owns that box with you. Your card then takes its colour from your picture.
 
@@ -146,7 +147,7 @@ Until 26 December 2026 the scores lived in `data/bbbgbb.json` itself, saved by a
 ## Project layout
 
 ```
-index.html          page shell, header, nav, add-game dialog
+index.html          page shell, header, nav, the page to add or edit a game
 css/style.css       all styling; theme colours and fonts are variables at the top
 js/app.js           views: leaderboard, record game, history, tournaments, library, statistics, players
 js/scoring.js       scoring rules and leaderboard calculations

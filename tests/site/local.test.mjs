@@ -125,7 +125,7 @@ test('the library: copies, families and card games', async () => {
   await page.fill('#game-form [name="family"]', 'bohnanza'); // joins Bohnanza, whatever the capitals
   assert.equal(await page.locator('#family-section .sum-count').textContent(), ' · bohnanza', 'its heading says what’s in it');
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   assert.equal(await page.locator('.fam-card').count(), 1, 'still one card for the family');
   assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne', 'Ladybohn']);
   assert.match(await family.locator('.fam-head').innerText(), /Family\s+2 games\s+1 play/);
@@ -173,7 +173,7 @@ test('Losers unranked: under optional special rules; switched off, an old game c
   const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Skibbo' }) });
   assert.match(await card.innerText(), /Losers unranked/);
   await card.locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   const rules = page.locator('#rules-section');
   assert.match(await rules.locator('summary').innerText(), /Special rules · losers unranked/, 'folded, its heading says which are ticked');
   await rules.locator('summary').click();
@@ -186,7 +186,7 @@ test('Losers unranked: under optional special rules; switched off, an old game c
   await rules.locator('[name="winnerOnly"]').uncheck();
   assert.match(await rules.locator('summary').innerText(), /Special rules co-op, teams…$/);
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await go(page, '#history');
   await page.selectOption('[data-role="board-filter"]', { label: 'Weekend' });
   await page.locator('.game-card', { hasText: 'Skibbo' }).locator('[data-action="edit-result"]').click();

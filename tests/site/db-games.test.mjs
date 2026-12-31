@@ -263,7 +263,7 @@ test('a tournament lists only its players; whoever started it (or an admin) adds
   await page.fill('#tp-rename input', 'Old cup 2025');
   await page.press('#tp-rename input', 'Enter');
   await page.waitForTimeout(400);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Old cup 2025');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Old cup 2025');
   assert.equal((await db.query(`select name from public.tournaments where id = 't-old'`)).rows[0].name, 'Old cup 2025');
   assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Reopen', 'Delete tournament']);
   assert.equal(await page.locator('.tp-manage input').count(), 0, 'no name box at the bottom');
@@ -400,14 +400,14 @@ test('you see only the tournaments you’re part of, an admin too; Start makes o
 
   // The tournaments page only starts one now, and opens it.
   await go(page, '#tournaments');
-  assert.equal(await page.locator('h1').textContent(), 'New tournament');
+  assert.equal(await page.locator('h1:visible').textContent(), 'New tournament');
   assert.equal(await page.locator('.tourney-row, .tourney-card').count(), 0, 'no list');
   await page.fill('input[name="tourney-name"]', 'Quiz night');
   for (const id of ['p-ada', 'p-dev']) await page.check(`[data-role="new-player"][value="${id}"]`);
   await page.click('#new-tournament-form button.primary');
   await page.waitForTimeout(500);
   assert.match(await page.evaluate(() => location.hash), /^#tournament\/t-/);
-  assert.equal((await page.locator('h1').textContent()).trim(), 'Quiz night');
+  assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Quiz night');
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });
 

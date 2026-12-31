@@ -6,7 +6,7 @@ import { openPage, go, overflow, toast, recordGame, friendNames, whoPlayed } fro
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
-  assert.equal(await page.locator('h1').first().textContent(), 'Ada');
+  assert.equal(await page.locator('h1:visible').first().textContent(), 'Ada');
   assert.equal(await page.locator('.pf-sum').count(), 0, 'no games and wins line');
   // + New by your name, not in the top bar; its menu opens under it, on the screen.
   assert.equal(await page.locator('.site-header .new-btn').isVisible(), false);
@@ -108,7 +108,7 @@ test('My games library: the board games you own, most played first, and the card
   await page.click('.pf-library');
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
-  assert.equal(await page.locator('h1').textContent(), 'My games library');
+  assert.equal(await page.locator('h1:visible').textContent(), 'My games library');
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites', 'favorites first, then most played');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Wingspan', 'Azul']);
   assert.deepEqual(await page.locator('.lib-kind label').allInnerTexts(), ['Board games 2', 'Card games 1'], 'the games you own, the card games you know');
@@ -121,12 +121,12 @@ test('My games library: the board games you own, most played first, and the card
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner']);
   assert.equal(await page.locator('[data-action="add-game"]').textContent(), '+ Add card game');
   await page.click('[data-action="add-game"]');
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   assert.equal(await page.evaluate(() => document.activeElement?.name), 'name', 'a new game starts with its name');
   assert.equal(await page.locator('#game-form input[name="kind"][value="cards"]').isChecked(), true, 'a card game');
   await page.fill('#game-form input[name="name"]', 'President');
-  await page.click('#game-dialog button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.click('#game-page button[type="submit"]');
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForTimeout(300);
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Amerikaner', 'President']);
   assert.match(await page.locator('.lib-kind').innerText(), /Card games\s+2/);
@@ -179,7 +179,7 @@ test('a friend’s games library, browsed like your own', async () => {
   await page.click('.pf-library');
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#library/p-cleo');
-  assert.equal(await page.locator('h1').textContent(), 'Cleo’s games library');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Cleo’s games library');
   assert.equal(await page.title(), 'Cleo’s games library · BBBGBB');
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Al Cabohne', 'Root']);
@@ -187,10 +187,10 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await page.locator('.lib-card button.fav-btn').count(), 0, 'no hearts of yours to tap on someone else’s library');
   // Cleo has no login, so Ada looks after her library: a new game is Cleo's copy (no asking).
   await page.click('[data-action="add-game"]');
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   assert.equal((await page.locator('#own-copy .own-copy-who').innerText()).replace(/^\S+\s+/, ''), 'Cleo’s copy');
   assert.equal(await page.locator('#owner-options').isVisible(), false, 'no giving it to just anyone');
-  await page.click('#game-dialog [data-action="close-dialog"]');
+  await page.click('#game-page [data-action="close-game"]');
 
   // Ben has joined: his library is his. Games are suggested to him, changes too; nothing is edited or added for him.
   const ben = await as(ada, '?db=test#library/p-ben');
@@ -202,12 +202,12 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.deepEqual([await ben.locator('.lib-card [data-action="edit-facts"]').count(), await ben.locator('.lib-card [data-action="suggest-change"]').count()], [1, 1], 'what Azul is: she has it too');
   assert.equal(await overflow(ben), 0);
   // Back to Ben's page from his library, and to your own page from yours.
-  assert.equal(await ben.locator('.back-link').textContent(), '‹ Ben’s page');
+  assert.equal(await ben.locator('.back-link:visible').textContent(), '‹ Ben’s page');
   await ben.click('.back-link');
   await ben.waitForSelector('.pf-head');
   assert.equal(await ben.evaluate(() => location.hash), '#player/p-ben');
   await go(ben, '#mylibrary');
-  assert.equal(await ben.locator('.back-link').textContent(), '‹ Your page');
+  assert.equal(await ben.locator('.back-link:visible').textContent(), '‹ Your page');
   await ben.click('.back-link');
   await ben.waitForSelector('.pf-head');
   assert.equal(await ben.evaluate(() => location.hash), '#home');
@@ -237,7 +237,7 @@ test('a tournament on your page opens its own page; a friend opens theirs', asyn
   await page.locator('.pf-row', { hasText: 'Season' }).click();
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), '#tournament/s-season');
-  assert.equal((await page.locator('h1').first().textContent()).trim(), 'Season');
+  assert.equal((await page.locator('h1:visible').first().textContent()).trim(), 'Season');
   assert.equal(await page.title(), 'Season · BBBGBB');
   assert.equal(await page.locator('[data-role="board-filter"]').count(), 0, 'no menu to switch tournaments');
   assert.equal(await page.locator('.standings tbody tr').count(), 4);
@@ -259,7 +259,7 @@ test('a tournament on your page opens its own page; a friend opens theirs', asyn
 test('a friend’s page: their games library, tournaments you’re both in, games together, head to head', async () => {
   const page = await as(ada, '?db=test#player/p-cleo');
   await page.waitForSelector('.pf-head');
-  assert.equal(await page.locator('h1').textContent(), 'Cleo');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Cleo');
   assert.equal(await page.title(), 'Cleo · BBBGBB');
   assert.equal(await page.locator('.pf-sum').textContent(), 'Not joined yet · 2 games together · head to head: you 2, Cleo 0');
   assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite', 'Merge…', 'Remove'], 'what Ada (an admin) may do');
@@ -343,14 +343,14 @@ test('My games history: edit (and delete) from your page or the full list, and b
   assert.equal(await overflow(page), 0);
   await section.locator('[data-action="edit-result"]:visible').click();
   await page.waitForSelector('#record-form');
-  assert.equal(await page.locator('h1').first().textContent(), 'Edit game');
+  assert.equal(await page.locator('h1:visible').first().textContent(), 'Edit game');
   await page.click('#record-form button[type=submit]');
   await page.waitForFunction(() => location.hash === '#home');
   await page.waitForSelector('.pf-head');
   assert.match(await toast(page), /Saved changes to/);
 
   await go(page, '#mygames');
-  assert.equal(await page.locator('h1').first().textContent(), 'My games history');
+  assert.equal(await page.locator('h1:visible').first().textContent(), 'My games history');
   assert.equal(await page.title(), 'My games history · BBBGBB');
   await page.locator('.pf-editable summary').first().click();
   await page.locator('[data-action="edit-result"]:visible').click();
@@ -395,22 +395,22 @@ test('a shared box: your copy, co-owned with a friend who has joined once they s
   const page = await as(ben, '?db=test#mylibrary');
   await page.waitForSelector('.view-head');
   await page.click('[data-action="add-game"]');
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.fill('#game-form [name="name"]', 'Catan');
   assert.equal((await page.locator('#own-copy .own-copy-who').innerText()).replace(/^\S+\s+/, ''), 'Your copy');
   const adaOpt = page.locator('#own-copy label.owner-opt', { hasText: 'Ada' });
   assert.match(await adaOpt.innerText(), /asks them/i);
   await adaOpt.locator('input').check();
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   assert.match(await toast(page), /Catan added to the library\. Asked Ada to confirm\./);
   const owners = async () => (await db.query(`select array_agg(o.person_id order by o.person_id) owners from public.copies c
       join public.copy_owners o on o.copy_id = c.id join public.games g on g.id = c.game_id where g.name = 'Catan' group by c.id`)).rows.map((c) => c.owners);
   assert.deepEqual(await owners(), [['p-ben']], 'his copy; Ada not yet');
   await page.locator('.lib-card', { hasText: 'Catan' }).locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   assert.match(await page.locator('#own-copy label.owner-opt', { hasText: 'Ada' }).innerText(), /asked/i);
-  await page.click('#game-dialog [data-action="close-dialog"]');
+  await page.click('#game-page [data-action="close-game"]');
 
   // Ada says yes, on her page: now it's one box, shared.
   const adas = await as(ada, '?db=test#home');
@@ -423,7 +423,7 @@ test('a shared box: your copy, co-owned with a friend who has joined once they s
   await page.reload();
   await page.waitForSelector('.lib-card');
   await page.locator('.lib-card', { hasText: 'Catan' }).locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   assert.equal(await page.locator('#own-copy label.owner-opt', { hasText: 'Ada' }).locator('input').isDisabled(), true, 'on it: hers to take off');
   assert.deepEqual([...page.errors, ...adas.errors], []);
 });
@@ -432,8 +432,8 @@ test('suggest a game for a friend who has joined: one on BBBGBB, or a new one; t
   const page = await as(ada, '?db=test#library/p-ben');
   await page.waitForSelector('.lib-card');
   await page.click('[data-action="suggest-game"]');
-  await page.waitForSelector('#game-dialog[open]');
-  assert.equal(await page.locator('#game-dialog-title').textContent(), 'Suggest a game for Ben');
+  await page.waitForSelector('#game-page:not([hidden])');
+  assert.equal(await page.locator('#game-title').textContent(), 'Suggest a game for Ben');
   assert.equal(await page.locator('#owner-fieldset').isVisible(), false);
   assert.match(await page.locator('#suggest-note').textContent(), /Ben gets it on their page/);
   assert.equal(await page.locator('#game-save').textContent(), 'Send suggestion');
@@ -445,7 +445,7 @@ test('suggest a game for a friend who has joined: one on BBBGBB, or a new one; t
   assert.match(await toast(page), /Suggested Root for Ben’s library\./);
   // A new one: added to BBBGBB, then suggested.
   await page.click('[data-action="suggest-game"]');
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.fill('#game-form [name="name"]', 'Everdell');
   await page.click('#game-form button[type="submit"]');
   await page.waitForTimeout(600);
@@ -466,10 +466,10 @@ test('suggest a game for a friend who has joined: one on BBBGBB, or a new one; t
   await bens.reload();
   await bens.waitForSelector('.pf-request');
   await request('Wingspan').locator('[data-action="request-change-add"]').click();
-  await bens.waitForSelector('#game-dialog[open]');
-  assert.equal(await bens.locator('#game-dialog-title').textContent(), 'Edit Wingspan');
+  await bens.waitForSelector('#game-page:not([hidden])');
+  assert.equal(await bens.locator('#game-title').textContent(), 'Edit Wingspan');
   assert.equal((await bens.locator('#own-copy .own-copy-who').innerText()).replace(/^\S+\s+/, ''), 'Your copy');
-  await bens.click('#game-dialog [data-action="close-dialog"]');
+  await bens.click('#game-page [data-action="close-game"]');
   assert.equal(Number((await db.query(`select count(*) n from public.games where name = 'Everdell'`)).rows[0].n), 0, 'made just for it, owned by nobody: gone');
   assert.match(await page.reload().then(() => page.waitForSelector('.lib-card')).then(() => page.locator('.lib-grid').innerText()), /Root/, 'in Ben’s library');
   assert.deepEqual([...page.errors, ...bens.errors], []);
@@ -479,7 +479,7 @@ test('Remove from my library: the copy goes from yours; whoever shares it keeps 
   const page = await as(ada, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
   await page.locator('.lib-card', { hasText: 'Wingspan' }).locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   assert.match(await page.locator('#own-copy').innerText(), /Also: Dev’s copy/, 'others’ copies: theirs');
   await page.click('[data-action="remove-from-library"]');
   await page.waitForTimeout(500);
@@ -494,7 +494,7 @@ test('adding a game someone already added: it shows as you type, and adds a copy
   const page = await as(ben, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
   await page.click('[data-action="add-game"]');
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.fill('#game-form [name="name"]', 'p');
   await page.waitForTimeout(400);
   assert.equal(await page.locator('#game-found').isVisible(), false, 'one letter: nothing yet');
@@ -505,7 +505,7 @@ test('adding a game someone already added: it shows as you type, and adds a copy
   await page.waitForSelector('#game-found .gf-row:has-text("Wingspan")');
   assert.match(await page.locator('#game-found .gf-row').innerText(), /Wingspan\s+1–5 players · ~70 min/);
   await page.click('#game-found [data-action="own-game"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Wingspan is in your library now.")'); // (after the reload that follows the dialog)
   assert.equal(Number((await db.query(`select count(*) n from public.games where name = 'Wingspan'`)).rows[0].n), 1, 'the same Wingspan, not a second one');
   await page.selectOption('#lib-sort', 'added');
@@ -719,7 +719,7 @@ test('a game in My games history opens to everything about it: everyone’s plac
 test('back links go where you came from: a friend’s page back to yours; their tournament back to them', async () => {
   const page = await as(ada, '?db=test#home');
   await page.waitForSelector('.pf-head');
-  const back = () => page.locator('.back-link').first();
+  const back = () => page.locator('.back-link:visible').first();
   // Your page → Cleo (from Not joined yet) → back to Not joined yet; from your page → back to your page.
   await go(page, '#notjoined');
   await page.locator('.nj-open', { hasText: 'Cleo' }).click();
@@ -775,13 +775,13 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
 
   // Edit: From the box (its red) is picked; choose a set colour instead. (No keyboard popping up: the name isn't focused.)
   await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   assert.notEqual(await page.evaluate(() => document.activeElement?.name), 'name', 'editing: the name isn’t focused');
   await page.waitForFunction(() => document.querySelector('#color-options .color-label')?.textContent === 'From the box');
   assert.equal(await page.locator('#color-options input[value=""]').isChecked(), true);
   await page.click('#color-options label[title="#1f9e89"]');
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForTimeout(400);
   assert.equal((await db.query(`select color c from public.copies where game_id = 'g-azul'`)).rows[0].c, '#1f9e89');
   assert.equal(await accent('.lib-card[data-accent="g-azul"]'), '#1f9e89');
@@ -791,21 +791,21 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   // Any colour (the rainbow).
   await go(page, '#mylibrary');
   await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.locator('#color-custom').fill('#123456');
   assert.equal(await page.locator('#color-options .color-custom.is-picked').count(), 1);
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForTimeout(400);
   assert.equal((await db.query(`select color c from public.copies where game_id = 'g-azul'`)).rows[0].c, '#123456');
   assert.equal(await accent('.lib-card[data-accent="g-azul"]'), '#123456');
 
   // Back to From the box.
   await page.locator('.lib-card[data-accent="g-azul"] [data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.click('#color-options .color-auto');
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForTimeout(400);
   assert.equal((await db.query(`select color c from public.copies where game_id = 'g-azul'`)).rows[0].c, null);
   assert.equal(await accent('.lib-card[data-accent="g-azul"]'), boxRed);
@@ -831,7 +831,7 @@ test('editing a game: its picture shows whole, at its own shape; a wide one is b
   await page.waitForSelector('.lib-card');
   const shape = async (id) => {
     await page.locator(`.lib-card[data-accent="${id}"] [data-action="edit-game"]`).click();
-    await page.waitForSelector('#game-dialog[open]');
+    await page.waitForSelector('#game-page:not([hidden])');
     await page.waitForFunction(() => document.querySelector('#image-preview img')?.complete);
     await page.waitForTimeout(100);
     const got = await page.evaluate(() => {
@@ -839,7 +839,7 @@ test('editing a game: its picture shows whole, at its own shape; a wide one is b
       const r = img.getBoundingClientRect();
       return { ratio: +(r.width / r.height).toFixed(2), wide: document.querySelector('#image-preview').classList.contains('is-wide'), width: Math.round(r.width) };
     });
-    await page.click('#game-dialog [data-action="close-dialog"]');
+    await page.click('#game-page [data-action="close-game"]');
     return got;
   };
   const wide = await shape('g-azul');
@@ -860,7 +860,7 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   const page = await as(ada, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
   await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   const sections = ['#rules-section', '#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
   for (const sel of sections) assert.equal(await page.locator(sel).getAttribute('open'), null, `${sel}: folded`);
   const counts = await page.locator('#game-form .sum-count').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.dataset.count, el.textContent])));
@@ -887,11 +887,11 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   await page.waitForSelector('.lib-card');
   const open = async () => {
     await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
-    await page.waitForSelector('#game-dialog[open]');
+    await page.waitForSelector('#game-page:not([hidden])');
   };
   const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.name);
   await open();
-  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['rules-section', 'roles-section', 'setup-section', 'ways-section', 'exp-section', 'scenario-section', 'family-section']);
+  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'rules-section', 'ways-section', 'roles-section', 'setup-section', 'exp-section', 'scenario-section']);
   await page.click('#roles-section .plus');
   assert.equal(await focused(), 'role-new');
   await page.keyboard.type('Red');
@@ -911,7 +911,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   await page.click('#exp-section .plus');
   assert.equal(await focused(), 'exp-new');
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   const saved = (await db.query(`select roles, setup, scenario_count from public.games where id = 'g-wing'`)).rows[0];
   assert.deepEqual(saved, { roles: ['Red'], setup: [{ label: 'Map', options: ['Autumn'] }], scenario_count: null });
   // With something there: opened to look at, and no keyboard popping up; and an empty choice left behind isn't saved.

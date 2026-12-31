@@ -34,11 +34,11 @@ const latest = async () => {
 async function rules(page, game, fill) {
   await go(page, '#mylibrary');
   await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) }).locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-dialog[open]');
+  await page.waitForSelector('#game-page:not([hidden])');
   await page.click('#rules-section summary');
   await fill(page.locator('#rules-section'));
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
 }
 
 /** Say that a game scores points, before the site loads. */
@@ -56,7 +56,7 @@ test('points: said once on the game; then everyone has a box for theirs, and the
   assert.equal(await low.isVisible(), true);
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
-  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+  await page.waitForSelector('#game-page', { state: 'hidden' });
   assert.deepEqual((await db.query(`select scores_points, low_wins from public.games where id = 'g-azul'`)).rows, [{ scores_points: true, low_wins: false }]);
   await record(page, 'Azul', []); // still with Ben and Cleo
   assert.equal(await page.locator('.points-in').count(), 3);

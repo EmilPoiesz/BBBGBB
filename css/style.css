@@ -596,7 +596,29 @@ legend { padding: 0 .4rem; }
 .cards-pic svg { width: 88%; height: 88%; display: block; }
 .lib-kind { margin: -.4rem 0 1.25rem; }
 .seg em { font-style: normal; font-weight: 600; opacity: .6; margin-left: .15rem; }
-/* Add/edit game dialog: show the fields for the kind of game */
+/* A game's form, a page of its own: what the game is beside how it's played and recorded, and this copy; one below the other on a phone */
+.game-form { display: flex; flex-direction: column; gap: 1.25rem; } /* (not a grid: the save bar couldn't stay in view) */
+.form-cols, .form-main { display: grid; gap: 1.25rem; align-content: start; }
+.form-part { min-width: 0; padding: 1.1rem 1.2rem 1.25rem; display: grid; gap: 1.1rem; align-content: start; }
+.form-votes { display: grid; gap: .75rem; }
+.form-votes:not(:has(> :not([hidden]))), .copy-part:not(:has(> :not([hidden]))) { display: none; }
+/* Saving is always at hand */
+.form-save { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem .75rem; margin: -.5rem -.35rem 0; padding: .9rem .35rem .8rem; background: linear-gradient(transparent, var(--bg) .9rem); }
+.form-save .form-error { flex: 1 1 14rem; }
+body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
+@media (min-width: 900px) {
+  .form-cols { grid-template: 'game main' auto 'copy main' 1fr / 21.5rem minmax(0, 1fr); }
+  .part-game { grid-area: game; }
+  .form-main { grid-area: main; }
+  .copy-part { grid-area: copy; align-self: start; }
+  .part-game .form-grid.three { align-items: end; }
+  .form-main .plus-section > summary { font-size: 1rem; }
+  .form-main .plus-list { gap: .4rem; }
+}
+/* Side by side when there's room */
+.form-main .setup-list { grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); align-items: start; }
+.form-main .exp-list:not(.setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
+/* The fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
 #game-form:not([data-kind="cards"]) .cards-only { display: none; }
 /* Just what a game is (not a copy of it), or one suggested to a friend: no copy to note things on */
@@ -619,7 +641,7 @@ legend { padding: 0 .4rem; }
 .copy-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
 .copy-list li { display: flex; align-items: center; gap: .5rem; }
 .copy-list li > span:last-child { min-width: 0; }
-/* Game dialog: which owners share a copy */
+/* A game's form: which owners share a copy */
 .copy-options { display: grid; gap: .4rem; margin-top: .75rem; padding: .65rem .75rem; border: 2px dashed var(--ink); border-radius: 12px; background: var(--paper-2); }
 .copy-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; margin: 0; }
 .copy-head .exp-label { margin: 0; }
@@ -666,7 +688,7 @@ legend { padding: 0 .4rem; }
 .gb-more .game-board { margin-top: .5rem; }
 .gb-none { margin: 0; font-size: .85rem; color: var(--muted); }
 
-/* Add/edit game dialog */
+/* A game's form: its picture */
 .image-picker { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: .85rem; align-items: start; }
 .image-preview {
   aspect-ratio: 1;
@@ -691,10 +713,10 @@ legend { padding: 0 .4rem; }
 .btn-row.tight { gap: .4rem; }
 .image-credit { margin: .35rem 0 0; font-size: .7rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
 .image-credit:empty { display: none; }
-/* No copy of yours in the dialog: nowhere to put a picture */
+/* Not about a copy of yours: nowhere to put a picture */
 #game-form[data-pictures="none"] .own-pic { display: none; }
 
-/* Picture search inside the add/edit game dialog */
+/* Finding a picture, inside the form */
 .picture-search {
   display: grid;
   gap: .6rem;
@@ -806,7 +828,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 #expansion-picker:empty { display: none; }
 #setup-picker:not(:empty) + #expansion-picker > .box-more { margin-top: -.35rem; } /* goes with the lists above it */
 #boxes-needed:empty { display: none; }
-/* In the game dialog: each expansion folded, its picture in front; and on the lists of roles and options, whose they are */
+/* In the game's form: each expansion folded, its picture in front; and on the lists of roles and options, whose they are */
 .box-item + .box-item { border-top: 1px dashed var(--line-soft); }
 .box-item > summary { display: flex; align-items: center; gap: .55rem; padding: .3rem 0; list-style: none; cursor: pointer; font-size: .9rem; }
 .box-item > summary::-webkit-details-marker { display: none; }
@@ -840,7 +862,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-choice .from-boxes { padding-left: .9rem; }
 .box-adds .link-btn { font-size: .88rem; }
 .box-adds { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; }
-/* Things to add in the game dialog: a small + in front of each heading (a − while it's open), and slim fields under it */
+/* Things to add in the game's form: a small + in front of each heading (a − while it's open), and slim fields under it */
 .plus-list { display: grid; gap: .15rem; }
 .plus-section > summary { display: flex; align-items: center; gap: .5rem; min-height: 2rem; list-style: none; cursor: pointer; font-weight: 700; font-size: .9rem; }
 .plus-section > summary::-webkit-details-marker { display: none; }
@@ -907,7 +929,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pick-many .owner-opt:has(input:checked) { box-shadow: none; }
 .pick-many .owner-opt:has(input:disabled) { opacity: .45; cursor: default; }
 .pick-many .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
-/* Pictures of what you pick: tiles to tap; and in the game dialog a small square in front of each name */
+/* Pictures of what you pick: tiles to tap; and in the game's form a small square in front of each name */
 .pic { flex: none; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; overflow: hidden; border-radius: 6px; background: #fff; }
 .pic .lib-fallback { font-size: .7rem; }
 .pic-name { display: inline-flex; align-items: center; gap: .35rem; margin-right: .5rem; }
@@ -1399,10 +1421,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
 /* The game dialog for one library: whose copy, who co-owns it; a suggestion's note */
-#game-dialog-title:focus { outline: none; }
+#game-title:focus { outline: none; }
 .copy-part { display: grid; gap: inherit; }
-.part-head { margin: .4rem 0 0; padding-top: .9rem; border-top: 2px dashed var(--ink); font-family: var(--font-display); }
-.part-head em { font-family: var(--font-body, inherit); font-style: normal; font-size: .85rem; color: var(--muted); }
+.part-head p { margin: .15rem 0 0; }
 #vote-note p { margin: 0; }
 #vote-note .rq-changes + p { margin-top: .5rem; }
 #vote-note .rq-changes { margin-bottom: 0; }
