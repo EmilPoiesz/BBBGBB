@@ -357,7 +357,7 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   const homeland = page.locator('.box-item', { has: page.locator('strong', { hasText: /^Homeland$/ }) });
   assert.equal(await homeland.locator('summary small').textContent(), 'New: 3 factions, 3 vagabond characters, 12 knave captains, 2 maps, 3 landmarks, 1 dominance');
   await homeland.locator('> summary').click();
-  assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.parentElement.querySelector(':scope > * > [data-choice-field="label"]')?.value ?? el.previousElementSibling.textContent)), ['Faction', 'Vagabond character', 'Captains', 'Map', 'Landmarks', 'Dominance']);
+  assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.parentElement.querySelector(':scope > * > [data-choice-field="label"]')?.value ?? el.previousElementSibling.textContent)), ['Faction', 'Captains', 'Vagabond character', 'Map', 'Landmarks', 'Dominance']);
   assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else', '+ restriction']);
   const links = await page.locator('.box-item').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('[data-action="box-restriction"]')].map((x) => x.textContent).join(' ')));
   assert.deepEqual([...new Set(links)], ['+ restriction'], 'the same on every expansion');

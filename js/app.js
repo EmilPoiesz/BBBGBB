@@ -5876,14 +5876,16 @@ function picksFollow() {
       was?.remove();
       if (typing) (li && typing.matches('.choice-for') ? div.querySelector('.setup-label') : typing).focus(); // (who it's for is said now)
     }
-    if (!li) continue;
-    const what = oneOf(div.querySelector('.setup-label').value.trim());
-    const pick = Number(div.querySelector('.choice-pick input[type="number"]').value) || 1;
-    const n = optionsOf(div).filter(nameInRow).length;
-    const text = !what ? 'Picks something' : n ? `Picks ${pick} of ${plural(n, what)}` : `Picks ${plural(pick, what)}`;
-    const summary = div.previousElementSibling;
-    if (summary.textContent !== text) summary.textContent = text;
+    const summary = li && div.previousElementSibling;
+    if (li && summary.textContent !== picksText(div)) summary.textContent = picksText(div);
   }
+}
+/** The line it's folded behind. */
+function picksText(div) {
+  const what = oneOf(div.querySelector('.setup-label').value.trim());
+  const pick = Number(div.querySelector(CHOICE_FIELDS.pick).value) || 1;
+  const n = optionsOf(div).filter(nameInRow).length;
+  return !what ? 'Picks something' : n ? `Picks ${pick} of ${plural(n, what)}` : `Picks ${plural(pick, what)}`;
 }
 /** The options of the choices on a list, the same way; of: which choice's, choice: its card, is: what they are ("map"), single: just one of
  * them is picked. A way to win comes first, as something itself. */
@@ -6223,7 +6225,14 @@ function boxAddsText(box) {
 }
 /** Under its name: what it adds; a new one, with nothing filled in yet, says where to do that. */
 const boxLineText = (b) => boxAddsText(b) || (b.type || b.image ? '' : `Tap for ${ownPictures ? 'its picture and ' : ''}what it adds`);
+const openPicks = new Set(); // what roles pick (its card's number) that's unfolded there
+function openPicksOf(choice) {
+  openPicks.add(choice);
+  const fold = document.querySelector(`#box-list .row-picks[data-picks="${choice}"]`);
+  if (fold) fold.open = true;
+}
 function renderBoxes() {
+  for (const fold of document.querySelectorAll('#box-list .row-picks')) openPicks[fold.open ? 'add' : 'delete'](fold.dataset.picks);
   const panel = $('#picture-search'); // it may be open inside one: put it back first
   if ($('#box-list').contains(panel)) {
     closePictureSearch();
@@ -6256,8 +6265,8 @@ function renderBoxes() {
     const name = (say) => `<input ${at('label')} value="${esc(now('label').value)}" maxlength="30" autocomplete="off" aria-label="${say}">`;
     const remove = `<button type="button" class="icon-btn" data-action="box-choice-remove" data-choice="${choice}" aria-label="Remove ${esc(l.title)}">✕</button>`;
     return l.forRole
-      ? `<div class="setup-head"><select class="choice-for" ${at('for')} aria-label="Who picks it"></select>${remove}</div>
-          <div class="setup-head choice-pick"><span>picks</span><input type="number" ${at('pick')} min="1" max="20" value="${esc(now('pick').value)}" inputmode="numeric" aria-label="How many">${name('What they pick')}</div>`
+      ? `<div class="setup-head choice-who"><select class="choice-for" ${at('for')} aria-label="Who picks it"></select></div>
+          <div class="setup-head choice-pick"><span>picks</span><input type="number" ${at('pick')} min="1" max="20" value="${esc(now('pick').value)}" inputmode="numeric" aria-label="How many">${name('What they pick')}${remove}</div>`
       : `<div class="setup-head">${name('Setup choice name')}${remove}</div>
           <label class="setup-several"><input type="checkbox" ${at('several')} ${now('several').checked ? 'checked' : ''}><span>More than one per game</span></label>`;
   };
@@ -6277,18 +6286,27 @@ function renderBoxes() {
     const own = rows.filter((x) => x.name && x.box === b.id);
     return rows.some((x) => x.name && own.some((o) => canMeet(o, x))) ? '<button type="button" class="link-btn" data-action="box-restriction">+ restriction</button>' : '';
   };
-  // What it adds, to change right there: each row stands for the one on the list of roles or options (data-box-row).
+  // What it adds, to change right there: each row stands for the one on the list of roles or options (data-box-row). What a role of its own
+  // picks is under that one, folded, as it is on the game's own list (picksFollow).
   const addsHTML = (b) => {
+    const roleOf = (l) => l.forRole && l.from === b.id && l.div.querySelector('.choice-for').value;
+    const its = rowsFrom(lists[0], b.id).map(({ li }) => li.dataset.row);
+    const picksHTML = (row) =>
+      lists
+        .filter((l) => roleOf(l) === row)
+        .map((l) => `<details class="row-picks" data-picks="${l.div.dataset.choice}" ${openPicks.has(l.div.dataset.choice) ? 'open' : ''}><summary>${esc(picksText(l.div))}</summary>${listHTML(l, rowsFrom(l, b.id))}</details>`)
+        .join('');
+    const listHTML = (l, mine) => {
+      const list = `<ul class="exp-list">${mine
+        .map(({ li, name }) => `<li>${hasPictures(l.list) ? rowPicHTML(li.dataset.row, name, rowPicture(li)) : ''}<input data-box-row="${li.dataset.row}" value="${esc(name)}" maxlength="60" autocomplete="off" aria-label="${esc(l.title)} from ${esc(b.name)}"><button type="button" class="icon-btn" data-action="box-row-remove" aria-label="Remove ${esc(name)}">✕</button>${l.kind ? '' : picksHTML(li.dataset.row)}</li>`)
+        .join('')}</ul>`;
+      const set = l.forRole ? l.from === b.id : l.from !== undefined;
+      return set ? `<div class="box-choice">${choiceHTML(l)}${list}</div>` : `<p class="exp-label">${esc(l.title)}</p>${list}`;
+    };
     const rows = lists
       .map((l) => [l, rowsFrom(l, b.id)])
-      .filter(([l, mine]) => mine.length || (l.forRole && l.from === b.id))
-      .map(([l, mine]) => {
-        const list = `<ul class="exp-list">${mine
-          .map(({ li, name }) => `<li>${hasPictures(l.list) ? rowPicHTML(li.dataset.row, name, rowPicture(li)) : ''}<input data-box-row="${li.dataset.row}" value="${esc(name)}" maxlength="60" autocomplete="off" aria-label="${esc(l.title)} from ${esc(b.name)}"><button type="button" class="icon-btn" data-action="box-row-remove" aria-label="Remove ${esc(name)}">✕</button></li>`)
-          .join('')}</ul>`;
-        const set = l.forRole ? l.from === b.id : l.from !== undefined;
-        return set ? `<div class="box-choice">${choiceHTML(l)}${list}</div>` : `<p class="exp-label">${esc(l.title)}</p>${list}`;
-      })
+      .filter(([l, mine]) => (mine.length || (l.forRole && l.from === b.id)) && !its.includes(roleOf(l)))
+      .map(([l, mine]) => listHTML(l, mine))
       .join('');
     const restrict = restrictHTML(b);
     const adds = (links) => (links ? `<p class="box-adds"><span class="exp-label">Adds</span> ${links}</p>` : '');
@@ -6422,6 +6440,7 @@ function addToBox(input) {
       const choice = addSetupChoice(who ? { for: nameInRow(who) } : {});
       choice.dataset.forBoxes = box;
       choice.querySelector('.setup-label').value = name;
+      openPicksOf(choice.dataset.choice);
     }
     renderBoxes();
     formTouched();
@@ -6435,6 +6454,7 @@ function addToBox(input) {
     if (other) return toast(`${there.name} comes with ${other.name}.`, 'error');
     there.li.dataset.box = box;
   } else addListRow({ list: list.list, what: kind ? 'option' : 'role' }, name, '', box);
+  if (list.forRole) openPicksOf(list.div.dataset.choice); // to see it there
   renderBoxes();
   formTouched();
   typeNew(newInBox(box, kind)); // maybe one more
@@ -6539,6 +6559,10 @@ $('#box-list').addEventListener('change', async (e) => {
   if (!box) return;
   if ('boxType' in t.dataset) {
     return setBoxType(id, t.value);
+  } else if (t.dataset.choiceField === 'for') {
+    openPicksOf(t.dataset.choice); // it's under who that is now, with its name in hand
+    renderBoxes();
+    $(`#box-list [data-choice="${t.dataset.choice}"][data-choice-field="label"]`).focus();
   } else if (t.dataset.choiceField || t.dataset.boxField === 'name') {
     redrawBoxes(); // it's called something else everywhere
   } else if (t.dataset.boxField === 'players' || t.dataset.boxRow) {

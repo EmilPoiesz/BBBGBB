@@ -952,7 +952,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .row-picks { flex: 1 0 100%; min-width: 0; }
 .row-picks > summary { width: fit-content; padding: .1rem 0 .15rem .15rem; font-size: .82rem; font-weight: 700; color: var(--blue); cursor: pointer; }
 .row-pic ~ .row-picks > summary { margin-left: 2.3rem; }
-.row-picks > .setup-choice { margin: .15rem 0 .4rem; }
+.row-picks > :is(.setup-choice, .box-choice) { margin: .15rem 0 .4rem; }
 .row-picks .choice-who { display: none; } /* it's under them */
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
