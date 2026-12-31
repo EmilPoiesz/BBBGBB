@@ -19,7 +19,7 @@ test('search: every board game by name, from 2 letters; what it is, never who ow
   assert.equal((await db.loadAll(zoe)).games.some((g) => g.id === 'g-azul'), false, 'Zoe doesn’t see Azul (yet)');
   assert.deepEqual(await search(zoe, 'a'), []);
   const [azul] = await search(zoe, 'azu');
-  assert.deepEqual(Object.keys(azul).sort(), ['coop', 'family', 'id', 'image', 'image_credit', 'max_players', 'min_players', 'name', 'owners', 'play_time']);
+  assert.deepEqual(Object.keys(azul).sort(), ['coop', 'family', 'id', 'max_players', 'min_players', 'name', 'owners', 'play_time']);
   assert.deepEqual([azul.id, azul.min_players, azul.max_players, azul.play_time, azul.owners], ['g-azul', 2, 4, 40, 2]);
   assert.deepEqual(await search(zoe, 'amerik'), [], 'card games aren’t anyone’s');
   await assert.rejects(search(null, 'azul'), /permission denied/);

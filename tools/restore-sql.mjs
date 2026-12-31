@@ -32,6 +32,9 @@ ${[...ALL_TABLES].reverse().map((t) => `delete from public.${t};`).join('\n')}
 ${ALL_TABLES.map(fill).join('\n')}
 
 ${NUMBERED.map((t) => `select setval(pg_get_serial_sequence('public.${t}', 'id'), coalesce((select max(id) from public.${t}), 0) + 1, false);`).join('\n')}
+
+-- A backup from before pictures were each player's own (20261231000028_own_pictures.sql): off the games, as it did.
+select app_private.pictures_to_copies();
 commit;
 
 select (select count(*) from public.people) as players, (select count(*) from public.plays) as recorded_games,

@@ -46,7 +46,10 @@ test('restore: every table comes back exactly, versions and change log included'
     await a.value(ada, 'select public.propose_change($1, $2)', ['g-azul', JSON.stringify({ max_players: max })]);
     if (max === 6) await a.value(ben, `select public.vote_change((select max(id) from (select (c ->> 'id')::bigint id from jsonb_array_elements(public.load_all() -> 'game_changes') c) x), true)`);
   }
+  const picture = { image: 'data:image/png;base64,AA', credit: 'Me' };
+  await a.as(ada, `select public.save_with_pictures('[]', 'a picture', null, $1)`, [JSON.stringify({ 'g-azul': { game: picture } })]);
   const before = await dump(a);
+  assert.deepEqual(before.copy_pictures.map(({ what, image, credit }) => ({ what, image, credit })), [{ what: 'game', ...picture }]);
   assert.deepEqual([before.game_changes.map((c) => c.status), before.game_change_people.length], [['live', 'voting'], 3]);
   assert.equal(before.plays.find((p) => p.id === 'r-1').version, 2);
   assert.equal(before.favorites.length, 1, 'favorites are in the backup');

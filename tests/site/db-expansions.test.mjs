@@ -2,7 +2,7 @@
 // adds, the ones in your box, and recording a game with them (supabase/migrations/20261231000021_expansion_boxes.sql).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, ada, ben, as } from '../helpers/site-db.mjs';
+import { db, ada, ben, as, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
 import { addPlayer, go, overflow, toast } from '../helpers/site.mjs';
 
 const BOXES = [
@@ -24,6 +24,9 @@ async function root(boxes, { ada: hers = [], cleo = [] } = {}) {
   }
 }
 const game = async (id = 'g-root') => (await db.query('select * from public.games where id = $1', [id])).rows[0];
+/** The pictures of a game on anyone's copy: { 'name:Thief': image }. */
+const pictures = async (id) =>
+  Object.fromEntries((await db.query('select p.what, p.image from public.copy_pictures p join public.copies c on c.id = p.copy_id where c.game_id = $1 order by p.what', [id])).rows.map((r) => [r.what, r.image]));
 const flat = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 const card = (page, name = 'Root') => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) });
 const box = (page, name) => page.locator('.box-item', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
@@ -98,8 +101,7 @@ test('editing a game: each expansion with its picture and what it adds, one open
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   const saved = await game();
-  assert.match(saved.boxes[0].image, /^data:image\/jpeg;base64,/);
-  delete saved.boxes[0].image;
+  assert.match((await pictures('g-root'))[`box:${saved.boxes[0].id}`], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
   assert.deepEqual(saved.boxes.map(({ id, ...b }) => b), [
     { name: 'Riverfolk', roles: ['Riverfolk Company', 'Lizards'], players: 6 },
     { name: 'Underworld', roles: ['Underground Duchy', 'Corvid Conspiracy'], setup: { Map: ['Lake'] } },
@@ -613,16 +615,16 @@ test('pictures of factions and characters: a square in front of each name, to fi
   await page.waitForSelector('#picture-home #picture-search', { state: 'attached' });
   await page.click('#game-save');
   await page.waitForSelector('#game-dialog', { state: 'hidden' });
-  const { pictures } = await game();
-  assert.deepEqual(Object.keys(pictures).sort(), ['Eyrie Dynasties', 'Thief']);
-  assert.match(pictures.Thief.image, /^data:image\/jpeg;base64,/);
+  const saved = await pictures('g-root');
+  assert.deepEqual(Object.keys(saved), ['name:Eyrie Dynasties', 'name:Thief']);
+  assert.match(saved['name:Thief'], /^data:image\/jpeg;base64,/);
   assert.deepEqual(page.errors, []);
 });
 
 test('recording with pictures: tiles that unfold and fold away again; the captains too; without any it’s a list', async () => {
   await vagabonds(['Homeland']);
   const image = `data:image/png;base64,${PNG.toString('base64')}`;
-  await db.query(`update public.games set pictures = $1 where id = 'g-root'`, [JSON.stringify({ Eyrie: { image }, Vagabond: { image }, Knaves: { image }, Thief: { image } })]);
+  await givePictures(ada, 'g-root', { 'name:Eyrie': image, 'name:Vagabond': image, 'name:Knaves': image, 'name:Thief': image });
   page = await as(ada, '?db=test#record');
   await page.selectOption('#record-game', 'g-root');
   await onlyAdaAndBen(page);
@@ -1011,4 +1013,167 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   assert.equal((await game()).boxes[0].name, 'The Riverfolk');
   assert.deepEqual([...(await his())].sort(), ['Homeland', 'The Riverfolk']);
   assert.deepEqual([await overflow(page), await overflow(hers), ...page.errors, ...hers.errors], [0, 0]);
+});
+
+/* ---------- Your pictures ---------- */
+/** Wikimedia Commons and Openverse, answered here. asked: the addresses looked up. */
+async function finder(page, { photos = true } = {}) {
+  const asked = [];
+  const open = { 'Access-Control-Allow-Origin': '*' };
+  await page.context().route(/commons\.wikimedia\.org|api\.openverse\.org|upload\.example/, (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url);
+    if (url.host === 'upload.example') return route.fulfill({ contentType: 'image/png', headers: open, body: PNG });
+    if (!photos) return route.fulfill({ status: 503, headers: open, body: '' });
+    if (url.host === 'api.openverse.org') {
+      const photo = (title, license) => ({ title, license, license_version: '2.0', creator: 'Kim', thumbnail: `https://upload.example/${license}.png` });
+      return route.fulfill({ headers: open, json: { results: [photo('Free one', 'by'), photo('Not for sale', 'by-nc')] } });
+    }
+    const info = { thumburl: 'https://upload.example/commons.png', extmetadata: { Artist: { value: '<a href="//x.test">Kim <b>K</b></a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } };
+    return route.fulfill({ headers: open, json: { query: { pages: { 7: { index: 1, title: 'File:Root on the table.jpg', imageinfo: [info] } } } } });
+  });
+  return asked;
+}
+const edit = async (page) => {
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+};
+const saveGame = async (page) => {
+  await page.click('#game-save');
+  await page.waitForSelector('#game-dialog', { state: 'hidden' });
+};
+const accent = (page) => card(page).evaluate((el) => el.style.getPropertyValue('--accent'));
+
+test('finding a picture: only free photos, with who made them; it’s on your card, in its colour, and others keep the initials and set colour', async () => {
+  await root(BOXES, { ada: ['Riverfolk'] });
+  await db.value(ben.id, `select public.own_game('g-root')`);
+  page = await as(ada, '?db=test#mylibrary');
+  const setColour = await accent(page);
+  assert.equal(await card(page).locator('.lib-thumb').innerText(), 'Ro');
+  const asked = await finder(page);
+  await edit(page);
+  assert.match(await page.locator('#picture-label').innerText(), /only you see it/);
+  await page.click('[data-action="find-pictures"]');
+  await page.waitForSelector('.ps-item');
+  assert.deepEqual(await page.locator('.ps-item').evaluateAll((all) => all.map((el) => el.title)), [
+    '“Root on the table” by Kim K (CC BY-SA 4.0, Wikimedia Commons)', '“Free one” by Kim (CC BY 2.0)',
+  ], 'only what’s free for anything');
+  assert.ok(asked.some((u) => u.searchParams.get('license_type') === 'commercial,modification') && !asked.some((u) => u.host.includes('wikipedia')));
+  assert.equal(await overflow(page), 0);
+  await page.locator('.ps-item').first().click();
+  await page.waitForSelector('#image-preview img');
+  assert.match(await page.locator('#image-credit').textContent(), /by Kim K \(CC BY-SA 4\.0/);
+  // And one for Riverfolk, and for a faction.
+  await page.click('#exp-section > summary');
+  await open(page, 'Riverfolk');
+  await box(page, 'Riverfolk').locator('[data-action="box-find"]').click();
+  await page.locator('.box-search .ps-item').first().click();
+  await page.waitForFunction(() => document.querySelector('.box-item[open] .box-thumb img'));
+  await page.click('#roles-section > summary');
+  await page.locator('#role-list .row-pic[aria-label="Picture of Marquise de Cat"]').click();
+  await page.click('[data-action="row-picture-find"]');
+  await page.locator('#pic-dialog .ps-item').first().click();
+  await page.waitForSelector('#pic-dialog', { state: 'hidden' });
+  // Then a photo of her own instead, all red: that's the card's colour too.
+  const red = await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 200, height: 200 });
+    const x = c.getContext('2d');
+    x.fillStyle = '#c81e28';
+    x.fillRect(0, 0, 200, 200);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.setInputFiles('#image-file', { name: 'red.png', mimeType: 'image/png', buffer: Buffer.from(red, 'base64') });
+  await page.waitForFunction(() => document.querySelector('#color-options .color-label').textContent === 'From the box');
+  await saveGame(page);
+  assert.equal((await game()).image, null);
+  assert.deepEqual(Object.keys(await pictures('g-root')), ['box:xr', 'game', 'name:Marquise de Cat']);
+  await page.waitForFunction((was) => ![...document.querySelectorAll('.lib-card')].some((el) => el.style.getPropertyValue('--accent') === was && el.innerText.includes('Root')), setColour);
+  const [r, g, b] = (await accent(page)).match(/\w\w/g).map((x) => parseInt(x, 16));
+  assert.ok(r > 170 && g < 70 && b < 80, `red, like her photo: ${r} ${g} ${b}`);
+  assert.equal(await card(page).locator('.lib-thumb img').count(), 1);
+  assert.deepEqual(page.errors, []);
+  // Ben has Root too: its initials, on the set colour; and when recording, the factions by name.
+  page = await as(ben, '?db=test#mylibrary');
+  assert.equal(await card(page).locator('.lib-thumb').innerText(), 'Ro');
+  assert.equal(await accent(page), setColour);
+  assert.equal((await page.content()).includes('data:image/jpeg'), false);
+  await page.goto(page.url().replace('#mylibrary', '#record'));
+  await page.selectOption('#record-game', 'g-root');
+  assert.equal(await page.locator('#place-grid .role-slot').first().locator('select').count(), 1);
+  assert.equal(await page.locator('#place-grid .tile').count(), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a game that isn’t yours has nowhere to put a picture; and no photos to reach says so', async () => {
+  await root(BOXES);
+  await adminVotesToo();
+  await db.value(ben.id, `select public.own_game('g-root')`);
+  await db.value(ada.id, `select public.leave_copy('g-root')`);
+  page = await as(ada, '?db=test#library');
+  await card(page).locator('[data-action="edit-game"], [data-action="suggest-change"]').first().click();
+  await page.waitForSelector('#game-dialog[open]');
+  await page.click('#roles-section > summary');
+  await page.click('#exp-section > summary');
+  await open(page, 'Riverfolk');
+  for (const sel of ['#picture-label', '#image-preview', '[data-action="find-pictures"]', '[data-action="box-find"]', '#roles-section .row-pic', '#box-list .row-pic']) {
+    assert.equal(await page.locator(sel).first().isVisible(), false, sel);
+  }
+  assert.deepEqual(page.errors, []);
+  await db.value(ada.id, `select public.own_game('g-root')`);
+  page = await as(ada, '?db=test#mylibrary');
+  await finder(page, { photos: false });
+  await edit(page);
+  await page.click('[data-action="find-pictures"]');
+  await page.waitForFunction(() => document.querySelector('#picture-status').textContent.startsWith('Couldn’t reach the photo search'));
+});
+
+test('a new name that goes to a vote: your picture is there before and after', async () => {
+  await root(BOXES);
+  await adminVotesToo();
+  await db.value(ben.id, `select public.own_game('g-root')`);
+  const image = `data:image/png;base64,${PNG.toString('base64')}`;
+  await givePictures(ada, 'g-root', { 'name:Eyrie': image, 'box:xr': image });
+  page = await as(ada, '?db=test#mylibrary');
+  await edit(page);
+  await page.click('#roles-section > summary');
+  await page.locator('#role-list input[data-original="Eyrie"]').fill('Eyrie Dynasties');
+  await page.click('#exp-section > summary');
+  await open(page, 'Riverfolk');
+  await box(page, 'Riverfolk').locator('[data-box-field="name"]').fill('The Riverfolk');
+  await saveGame(page);
+  assert.match(await toast(page), /goes to a vote/);
+  assert.deepEqual(Object.keys(await pictures('g-root')), ['box:xr', 'name:Eyrie', 'name:Eyrie Dynasties']);
+  const { id, changes } = (await db.query('select id, changes from public.game_changes')).rows[0];
+  assert.equal(JSON.stringify(changes).includes('base64'), false, 'nobody is shown it');
+  // Ben agrees: she still has both pictures, under the new names.
+  assert.equal(await db.value(ben.id, 'select public.vote_change($1, true)', [id]), 'live');
+  page = await as(ada, '?db=test#mylibrary');
+  await edit(page);
+  await page.click('#roles-section > summary');
+  await page.click('#exp-section > summary');
+  assert.equal(await page.locator('#role-list .row-pic[aria-label="Picture of Eyrie Dynasties"] img').count(), 1);
+  assert.equal(await box(page, 'The Riverfolk').locator('.box-thumb img').count(), 1);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a new game with a photo of your own, and taking it off again', async () => {
+  page = await as(ada, '?db=test#mylibrary');
+  await page.locator('[data-action="add-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  await page.fill('#game-form [name="name"]', 'Everdell');
+  await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
+  await page.waitForSelector('#image-preview img');
+  await saveGame(page);
+  const { id, image } = (await db.query(`select id, image from public.games where name = 'Everdell'`)).rows[0];
+  assert.equal(image, null);
+  assert.match((await pictures(id)).game, /^data:image\/jpeg;base64,/);
+  const everdell = page.locator('.lib-card', { hasText: 'Everdell' });
+  assert.equal(await everdell.locator('.lib-thumb img').count(), 1);
+  await everdell.locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-dialog[open]');
+  await page.locator('[data-action="clear-image"]').first().click();
+  await saveGame(page);
+  assert.deepEqual(await pictures(id), {});
+  assert.equal(await everdell.locator('.lib-thumb img').count(), 0);
+  assert.deepEqual(page.errors, []);
 });

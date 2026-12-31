@@ -1,7 +1,7 @@
 // The site on the shared database (?db=test), answered by a local database. Your page and friends’ pages: libraries, favorites, friends, My games history, + New and your lists.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows, adminVotesToo } from '../helpers/site-db.mjs';
+import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
 import { openPage, go, overflow, toast, recordGame, friendNames } from '../helpers/site.mjs';
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
@@ -67,7 +67,7 @@ test('My games history, closed: your place on the corner of the game’s box, wh
     };
     return { 'g-azul': make([0, 50, 200, 100]), 'g-pairs': make([0, 0, 200, 200]) }; // Azul: a wide box on a white square
   });
-  for (const [id, image] of Object.entries(pictures)) await db.query('update public.games set image = $1 where id = $2', [image, id]);
+  for (const [id, image] of Object.entries(pictures)) await givePictures(ada, id, { game: image });
   await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-fourth', 'grp-bbbgbb', 'g-azul', '2026-12-26')`);
   await db.query(`insert into public.results (play_id, person_id, rank) values ('r-fourth', 'p-ben', 1), ('r-fourth', 'p-cleo', 2), ('r-fourth', 'p-dev', 3), ('r-fourth', 'p-ada', 4)`);
   await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-cards', 'grp-bbbgbb', 'g-cards', '2026-12-25')`);
@@ -589,8 +589,8 @@ test('box pictures show whole and at their own shape: white margins trimmed, the
     };
     return [make(200, 200, [0, 50, 200, 100]), make(100, 200, [0, 0, 100, 200])]; // a wide box on a white square; a tall box
   });
-  await db.query(`update public.games set image = $1 where id = 'g-azul'`, [banded]);
-  await db.query(`update public.games set image = $1 where id = 'g-root'`, [tall]);
+  await givePictures(ada, 'g-azul', { game: banded });
+  await givePictures(ada, 'g-root', { game: tall });
   await page.reload();
   await page.waitForFunction(() => {
     const imgs = [...document.querySelectorAll('.lib-img')];
@@ -769,7 +769,7 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
     x.fillRect(20, 30, 20, 10); // a white title on it
     return c.toDataURL('image/png');
   });
-  await db.query(`update public.games set image = $1 where id = 'g-azul'`, [red]);
+  await givePictures(ada, 'g-azul', { game: red });
   await page.reload();
   await page.waitForSelector('.lib-card');
   const accent = (sel) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue('--accent').trim());
@@ -831,8 +831,8 @@ test('editing a game: its picture shows whole, at its own shape; a wide one is b
     x.fillRect(0, 0, w, h);
     return c.toDataURL('image/png');
   }, [w, h]);
-  await db.query(`update public.games set image = $1 where id = 'g-azul'`, [await pic(240, 120)]);
-  await db.query(`update public.games set image = $1 where id = 'g-wing'`, [await pic(100, 170)]);
+  await givePictures(ada, 'g-azul', { game: await pic(240, 120) });
+  await givePictures(ada, 'g-wing', { game: await pic(100, 170) });
   await page.reload();
   await page.waitForSelector('.lib-card');
   const shape = async (id) => {

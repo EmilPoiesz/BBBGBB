@@ -138,9 +138,11 @@ async function loadOnce({ asPlayer = false } = {}) {
   return data;
 }
 
-/** Save a list of changes (see dbshape.changesFor) in one go, with a summary for the change log. */
-export async function applyChanges(ops, summary, groupId) {
-  const { error } = await client.rpc('apply_changes', { p_ops: ops, p_summary: summary, p_group: groupId });
+/** Save a list of changes (see dbshape.changesFor) in one go, with a summary for the change log; and with them your own
+ * pictures (see dbshape.pictureChanges), if any changed. Those aren't in the log. */
+export async function applyChanges(ops, summary, groupId, pictures = null) {
+  const changes = { p_ops: ops, p_summary: summary, p_group: groupId };
+  const { error } = pictures ? await client.rpc('save_with_pictures', { ...changes, p_pictures: pictures }) : await client.rpc('apply_changes', changes);
   if (error) throw failure(error, 'save');
 }
 

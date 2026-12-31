@@ -13,8 +13,8 @@ export const TABLES = {
   games: {
     id: 'text', name: 'text', kind: 'text', family: 'text', min_players: 'int', max_players: 'int', play_time: 'int',
     decks: 'int', jokers: 'bool', coop: 'bool', team_size: 'int', winner_only: 'bool', sides: 'text[]', can_lose: 'bool', no_turns: 'bool', scores_points: 'bool', low_wins: 'bool', scenario_label: 'text',
-    scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb', pictures: 'jsonb',
-    expansions: 'text[]', image: 'text', image_credit: 'text', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
+    scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb',
+    expansions: 'text[]', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
   copies: { id: 'text', game_id: 'text', expansions: 'text[]', notes: 'text', color: 'text', house_rules: 'jsonb', created_at: 'timestamptz' },
   copy_owners: { copy_id: 'text', person_id: 'text', created_at: 'timestamptz' },
@@ -35,11 +35,11 @@ export const TABLES = {
 const GAME_COLUMNS = {
   name: 'name', family: 'family', minPlayers: 'min_players', maxPlayers: 'max_players', playTime: 'play_time',
   decks: 'decks', teamSize: 'team_size', sides: 'sides', scoresPoints: 'scores_points', scenarioLabel: 'scenario_label', scenarioCount: 'scenario_count',
-  scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', boxes: 'boxes', pictures: 'pictures', expansions: 'expansions',
-  image: 'image', imageCredit: 'image_credit', notes: 'notes',
+  scenariosDone: 'scenarios_done', roleLabel: 'role_label', roles: 'roles', setup: 'setup', boxes: 'boxes', expansions: 'expansions',
+  notes: 'notes',
 };
 const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', canLose: 'can_lose', noTurns: 'no_turns', lowWins: 'low_wins' };
-const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns'];
+const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns', 'image', 'imageCredit', 'pictures'];
 /**
  * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, expansions, notes, color }]).
  * A data file from before copies had them has everyone's on the game itself. A card game's copy says who knows it, and
@@ -50,6 +50,63 @@ export const PERSONAL = ['expansions', 'notes', 'color'];
 export function copyDetailOf(game, owners) {
   const common = (d) => d.owners.filter((id) => owners.includes(id)).length;
   return (game?.copyDetails ?? []).filter(common).sort((a, b) => common(b) - common(a))[0] ?? null;
+}
+
+/* Pictures are your own (copy_pictures, on your copy): only you see them, and whoever co-owns it. In the document they're on the
+   game as you see it: `image` and `imageCredit` (its box), the same on each of its `boxes` (`image`, `credit`), and `pictures` by
+   name (factions, characters). In the database they're never on the game. What one is of: */
+export const pictureKeys = { game: 'game', box: (id) => `box:${id}`, name: (name) => `name:${name}` };
+/** The pictures on a game, as { 'name:Thief': { image, credit } }. */
+export function picturesOf(game) {
+  const out = {};
+  const add = (what, image, credit) => {
+    if (has(image)) out[what] = { image, ...(has(credit) && { credit }) };
+  };
+  if (!game || game.kind === 'cards') return out;
+  add(pictureKeys.game, game.image, game.imageCredit);
+  for (const b of game.boxes ?? []) add(pictureKeys.box(b.id), b.image, b.credit);
+  for (const [name, p] of Object.entries(game.pictures ?? {})) add(pictureKeys.name(name), p.image, p.credit);
+  return out;
+}
+/** Expansions as they're saved for everyone: without your pictures. */
+export const withoutPictures = (boxes) => (boxes ?? []).map(({ image, credit, ...b }) => b);
+/** Expansions with these pictures (see picturesOf). */
+export const withPictures = (boxes, pictures) => withoutPictures(boxes).map((b) => ({ ...b, ...pictures[pictureKeys.box(b.id)] }));
+/** The fields that put these pictures on a game. (One of an expansion that's gone isn't shown, but it's still there.) */
+function picturesOnGame(game, pictures) {
+  const names = Object.entries(pictures).filter(([what]) => what.startsWith('name:')).map(([what, p]) => [what.slice(5), p]);
+  return {
+    ...(game.boxes && { boxes: withPictures(game.boxes, pictures) }),
+    ...(pictures.game && { image: pictures.game.image, ...(pictures.game.credit && { imageCredit: pictures.game.credit }) }),
+    ...(names.length && { pictures: Object.fromEntries(names) }),
+  };
+}
+/** Your pictures in the database's rows, by game: those on your copy of it (your first, if you have two: as it saves them). */
+function picturesByGame(rows) {
+  const byCopy = new Map();
+  for (const p of rows.copy_pictures ?? []) {
+    if (!byCopy.has(p.copy_id)) byCopy.set(p.copy_id, {});
+    byCopy.get(p.copy_id)[p.what] = { image: p.image, ...(p.credit && { credit: p.credit }) };
+  }
+  const mine = new Set((rows.copy_owners ?? []).filter((o) => o.person_id === rows.me?.person).map((o) => o.copy_id));
+  const out = new Map();
+  for (const c of [...(rows.copies ?? [])].filter((c) => mine.has(c.id)).sort((a, b) => byCreated(a, b) || (a.id < b.id ? -1 : 1))) {
+    if (!out.has(c.game_id)) out.set(c.game_id, byCopy.get(c.id) ?? {});
+  }
+  return out;
+}
+/** What to save of your pictures after the site changed the document: { game: { 'name:Thief': { image, credit } or null } },
+ * or null when they're as they were. */
+export function pictureChanges(loaded, doc) {
+  const before = picturesByGame(loaded);
+  const boxes = new Map((loaded.games ?? []).map((g) => [g.id, g.boxes ?? []]));
+  const out = {};
+  for (const g of doc.library) {
+    const [was, now] = [picturesOf(picturesOnGame({ boxes: boxes.get(g.id) ?? [] }, before.get(g.id) ?? {})), picturesOf(g)];
+    const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((k) => !same(was[k], now[k]));
+    if (changed.length) out[g.id] = Object.fromEntries(changed.map((k) => [k, now[k] ?? null]));
+  }
+  return Object.keys(out).length ? out : null;
 }
 // Recorded-game fields handled here; anything else is kept in `extra`.
 const PLAY_KNOWN = ['id', 'date', 'gameId', 'tournaments', 'results', 'notes', 'setup', 'expansions', 'winnerOnly',
@@ -103,7 +160,7 @@ delete FACTS.expansions; // each copy's own
 /* A card game's details, by column: everyone may play it their own way, so theirs are on their copy (house_rules) where
    they differ from the game: { decks: 1, notes: 'Aces low' }, null for one they left empty. */
 const HOUSE = { ...FACTS, color: 'color' };
-for (const k of ['image', 'imageCredit', 'roleLabel', 'roles', 'boxes', 'pictures']) delete HOUSE[k]; // card games have none
+for (const k of ['roleLabel', 'roles', 'boxes']) delete HOUSE[k]; // card games have none
 delete FACTS.notes; // a board game's: each copy's own
 /** What differs from the game in how someone plays it (its library fields, as in the game dialog), or null when nothing does. */
 export function houseRulesOf(game, now) {
@@ -122,18 +179,17 @@ export function withHouseRules(game, rules) {
   }
   return mine;
 }
-const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['image', 'imageCredit'], ['scoresPoints', 'lowWins'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
+const TOGETHER = [['minPlayers', 'maxPlayers'], ['scenarioLabel', 'scenarioCount'], ['roleLabel', 'roles'], ['scoresPoints', 'lowWins'], ['coop', 'teamSize', 'winnerOnly', 'sides', 'canLose']];
 const containsAll = (list, part) => part.every((x) => list.includes(x));
-/** Everything in one expansion still in the other? (Its name, type, picture and players as they were; its lists may have grown.) */
+/** Everything in one expansion still in the other? (Its name, type and players as they were; its lists may have grown.) */
 const boxHolds = (now, was) =>
-  ['id', 'name', 'type', 'image', 'credit', 'players'].every((k) => !has(was[k]) || was[k] === now[k]) &&
+  ['id', 'name', 'type', 'players'].every((k) => !has(was[k]) || was[k] === now[k]) &&
   containsAll(now.roles ?? [], was.roles ?? []) &&
   Object.entries(was.setup ?? {}).every(([label, options]) => containsAll(now.setup?.[label] ?? [], options));
 /** Expansions only added to, and roles and setup options that only came with an expansion: those fill in what's missing
  * (as the database says: app_private.only_adds). */
 function onlyAdds(key, was, now, boxes) {
   if (key === 'boxes') return (was ?? []).every((b) => (now ?? []).some((x) => boxHolds(x, b)));
-  if (key === 'pictures') return Object.entries(was ?? {}).every(([name, picture]) => same(picture, now?.[name]));
   if (key === 'roles') return containsAll(now ?? [], was ?? []) && (now ?? []).every((r) => (was ?? []).includes(r) || boxes.some((b) => b.roles?.includes(r)));
   if (key !== 'setup') return false;
   const had = (label, option) => (was ?? []).some((c) => c.label === label && c.options.includes(option));
@@ -145,9 +201,10 @@ function onlyAdds(key, was, now, boxes) {
 /**
  * What someone changed on a game others have too: { missing } what they fill in, { changes } what goes to a vote, both as
  * columns ({ max_players: 5 }), and { keep } the library fields to leave as they are until then.
- * Details that belong together (min and max players) go together.
+ * Details that belong together (min and max players) go together. Your pictures aren't among them: those are your own.
  */
-export function splitFacts(was, now) {
+export function splitFacts(before, after) {
+  const [was, now] = [before, after].map((g) => ({ ...g, boxes: withoutPictures(g.boxes) }));
   const changed = Object.keys(FACTS).filter((k) => !same(blankToNull(was[k]), blankToNull(now[k])));
   const there = new Set(changed.filter((k) => k in GAME_FLAGS || (has(was[k]) && !onlyAdds(k, was[k], now[k], now.boxes ?? []))));
   // Expansions and what they add point at each other: if one of them takes a vote, so do the others.
@@ -191,8 +248,8 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
     for (const [key, col] of Object.entries(GAME_FLAGS)) row[col] = g[key] === true;
     row.roles ??= [];
     row.setup ??= [];
-    row.boxes ??= [];
-    row.pictures ??= {};
+    row.boxes = withoutPictures(row.boxes);
+    if (Object.keys(picturesOf(g)).length) warnings.push(`${g.name}: pictures left out (they go on someone’s own copy)`);
     row.expansions ??= [];
     row.extra = pick(g, [...Object.keys(GAME_COLUMNS), ...Object.keys(GAME_FLAGS), ...GAME_BY_HAND]);
     if (Object.keys(row.extra).length) warnings.push(`${g.name}: kept extra fields ${Object.keys(row.extra).join(', ')}`);
@@ -281,6 +338,7 @@ export function documentFromRows(rows) {
   const copies = groupBy(get('copies'), 'game_id');
   const owners = groupBy(get('copy_owners'), 'copy_id');
   const scenarioGroups = groupBy(get('scenario_groups'), 'game_id');
+  const pictures = picturesByGame(rows);
   const playTournaments = groupBy(get('play_tournaments'), 'play_id');
   // Results best first, the way the site saves them: by place, then team, then the order they were saved in.
   const results = new Map(
@@ -306,7 +364,7 @@ export function documentFromRows(rows) {
     const g = { id: row.id, ...(row.extra ?? {}) };
     if (row.kind === 'cards') g.kind = 'cards';
     for (const [key, col] of Object.entries(GAME_COLUMNS)) set(g, key, row[col]);
-    if (g.pictures && !Object.keys(g.pictures).length) delete g.pictures;
+    if (row.kind !== 'cards') Object.assign(g, picturesOnGame(g, pictures.get(row.id) ?? {}));
     for (const [key, col] of Object.entries(GAME_FLAGS)) if (row[col]) g[key] = true;
     // Owners in the order they were added; copies with two or more owners are shared.
     const gameCopies = (copies.get(row.id) ?? []).map((c) => (owners.get(c.id) ?? []).map((o) => ({ id: o.person_id, at: o.created_at })));
@@ -396,6 +454,7 @@ export const KEYS = {
   favorites: ['person_id', 'game_id'], // not saved through the document (see db.setFavorite), but backed up
   friendships: ['requester', 'addressee'], // the same: through db.requestFriend and friends, backed up
   hidden_people: ['person_id', 'hidden_id'], // the same: through db.hidePerson, backed up
+  copy_pictures: ['copy_id', 'what'], // the same: through db.applyChanges' pictures (see pictureChanges), backed up
   game_change_people: ['change_id', 'person_id'], // the same: through db.proposeChange and the votes on it, backed up
 };
 // Tables the site changes through the document. (Groups and memberships are managed separately.)

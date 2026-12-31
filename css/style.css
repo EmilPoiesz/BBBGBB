@@ -583,6 +583,7 @@ legend { padding: 0 .4rem; }
     var(--accent, var(--yellow));
 }
 .lib-info { min-width: 0; display: grid; gap: .45rem; }
+.credits { margin: 1rem 0 0; }
 /* Card games: two cards instead of a picture */
 .cards-pic svg { width: 88%; height: 88%; display: block; }
 .lib-kind { margin: -.4rem 0 1.25rem; }
@@ -682,6 +683,8 @@ legend { padding: 0 .4rem; }
 .btn-row.tight { gap: .4rem; }
 .image-credit { margin: .35rem 0 0; font-size: .7rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
 .image-credit:empty { display: none; }
+/* No copy of yours in the dialog: nowhere to put a picture */
+#game-form[data-pictures="none"] .own-pic { display: none; }
 
 /* Picture search inside the add/edit game dialog */
 .picture-search {
@@ -697,8 +700,6 @@ legend { padding: 0 .4rem; }
 .ps-bar { display: flex; gap: .5rem; }
 .ps-bar input { min-height: 2.4rem; padding: .35rem .6rem; }
 .ps-status { margin: 0; font-size: .88rem; color: var(--muted); }
-.ps-group { margin: .35rem 0 .45rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.ps-group:first-child { margin-top: 0; }
 .ps-status:empty { display: none; }
 .ps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: .55rem; }
 .ps-item {
@@ -1404,7 +1405,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .rq-note { display: block; margin-top: .15rem; color: var(--muted); font-style: italic; }
 .rq-how { display: block; margin-top: .15rem; color: var(--muted); font-size: .85rem; }
 .rq-changes { list-style: none; margin: .25rem 0; padding: 0; display: grid; gap: .15rem; font-size: .92rem; overflow-wrap: anywhere; }
-.rq-pic { display: block; max-width: 6rem; max-height: 6rem; margin-top: .2rem; border: 2px solid var(--ink); border-radius: 8px; }
 .ask-share { font-size: .85rem; margin-left: .2rem; }
 /* Finding friends: search results and requests */
 .find-results { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }

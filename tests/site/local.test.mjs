@@ -38,7 +38,7 @@ test('the footer links to the privacy page, which reads on a phone and leads bac
   await page.click('.site-footer a[href="privacy.html"]');
   await page.waitForSelector('.privacy');
   assert.equal(await page.title(), 'Privacy · BBBGBB');
-  assert.deepEqual(await page.locator('.privacy h2').allTextContents(), ['What it keeps', 'Who sees it', 'Where it’s kept', 'Removing your data']);
+  assert.deepEqual(await page.locator('.privacy h2').allTextContents(), ['What it keeps', 'Who sees it', 'Pictures', 'Where it’s kept', 'Removing your data']);
   assert.equal(await overflow(page), 0);
   await page.click('text=‹ Back to BBBGBB');
   await page.waitForSelector('.site-footer a[href="privacy.html"]');

@@ -30,16 +30,14 @@ const set = (who, values) => {
 };
 const MAPS = (...options) => [{ label: 'Map', options }];
 
-test('with others: another expansion, its picture and what else it adds is filled in straight away; the rest takes a vote', async () => {
-  const pic = 'data:image/png;base64,AA';
-  // Homeland, with a new faction and map; a picture for Riverfolk; and who else comes in Underworld.
+test('with others: another expansion, and what else it adds is filled in straight away; the rest takes a vote', async () => {
+  // Homeland, with a new faction and map; and who else comes in Underworld.
   const home = { id: 'xh', name: 'Homeland', roles: ['Frogs'], setup: { Map: ['Marsh'] }, players: 6 };
-  await set(zed, { boxes: [{ ...RIVER, image: pic }, { ...UNDER, roles: ['Moles'] }, home], roles: ['Cats', 'Lizard Cult', 'Frogs', 'Moles'], setup: MAPS('Autumn', 'Lake', 'Marsh') });
+  await set(zed, { boxes: [RIVER, { ...UNDER, roles: ['Moles'] }, home], roles: ['Cats', 'Lizard Cult', 'Frogs', 'Moles'], setup: MAPS('Autumn', 'Lake', 'Marsh') });
   const now = await game();
   assert.deepEqual([now.boxes.map((b) => b.name), now.roles, now.setup], [['Riverfolk', 'Underworld', 'Homeland'], ['Cats', 'Lizard Cult', 'Frogs', 'Moles'], MAPS('Autumn', 'Lake', 'Marsh')]);
   const [river, under] = now.boxes;
   for (const [what, values] of Object.entries({
-    'another picture': { boxes: [{ ...river, image: `${pic}BB` }, under, home] },
     'a new name': { boxes: [{ ...river, name: 'River' }, under, home] },
     'one off the list': { boxes: [river, home] },
     'not in this box after all': { boxes: [{ ...river, roles: [] }, under, home] },
@@ -78,7 +76,7 @@ test('a vote: renaming an expansion renames it on every copy, and taking one off
   assert.equal(await call(zoe, 'vote_change', [id, true]), 'live');
   assert.deepEqual((await game()).boxes[0].name, 'The Riverfolk');
   assert.deepEqual(await copies(), [['The Riverfolk', 'Underworld'], ['The Riverfolk', 'Underworld']]);
-  for (const boxes of [[{ id: 'x1', name: 'A' }, { id: 'x2', name: 'a' }], [{ id: 'x1', name: '' }], [{ id: 'x1', name: 'A', image: 'javascript:1' }], 'x']) {
+  for (const boxes of [[{ id: 'x1', name: 'A' }, { id: 'x2', name: 'a' }], [{ id: 'x1', name: '' }], [{ id: 'x1', name: 'A', type: '' }], 'x']) {
     await assert.rejects(propose(boxes), /don’t look right/);
   }
   // Zoe is the only one left with it: she just changes it.
@@ -105,7 +103,7 @@ test('the site agrees on what only adds, and what takes a vote', () => {
   };
   const home = { id: 'xh', name: 'Homeland', roles: ['Frogs'], setup: { Map: ['Marsh'] } };
   assert.deepEqual(split({ boxes: [RIVER, UNDER, home], roles: [...was.roles, 'Frogs'], setup: MAPS('Autumn', 'Lake', 'Marsh') }), [['boxes', 'roles', 'setup'], []]);
-  assert.deepEqual(split({ boxes: [{ ...RIVER, image: 'data:image/png;base64,AA', roles: ['Lizard Cult', 'Cats'] }, UNDER] }), [['boxes'], []], 'what was the game’s own comes in a box');
+  assert.deepEqual(split({ boxes: [{ ...RIVER, roles: ['Lizard Cult', 'Cats'] }, UNDER] }), [['boxes'], []], 'what was the game’s own comes in a box');
   assert.deepEqual(split({ boxes: [{ ...RIVER, name: 'River' }, UNDER] }), [[], ['boxes']]);
   assert.deepEqual(split({ boxes: [{ ...RIVER, type: 'Decks' }, UNDER] }), [['boxes'], []], 'a type is filled in');
   was.boxes = [{ ...RIVER, type: 'Decks' }, UNDER];
@@ -151,29 +149,6 @@ test('what people had noted on their copies becomes the game’s list: one of ea
   assert.deepEqual((await copies()).sort(), [['Homeland', 'Riverfolk'], ['Riverfolk', 'Underworld']]);
   await db.exec(sql);
   assert.deepEqual(await game(), after, 'twice changes nothing more');
-});
-
-test('pictures of factions and characters: adding one fills in what’s missing, another one takes a vote', async () => {
-  const image = 'data:image/webp;base64,AAAA';
-  const [thief, eyrie] = [{ image, credit: 'Someone' }, { image: 'https://x.test/eyrie.png' }];
-  await set(zed, { pictures: { Thief: thief } });
-  await set(zed, { pictures: { Thief: thief, Eyrie: eyrie } });
-  await assert.rejects(set(zed, { pictures: { Thief: thief } }), /takes a vote/);
-  await assert.rejects(set(zed, { pictures: { Thief: eyrie, Eyrie: eyrie } }), /takes a vote/);
-  for (const wrong of [[], { Thief: 'x' }, { Thief: {} }, { Thief: { image: 'javascript:1' } }, { Thief: { image, more: 1 } }, { '': thief }]) {
-    await assert.rejects(db.query(`update public.games set pictures = $1 where id = 'g-r'`, [JSON.stringify(wrong)]), /check constraint/);
-  }
-  assert.deepEqual((await game()).pictures, { Thief: thief, Eyrie: eyrie });
-  // The site says the same: what fills in, and what's asked.
-  const was = documentFromRows(await db.loadAll(zed)).library.find((g) => g.id === 'g-r');
-  assert.deepEqual(was.pictures, { Thief: thief, Eyrie: eyrie });
-  const split = (pictures) => ((x) => [Object.keys(x.missing), Object.keys(x.changes)])(splitFacts(was, { ...was, pictures }));
-  assert.deepEqual(split({ ...was.pictures, Ronin: thief }), [['pictures'], []]);
-  assert.deepEqual([split({ Thief: thief }), split(undefined), split({ Thief: eyrie, Eyrie: eyrie })], Array(3).fill([[], ['pictures']]));
-  // Asked for: none at all is fine too.
-  assert.ok(await db.value(zed, `select public.propose_change('g-r', '{"pictures": null}')`));
-  assert.deepEqual((await db.query(`select changes from public.game_changes order by id desc limit 1`)).rows[0].changes, { pictures: {} });
-  assert.equal('pictures' in documentFromRows(await db.loadAll(zed)).library.find((g) => g.id !== 'g-r'), false, 'none: not mentioned');
 });
 
 /** supabase/extras/root_expansions.sql: Root filled in. */

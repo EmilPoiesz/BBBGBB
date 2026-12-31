@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-30.91">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.92">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-30.91",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-30.91",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-30.91",
-        "./js/config.js": "./js/config.js?v=2026-12-30.91",
-        "./js/db.js": "./js/db.js?v=2026-12-30.91",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-30.91"
+        "./js/store.js": "./js/store.js?v=2026-12-31.92",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.92",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.92",
+        "./js/config.js": "./js/config.js?v=2026-12-31.92",
+        "./js/db.js": "./js/db.js?v=2026-12-31.92",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.92"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-30.91"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.92"></script>
 </head>
 <body>
   <header class="site-header">
@@ -88,8 +88,8 @@
         <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
         <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
       </div>
-      <div class="field board-only">
-        <span>Picture <em>(optional)</em></span>
+      <div class="field board-only own-pic">
+        <span id="picture-label">Picture</span>
         <div class="image-picker">
           <div>
             <div class="image-preview" id="image-preview"></div>
@@ -114,7 +114,7 @@
           </div>
           <p class="ps-status" id="picture-status" aria-live="polite"></p>
           <div id="picture-results"></div>
-          <p class="ps-foot">Not there? <a id="web-search-link" href="https://www.google.com/" target="_blank" rel="noopener">Search the web ↗</a>, long-press a picture and choose <strong>Copy</strong>, then come back and tap <strong>Paste</strong>.</p>
+          <p class="ps-foot">Not there? Take a photo of your own, or upload or paste one you may use. <a href="privacy.html#pictures" target="_blank" rel="noopener">About pictures</a></p>
         </div>
         </div>
       </div>
@@ -231,6 +231,7 @@
     <form method="dialog" class="form">
       <h2 id="pic-title"></h2>
       <div id="pic-now"></div>
+      <p class="image-credit" id="pic-credit"></p>
       <div class="btn-row tight">
         <button type="button" class="btn small primary" data-action="row-picture-find">Find a picture</button>
         <label class="btn small">Upload<input type="file" id="pic-file" class="visually-hidden" accept="image/*"></label>

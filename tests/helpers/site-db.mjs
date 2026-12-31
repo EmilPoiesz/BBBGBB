@@ -33,6 +33,12 @@ export const adminVotesToo = () =>
   db.exec(`create or replace function app_private.admin_decides() returns boolean language sql immutable set search_path = '' as $$ select false $$`);
 export const playCount = async (game) => Number((await db.query('select count(*) n from public.plays where game_id = $1', [game])).rows[0].n);
 
+/** Someone's own pictures of a game, on their copy of it (made if they have none): { game: image, 'name:Thief': image }. */
+export async function givePictures(login, game, pictures) {
+  await db.value(login.id, 'select public.own_game($1)', [game]);
+  const asSaved = Object.fromEntries(Object.entries(pictures).map(([what, image]) => [what, { image }]));
+  await db.as(login.id, `select public.save_with_pictures('[]', 'pictures', 'grp-bbbgbb', $1)`, [JSON.stringify({ [game]: asSaved })]);
+}
 /** Someone adds a player, and records a game outside any tournament (rows as the site would save them). */
 export async function addPlayer(who, id, name) {
   await db.as(who, `insert into public.people (id, name) values ($1, $2)`, [id, name]);
