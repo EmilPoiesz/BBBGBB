@@ -253,7 +253,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   };
   await edit();
   await box('Homeland').locator('> summary').click();
-  assert.deepEqual(await box('Homeland').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ dominance', '+ something else'], 'a coalition has nothing to add to');
+  assert.deepEqual(await box('Homeland').locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ dominance', '+ something else', '+ not in a game with…'], 'a coalition has nothing to add to');
   for (const suit of ['Frog', 'Toad']) {
     if (suit === 'Frog') await box('Homeland').locator('.box-adds .link-btn', { hasText: '+ dominance' }).click();
     await page.keyboard.type(suit);
@@ -360,14 +360,18 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   const homeland = page.locator('.box-item', { has: page.locator('strong', { hasText: /^Homeland$/ }) });
   assert.equal(await homeland.locator('summary small').textContent(), 'New: 3 factions, 3 vagabond characters, 12 knave captains, 2 maps, 3 landmarks, 1 dominance');
   await homeland.locator('> summary').click();
-  assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.previousElementSibling.textContent)), ['Faction', 'Vagabond character', 'Knave captains', 'Map', 'Landmarks', 'Dominance']);
-  assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else']);
-  assert.equal(await page.locator('.way-note').textContent(), 'Frog needs someone playing Lilypad Diaspora. With Squires & Disciples they may keep their points.');
+  assert.deepEqual(await homeland.locator('.exp-list').evaluateAll((els) => els.map((el) => el.parentElement.querySelector(':scope > * > [data-choice-field="label"]')?.value ?? el.previousElementSibling.textContent)), ['Faction', 'Vagabond character', 'Captains', 'Map', 'Landmarks', 'Dominance']);
+  assert.deepEqual(await homeland.locator('.box-adds .link-btn').allTextContents(), ['+ faction', '+ vagabond character', '+ knave captain', '+ map', '+ landmark', '+ hireling', '+ dominance', '+ something else', '+ not in a game with…']);
+  // What the game's own ways to win say about something of an expansion's is on that one.
+  assert.equal(await homeland.locator('.way-note').textContent(), 'Frog needs someone playing Lilypad Diaspora.');
+  await page.locator('.box-item > summary', { hasText: 'Squires & Disciples' }).click();
+  assert.equal(await page.locator('.box-item[open] .way-note').textContent(), 'With Squires & Disciples they may keep their points for Dominance.');
+  assert.deepEqual(await page.locator('#way-list .way-note').allTextContents(), ['', '']);
   assert.equal(await overflow(page), 0);
   await saved();
   assert.deepEqual(await ways(), before);
   const labels = (await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup.map((c) => c.label);
-  assert.deepEqual(labels, ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition'], 'called what they were');
+  assert.deepEqual(labels, ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition', 'Not together'], 'called what they were');
   await edit('Root');
   await page.click('#roles-section summary');
   await page.locator('#role-list li', { has: page.locator('input') }).locator('input').evaluateAll((els) => {

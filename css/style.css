@@ -863,6 +863,10 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .exp-list li[data-box]:not([data-box=""]), .from-boxes:empty, .setup-choice:has(li[data-box]:not([data-box=""])) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .from-boxes, .setup-choice .from-boxes { margin: 0; }
 .setup-choice .from-boxes { padding-left: .9rem; }
+/* Something else to pick, and by whom: on a phone two lines */
+.box-body .inline-add:has(.new-for) { flex-wrap: wrap; }
+.inline-add:has(.new-for) .box-new { flex: 1 1 14rem; }
+.new-for { flex: 1 1 8rem; min-width: 0; min-height: 2.3rem; padding: .2rem .5rem; border-width: 2px; }
 .box-adds .link-btn { font-size: .88rem; }
 .box-adds { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; }
 /* Things to add in the game's form: a small + in front of each heading (a − while it's open), and slim fields under it */
@@ -904,15 +908,28 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 
 /* Game setup choices (e.g. Root's map) */
 .setup-list { display: grid; gap: .5rem; }
-.setup-list:empty { display: none; }
-.setup-choice { display: grid; gap: .35rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.setup-list:not(:has(> :not([hidden]))) { display: none; }
+.setup-choice, .box-choice { display: grid; gap: .35rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
 .setup-head { display: flex; gap: .4rem; align-items: center; }
 .setup-head input { font-weight: 700; }
+.box-choice > .setup-head { max-width: 32rem; }
+.box-choice > .setup-several { padding-left: .2rem; }
 .setup-options, .setup-choice .inline-add { padding-left: .9rem; } /* its options, under its name */
 .setup-several { display: flex; align-items: center; gap: .4rem; padding-left: .9rem; font-size: .82rem; color: var(--muted); cursor: pointer; }
 .setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 /* One that goes with a role: "Vagabond picks 1 Character" */
-.role-choice .choice-for { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
+.choice-for, .apart select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
+/* "Knaves of the Deepwood, not in a game with Vagabond" */
+.apart { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.apart > span { grid-column: 1; grid-row: 2; padding-left: .5rem; font-size: .82rem; color: var(--muted); }
+.apart > .apart-that { grid-column: 1; grid-row: 3; }
+.apart > .icon-btn { grid-column: 2; grid-row: 1; }
+@media (min-width: 40rem) {
+  .box-body .apart { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
+  .box-body .apart > * { grid-column: auto; grid-row: 1; }
+  .box-body .apart > span { padding: 0; }
+  .box-body .apart > .icon-btn { grid-column: 4; }
+}
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
 .setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */
@@ -921,7 +938,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .way-who .way-for { flex: 1 0 100%; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; }
 .way-who > span { font-size: .82rem; color: var(--muted); }
 .way-who input { flex: none; width: 3rem; }
-.way-note { margin: 0; padding-left: .9rem; }
+.way-note { margin: 0; }
+.setup-choice .way-note { padding-left: .9rem; }
+.way-note:empty { display: none; }
 /* More than one to pick (hirelings): looks like the lists beside it, and unfolds to things to tap */
 .pick-many > summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; list-style: none; font-weight: 400; cursor: pointer; }
 .pick-many > summary::-webkit-details-marker { display: none; }

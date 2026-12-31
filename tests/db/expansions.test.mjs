@@ -170,6 +170,7 @@ const waysToWin = (deck) => [
   { label: 'Dominance', options: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { not: 'Vagabond', players: 3, noPoints: true, only: { Frog: 'Lilypad Diaspora' }, keeps: deck } },
   { label: 'Coalition', options: [], win: { for: 'Vagabond', players: 4, noPoints: true, shares: true } },
 ];
+const APART = { label: 'Not together', options: ['Vagabond', 'Knaves of the Deepwood'], apart: true };
 test('Root’s expansions: the script fills in what’s missing, keeps what’s there, and twice changes nothing more', async () => {
   const pic = 'https://x.test/homeland.jpg';
   await db.query(
@@ -199,7 +200,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(g.setup, [
     { label: 'Deck', options: ['Standard', 'Squires and Diciples', 'Exiles & Partisans'] },
     { label: 'Map', options: ['Autumn', 'Marsh', 'Winter', 'Lake', 'Mountain', 'Gorge'] },
-    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...waysToWin('Squires and Diciples'),
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...waysToWin('Squires and Diciples'), APART,
   ]);
   assert.equal(g.scores_points, true);
   assert.equal(g.roles.length, 13);
@@ -216,7 +217,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(fresh.setup, [
     { label: 'Map', options: ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'] },
     { label: 'Deck', options: ['Standard', 'Exiles & Partisans', 'Squires & Disciples'] },
-    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...waysToWin('Squires & Disciples'),
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...waysToWin('Squires & Disciples'), APART,
   ]);
   assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
   // Filled in by the script from before it knew the rest: that's added, and what's there stays.
@@ -230,17 +231,23 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(changed)]);
   await db.exec(ROOT_SQL);
   const [dominance, coalition] = waysToWin('Squires & Disciples');
-  assert.deepEqual((await rootNow()).setup.slice(-2), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { ...dominance.win, players: 4 } }, coalition]);
+  assert.deepEqual((await rootNow()).setup.slice(-3, -1), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { ...dominance.win, players: 4 } }, coalition]);
   // One added by hand in the app, under a name of its own, with the frogs among the game's own: they come with Homeland.
-  const byHand = [...fresh.setup.slice(0, -2), { label: 'Dominance card', options: ['Fox', 'Frog'], win: { noPoints: true } }];
+  const byHand = [...fresh.setup.slice(0, -3), { label: 'Dominance card', options: ['Fox', 'Frog'], win: { noPoints: true } }];
   const homeland = (g) => g.boxes.find((b) => b.name === 'Homeland').setup;
   const without = fresh.boxes.map((b) => (b.name === 'Homeland' ? { ...b, setup: { Map: ['Marsh', 'Gorge'] } } : b));
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(byHand), JSON.stringify(without)]);
   await db.exec(ROOT_SQL);
   const filled = await rootNow();
-  assert.deepEqual(filled.setup.slice(-2), [{ ...dominance, label: 'Dominance card', options: ['Fox', 'Frog', 'Mouse', 'Rabbit', 'Bird'] }, coalition]);
+  assert.deepEqual(filled.setup.slice(-3), [{ ...dominance, label: 'Dominance card', options: ['Fox', 'Frog', 'Mouse', 'Rabbit', 'Bird'] }, coalition, APART]);
   assert.deepEqual([homeland(filled)['Dominance card'], homeland(fresh).Dominance], [['Frog'], ['Frog']]);
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup), JSON.stringify(fresh.boxes)]);
+  // Two more that can't be in the same game, added in the app: they stay, and the one that's there (the other way round) isn't added again.
+  const rules = [{ ...APART, options: ['Eyrie Dynasties', 'Vagabond'] }, { ...APART, options: APART.options.toReversed() }];
+  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify([...fresh.setup.slice(0, -1), ...rules])]);
+  await db.exec(ROOT_SQL);
+  assert.deepEqual((await rootNow()).setup, [...fresh.setup.slice(0, -1), ...rules]);
+  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup)]);
   // Saved by a page still open from before characters went with a faction: who picks them is filled in again.
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup.map(({ for: _, pick, ...c }) => c))]);
   await db.exec(ROOT_SQL);

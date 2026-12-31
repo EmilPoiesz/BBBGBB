@@ -1,7 +1,7 @@
 -- Root with everything there is for it: the four main expansions, the two decks, the hirelings and the extras (not the bots),
--- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type; and the two ways to
--- win other than on points: dominance and the Vagabond's coalition. (As of December 2026, from Wikipedia, the Root wiki, the Law of
--- Root and Homeland's rulebook.)
+-- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type; the two ways to win
+-- other than on points: dominance and the Vagabond's coalition; and that the Knaves can't be in a game with the Vagabond. (As of
+-- December 2026, from Wikipedia, the Root wiki, the Law of Root and Homeland's rulebook.)
 --
 -- Only fills in: expansions, factions, maps and so on that Root already has keep their names, pictures and order, and what's
 -- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. The one thing it takes off is
@@ -59,6 +59,8 @@ declare
   -- for frogs comes with Homeland, and needs the Lilypad Diaspora (saving a game asks when nobody plays them). With Squires &
   -- Disciples someone can keep their points (Brazen Demagogue).
   vagabond constant text := '^(the )?vagabond$';
+  -- Two that can't be in the same game (Law of Root 18.2.1): saving a game asks when both are.
+  apart  jsonb;       -- the ones it has, and this one
   ways   jsonb;
   way    jsonb;
   g      public.games;
@@ -88,7 +90,8 @@ begin
                or exists (select 1 from public.copies c where c.game_id = g.id and b ->> 'name' = any (c.expansions))
                or exists (select 1 from public.plays p where p.game_id = g.id and b ->> 'name' = any (p.expansions)));
   select coalesce(array_agg(c ->> 'label' order by i), '{}'), coalesce(jsonb_object_agg(c ->> 'label', c -> 'options'), '{}')
-    into labels, setup from jsonb_array_elements(coalesce(g.setup, '[]')) with ordinality s(c, i);
+    into labels, setup from jsonb_array_elements(coalesce(g.setup, '[]')) with ordinality s(c, i) where not c ? 'apart';
+  apart := (select coalesce(jsonb_agg(c order by i), '[]') from jsonb_array_elements(coalesce(g.setup, '[]')) with ordinality s(c, i) where c ? 'apart');
 
   for e in select value from jsonb_array_elements(all_of) loop
     box := null;
@@ -174,6 +177,11 @@ begin
     end if;
   end loop;
 
+  mine := array[pg_temp.known(roles, vagabond), pg_temp.known(roles, 'knaves')];
+  if not exists (select 1 from jsonb_array_elements(apart) c where c -> 'options' @> to_jsonb(mine)) then
+    apart := apart || jsonb_build_object('label', 'Not together', 'options', mine, 'apart', true);
+  end if;
+
   -- Each type together: the main ones first, then as listed above, then any other.
   boxes := (select jsonb_agg(b order by coalesce(array_position(types, lower(coalesce(b ->> 'type', ''))), 99), lower(b ->> 'type'), i)
             from jsonb_array_elements(boxes) with ordinality s(b, i));
@@ -187,7 +195,7 @@ begin
                                  || case when l ~* several then '{"several": true}' else '{}' end::jsonb
                                  || case when wins ? l then jsonb_build_object('win', (wins -> l) || coalesce(
                                       (select c -> 'win' from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')) else '{}' end
-                                 order by i) from unnest(labels) with ordinality s(l, i)) as setup) root
+                                 order by i) from unnest(labels) with ordinality s(l, i)) || apart as setup) root
   where t.id = g.id and (t.boxes, t.roles, t.setup, t.scores_points) is distinct from (root.boxes, root.roles, root.setup, true);
 end $$;
 
