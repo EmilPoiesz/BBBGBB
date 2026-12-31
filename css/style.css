@@ -859,11 +859,15 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
-/* What comes with an expansion: only counted under the game's own lists, and changed under Expansions */
-.exp-list li[data-box]:not([data-box=""]), .from-boxes:empty, .setup-choice:has(li[data-box]:not([data-box=""])) [data-action="remove-setup-choice"] { display: none; }
+.by-box:empty, .from-boxes:empty, .setup-choice:has(li[data-box]:not([data-box=""])) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .link-btn { justify-self: start; text-align: left; }
-.plus-body > .from-boxes, .setup-choice .from-boxes { margin: 0; }
-.setup-choice .from-boxes { padding-left: .9rem; }
+.plus-body > .from-boxes { margin: 0; }
+/* What expansions add to a list, under the game's own: a small heading for each */
+.by-box { display: grid; gap: .3rem; }
+.by-box .exp-label { margin: .25rem 0 0; }
+.setup-choice .by-box { padding-left: .9rem; }
+.exp-list li[data-deck-of] input { background: none; border-color: var(--line-soft); }
+.exp-list li[data-deck-of] .icon-btn { display: none; }
 /* Something else to pick, and by whom: on a phone two lines */
 .box-body .inline-add:has(.new-for) { flex-wrap: wrap; }
 .inline-add:has(.new-for) .box-new { flex: 1 1 14rem; }
@@ -919,22 +923,20 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-several { display: flex; align-items: center; gap: .4rem; padding-left: .9rem; font-size: .82rem; color: var(--muted); cursor: pointer; }
 .setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 /* One that goes with a role: "Vagabond picks 1 Character" */
-.choice-for, .rule select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
-/* A rule: "Knaves of the Deepwood, not in a game with Vagabond" */
-.rule { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
-.rule > span { grid-column: 1; grid-row: 2; padding-left: .5rem; font-size: .82rem; color: var(--muted); }
-.rule > .rule-that { grid-column: 1; grid-row: 3; }
-.rule > .icon-btn { grid-column: 2; grid-row: 1; }
-/* On an expansion: all of them in one block */
-.box-rules { display: grid; gap: .4rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
-.box-rules .rule { row-gap: .1rem; padding: 0; background: none; border: 0; border-radius: 0; }
-.box-rules .rule + .rule { padding-top: .4rem; border-top: 1px dashed var(--line-soft); }
+.choice-for, .restriction select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
+/* Restrictions, all in one block: "Knaves of the Deepwood | not in the same game as | Vagabond" */
+.restrictions { display: grid; gap: .5rem; padding: .45rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.restrictions:not(:has(> :not([hidden]))) { display: none; }
+.restriction { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; }
+.restriction:not([hidden]) ~ .restriction { padding-top: .5rem; border-top: 1px dashed var(--line-soft); }
+.restriction > select { grid-column: 1; }
+.restriction > .restriction-kind { font-weight: 400; font-size: .85rem; background-color: transparent; border-color: var(--line-soft); }
+.restriction > .icon-btn { grid-column: 2; grid-row: 1; }
 @media (min-width: 40rem) {
-  .box-rules .rule + .rule { padding-top: 0; border-top: 0; }
-  .box-body .rule { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
-  .box-body .rule > * { grid-column: auto; grid-row: 1; }
-  .box-body .rule > span { padding: 0; }
-  .box-body .rule > .icon-btn { grid-column: 4; }
+  .restriction { grid-template-columns: minmax(0, 18rem) auto minmax(0, 18rem) auto; justify-content: start; }
+  .restriction:not([hidden]) ~ .restriction { padding-top: 0; border-top: 0; }
+  .restriction > * { grid-row: 1; }
+  .restriction > select, .restriction > .icon-btn { grid-column: auto; }
 }
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }

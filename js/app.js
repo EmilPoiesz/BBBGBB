@@ -435,16 +435,32 @@ const roleLabelOf = (game) => game?.roleLabel || 'Faction';
      players: 3                  from this many players
      noPoints: true              you give up your points for it, so when it fails you're last
      shares: true                you win along with someone else: a coalition
-     only: { Frog: 'Lilypad Diaspora' }  an option that needs someone playing this role (or one of a list): saving asks when nobody does
    } }. That's noted with a result as well, whether or not it worked: { aim: { way: 'Dominance', picks: ['Fox'] } }, or
    { way: 'Coalition', with: 'p-ben' }.
-   And what can't be in the same game (apartOf), one of these for each two: { label: 'Not together', options: ['Vagabond', 'Knaves of the
-   Deepwood'], apart: true }. Those are roles; of says which choice each is from when one isn't: { options: ['Marquise de Cat', 'Forest
-   Patrol'], of: ['', 'Hirelings'] }. Nothing to pick: saving asks when both were there (notTogether). */
+   And the restrictions (restrictionsOf): something, how it goes with something else (RELATIONS), and that. One entry for each two: { label:
+   'Not together', options: ['Vagabond', 'Knaves of the Deepwood'], apart: true }, or { label: 'Requires', options: ['Frog', 'Lilypad
+   Diaspora'], needs: true, of: ['Dominance', ''] }. Either can be anything above: of says which choice each is from, '' for a role (left out
+   when both are); a way to win itself is from its own ('Coalition', of 'Coalition'). Nothing to pick: saving asks when it doesn't add up
+   (againstRestrictions). */
 const choicesOf = (game) => game?.setup ?? [];
-const setupOf = (game) => choicesOf(game).filter((c) => !c.for && !c.win && !c.apart);
+/** How two things can go together, by how that's saved: say, as it reads between the two; label, on the entry; both: it goes both ways.
+ * (Another one: a line here, and what doesn't add up in againstRestrictions.) */
+const RELATIONS = {
+  apart: { say: 'not in the same game as', label: 'Not together', both: true },
+  needs: { say: 'requires', label: 'Requires' },
+};
+const relationOf = (c) => Object.keys(RELATIONS).find((kind) => c[kind]);
+const isRestriction = (c) => Boolean(relationOf(c));
+/** "Frog requires Lilypad Diaspora". */
+const restrictionText = (kind, [one, other]) => `${one} ${RELATIONS[kind].say} ${other}`;
+const setupOf = (game) => choicesOf(game).filter((c) => !c.for && !c.win && !isRestriction(c));
 const waysOf = (game) => choicesOf(game).filter((c) => c.win);
-const apartOf = (game) => choicesOf(game).filter((c) => c.apart);
+/** The restrictions, in their order: { kind: the relation, options: [one, other], of: [its choice, its choice] }. (win.only: how a way to win
+ * said which role an option of it needs, until the game is saved again.) */
+const restrictionsOf = (game) => [
+  ...choicesOf(game).filter(isRestriction).map((c) => ({ kind: relationOf(c), options: c.options, of: c.of ?? ['', ''] })),
+  ...waysOf(game).flatMap(({ label, win }) => Object.entries(win.only ?? {}).flatMap(([o, roles]) => pickedIn(roles).map((role) => ({ kind: 'needs', options: [o, role], of: [label, ''] })))),
+];
 const roleChoice = (game, role) => (role ? choicesOf(game).find((c) => c.for === role) : undefined);
 /** Your picture of a role or character, if you have one. By name: the Thief has one, as a character and as a captain. */
 const pictureOf = (game, name) => (game?.pictures && Object.hasOwn(game.pictures, name) ? game.pictures[name] : null);
@@ -2562,7 +2578,7 @@ const wayOf = (pid) => draftWays(pid).find((c) => c.label === draft.aims[pid]?.w
 /** Did they give up their points for it? Then there's no box for them. */
 const gaveUpPoints = (pid) => Boolean(wayOf(pid)?.win.noPoints);
 /** What it can be: the Fox, Mouse… of dominance, and what an expansion that's here adds (the Frog, with Homeland). Whatever roles are
- * noted so far: they may come later, so that's only looked at when it's saved (withoutTheirRole). */
+ * noted so far: they may come later, so that's only looked at when it's saved (againstRestrictions). */
 function wayOptions(c) {
   const game = sharedGame(draft.gameId);
   const { here } = draftBoxes();
@@ -2572,31 +2588,52 @@ function wayOptions(c) {
     return !box || picked.includes(o) || here.some((b) => b.id === box.id);
   });
 }
-/** Who went for something that can't have been there: "Ben won with Dominance (Frog), but nobody is noted as Lilypad Diaspora." Where the
- * game doesn't say which role it needs, any from its expansion will do. A line each. */
-function withoutTheirRole(game, results) {
-  const noted = (roles) => results.some((r) => roles.includes(r.role));
-  return results.flatMap(({ playerId, rank, aim }) => {
-    const missing = (aim?.picks ?? []).flatMap((o) => {
-      const needed = pickedIn(waysOf(game).find((c) => c.label === aim.way)?.win.only?.[o]);
-      const box = optionBox(game, aim.way, o);
-      if (needed.length) return noted(needed) ? [] : [`as ${needed.join(' or ')}`];
-      return !box?.roles?.length || noted(box.roles) ? [] : [`with any ${roleLabelOf(game).toLowerCase()} from ${box.name}`];
-    });
-    return missing.length ? [`${playerName(playerId)} ${rank === 1 ? 'won with' : 'went for'} ${aimText(aim)}, but nobody is noted ${joinNames([...new Set(missing)])}.`] : [];
+/** What doesn't add up by the game's restrictions, a line each: two that can't be in the same game ("Ada is noted as Marquise de Cat and
+ * Forest Patrol is in play, but …"), and one without what it requires ("Ben won with Dominance (Frog), but nobody is noted as Lilypad
+ * Diaspora": any of them will do, when there are more). Where the game doesn't say what an expansion's way to win requires, that's any role
+ * from the same expansion. */
+function againstRestrictions(game, results, setup) {
+  const are = (names, what) => `${joinNames(names)} ${names.length > 1 ? 'are' : 'is'} ${what}`;
+  /** One of the two, in words: whose it is (who), or for the whole game, whether it's there. */
+  const thing = (name, of) => {
+    const c = of && choicesOf(game).find((x) => x.label === of && !isRestriction(x));
+    if (!c) return { text: name, who: (r) => r.role === name };
+    if (c.win) return { text: name === of ? name : `${of} (${name})`, way: true, who: (r) => r.aim?.way === of && (name === of || r.aim.picks?.includes(name)) };
+    if (c.for) return { text: `${c.for} (${name})`, who: (r) => r.role === c.for && r.picks?.includes(name) };
+    return { text: name, there: pickedIn(setup[of]).includes(name) };
+  };
+  /** That it was there; '' when it isn't noted. */
+  const said = ({ text, way, who, there }) => {
+    if (!who) return there ? are([text], 'in play') : '';
+    const those = results.filter(who);
+    if (!those.length) return '';
+    const names = those.map((r) => playerName(r.playerId));
+    return way ? `${joinNames(names)} ${those.every((r) => r.rank === 1) ? 'won with' : 'went for'} ${text}` : are(names, `noted as ${text}`);
+  };
+  /** That none of them were. */
+  const unsaid = (things) => {
+    const any = (list) => list.map((x) => x.text).join(' or ');
+    const [people, ways, rest] = [things.filter((x) => x.who && !x.way), things.filter((x) => x.way), things.filter((x) => !x.who)];
+    return [people.length && `nobody is noted as ${any(people)}`, ways.length && `nobody went for ${any(ways)}`, rest.length && `${any(rest)} isn’t noted`].filter(Boolean).join(' and ');
+  };
+  const all = restrictionsOf(game).map(({ kind, options, of }) => ({ kind, about: JSON.stringify([options[0], of[0]]), two: options.map((name, i) => thing(name, of[i])) }));
+  const together = all.filter((r) => r.kind === 'apart').flatMap(({ two }) => {
+    const there = two.map(said);
+    return there.every(Boolean) ? [`${there.join(' and ')}, but those can’t be in the same game.`] : [];
   });
-}
-/** What can't be in the same game, when it is: "Ada is noted as Vagabond and Ben as Knaves of the Deepwood, but …", "Ada is noted as Marquise
- * de Cat and Forest Patrol is in play, but …". A line each. */
-function notTogether(game, results, setup) {
-  return apartOf(game).flatMap(({ options, of = [] }) => {
-    const roles = options.filter((_, i) => !of[i]).map((role) => [role, results.filter((r) => r.role === role).map((r) => playerName(r.playerId))]).filter(([, names]) => names.length);
-    const picked = options.filter((option, i) => of[i] && pickedIn(setup[of[i]]).includes(option));
-    if (roles.length + picked.length < 2) return [];
-    const said = roles.map(([role, names], i) => `${joinNames(names)} ${i ? '' : names.length > 1 ? 'are noted ' : 'is noted '}as ${role}`);
-    if (picked.length) said.push(`${picked.join(' and ')} ${picked.length > 1 ? 'are' : 'is'} in play`);
-    return [`${said.join(' and ')}, but those can’t be in the same game.`];
+  const needs = new Map(); // what it's about → those
+  for (const r of all.filter((x) => x.kind === 'needs')) needs.set(r.about, [...(needs.get(r.about) ?? []), r.two]);
+  const without = [...needs.values()].flatMap((list) => {
+    const there = said(list[0][0]);
+    const others = list.map(([, other]) => other);
+    return !there || others.some(said) ? [] : [`${there}, but ${unsaid(others)}.`];
   });
+  const alone = results.flatMap(({ playerId, rank, aim }) => {
+    const box = aim?.picks?.map((o) => (needs.has(JSON.stringify([o, aim.way])) ? null : optionBox(game, aim.way, o))).find((b) => b?.roles?.length);
+    if (!box || results.some((r) => box.roles.includes(r.role))) return [];
+    return [`${playerName(playerId)} ${rank === 1 ? 'won with' : 'went for'} ${aimText(aim)}, but nobody is noted with any ${roleLabelOf(game).toLowerCase()} from ${box.name}.`];
+  });
+  return [...together, ...without, ...alone];
 }
 /** Who they can be in it with: not someone who's in one themselves, or in one with somebody else. */
 function wayPartners(pid) {
@@ -3864,7 +3901,7 @@ async function saveRecord() {
     }),
   };
   const setup = draftSetup();
-  const odd = [withoutTheirRole, notTogether].flatMap((check) => check(sharedGame(draft.gameId), record.results, setup));
+  const odd = againstRestrictions(sharedGame(draft.gameId), record.results, setup);
   if (odd.length && !confirm(`${odd.join('\n')}\n\nSave it anyway?`)) return;
   if (draftNobodyWon()) record.nobodyWon = true;
   else if (!coop && draftWinnerOnly()) record.winnerOnly = true;
@@ -5325,14 +5362,14 @@ document.addEventListener(
 /** The folded sections' headings say what's in them: "· teams of 2", "· Bohnanza", "· 3", "· 8 factions", "· 2 choices", "· 30 missions". */
 function updateSectionCounts() {
   const form = $('#game-form');
-  const count = (n, word) => (n ? ` · ${n === 1 ? `1 ${word}` : `${n} ${word}s`}` : '');
+  const count = (n, word) => (n ? ` · ${word ? plural(n, word) : n}` : '');
   // "· 4 factions + 9 from expansions": the game's own, and how many of all of them aren't.
   const split = (all, theirs, word) => count(all - theirs, word) + (theirs ? `${all > theirs ? ' +' : ' ·'} ${theirs} from expansions` : '');
   const { choices } = readSetup();
   const setup = setupOf({ setup: choices });
   const onlyTheirs = [...document.querySelectorAll('#setup-list .setup-choice[hidden] .setup-label')].map((el) => el.value.trim());
   const roles = readList(editorFor('role')).names.length;
-  const apart = ruleLines().filter(({ kind, two }) => kind === 'apart' && two.every((x) => x?.name));
+  const restrictions = restrictionLines().filter(({ two }) => two.every((x) => x?.name));
   const scenarios = Number(form.elements.scenarioCount.value) || 0;
   const scenarioWord = (form.elements.scenarioLabel.value.trim() || 'Scenario').toLowerCase();
   const family = form.elements.family.value.trim();
@@ -5350,7 +5387,7 @@ function updateSectionCounts() {
     expansions: formBoxes.length + (typedBox() ? 1 : 0) ? ` · ${formBoxes.length + (typedBox() ? 1 : 0)}` : '',
     roles: split(roles, roleRows().filter((x) => x.name && x.box).length, roleWord()),
     setup: split(setup.length, setup.filter((c) => onlyTheirs.includes(c.label)).length, 'choice'),
-    apart: split(apart.length, apart.filter(({ div }) => div.hidden).length, 'rule'),
+    restrictions: split(restrictions.length, restrictions.filter(({ div }) => div.hidden).length), // (the heading says what they are)
     ways: count(waysOf({ setup: choices }).length, 'way'),
     scenarios: count(scenarios, scenarioWord),
   };
@@ -5377,7 +5414,7 @@ const ADD_FIRST = {
   'roles-section': () => !readList(editorFor('role')).names.length && $('#role-new'),
   'setup-section': () => !$('#setup-list .setup-choice') && addSetupChoice().querySelector('.setup-label'),
   'ways-section': () => !$('#way-list .setup-choice') && addSetupChoice({ win: {} }).querySelector('.setup-label'),
-  'apart-section': () => !$('#apart-rules .rule') && newRule('apart'),
+  'restrictions-section': () => !$('#restriction-list .restriction') && newRestriction(),
   'scenario-section': () => !$('#game-form').elements.scenarioCount.value && $('#game-form').elements.scenarioLabel,
   'family-section': () => !$('#game-form').elements.family.value && $('#game-form').elements.family,
   'exp-section': () => !formBoxes.length && $('#exp-new'),
@@ -5587,7 +5624,7 @@ function editorOf(el) {
   return { list: choice.querySelector('.setup-options'), input: choice.querySelector('.setup-new'), what: 'option' };
 }
 
-/** box: the id of the expansion it comes with, if any: then it's shown there, not on this list (see addsHTML). */
+/** box: the id of the expansion it comes with, if any: then it's under that one's name (groupRows), and on the expansion itself (addsHTML). */
 let rowCount = 0;
 function addListRow(editor, name, original = '', box = '') {
   const li = document.createElement('li');
@@ -5602,6 +5639,44 @@ function addListRow(editor, name, original = '', box = '') {
   if (pictured) li.insertAdjacentHTML('afterbegin', rowPicHTML(li.dataset.row, name, rowPicture(li))); // (one with that name may have a picture already)
 }
 
+/** The rows of a list, in the order they're saved: the game's own, and those from expansions under it (groupRows). */
+const rowsIn = (list) => [...list.parentElement.querySelectorAll(':scope > .exp-list > li, :scope > .by-box .exp-list > li')].sort((a, b) => a.dataset.row - b.dataset.row);
+const optionsOf = (choice) => rowsIn(choice.querySelector('.setup-options'));
+/** What an expansion's things go under in a list to choose from: its name; a deck is one itself, so those are together under Decks. */
+function boxHeading(id) {
+  const b = formBoxes.find((x) => x.id === id);
+  return (b ? (isDeck(b) ? b.type : b.name) : $('#game-form').elements.name.value.trim()) || 'The game itself';
+}
+/** What expansions add to a list is on it too, after the game's own: under a heading for each. (A deck is one itself: under Expansions.)
+ * Nothing moves unless it has to: someone may be typing in one. */
+function groupRows(list) {
+  const at = list.parentElement.querySelector(':scope > .by-box');
+  const rows = rowsIn(list);
+  const groups = new Map(); // heading → its rows
+  for (const { id } of formBoxes) {
+    for (const li of rows.filter((x) => x.dataset.box === id)) {
+      const title = li.dataset.deckOf ? 'Expansions' : boxHeading(id);
+      groups.set(title, [...(groups.get(title) ?? []), li]);
+    }
+  }
+  const shown = JSON.stringify([...groups].map(([title, theirs]) => [title, theirs.map((li) => li.dataset.row)]));
+  if (at.dataset.shown === shown) return;
+  at.dataset.shown = shown;
+  const typing = at.contains(document.activeElement) ? document.activeElement : null;
+  at.replaceChildren(
+    ...[...groups].flatMap(([title, theirs]) => {
+      const [heading, ul] = [document.createElement('p'), document.createElement('ul')];
+      heading.className = 'exp-label';
+      heading.textContent = title;
+      ul.className = 'exp-list';
+      ul.setAttribute('aria-label', title);
+      ul.append(...theirs);
+      return [heading, ul];
+    })
+  );
+  typing?.focus();
+}
+
 /* Your pictures of roles and what goes with them (characters, captains): what's under Player roles. They go with their row
    on the list, so they stay when that gets another name; rows with the same name have the same one. */
 let formPictures = {}; // yours of the game's, as they were when the form opened
@@ -5609,7 +5684,7 @@ const rowPictures = new Map(); // row → { image, credit }
 const hasPictures = (list) => ownPictures && Boolean(list.closest('#roles-section'));
 const rowOf = (row) => document.querySelector(`#game-form li[data-row="${row}"]`);
 const nameInRow = (li) => li.querySelector('input').value.trim();
-const picturedRows = () => [...document.querySelectorAll('#role-list li, #role-picks li')];
+const picturedRows = () => [...document.querySelectorAll('#roles-section li[data-row]')];
 const sameNamed = (li) => picturedRows().filter((x) => x === li || (nameInRow(li) && sameName(nameInRow(x), nameInRow(li))));
 const rowPicture = (li) => rowPictures.get(li.dataset.row) ?? sameNamed(li).map((x) => rowPictures.get(x.dataset.row)).find(Boolean);
 const rowPicHTML = (row, name, pic) =>
@@ -5665,7 +5740,7 @@ $('#pic-file').addEventListener('change', async (e) => {
 });
 
 function loadList(editor, names, boxOf = () => '') {
-  editor.list.innerHTML = '';
+  for (const li of rowsIn(editor.list)) li.remove();
   editor.input.value = '';
   for (const n of names) addListRow(editor, n, n, boxOf(n));
 }
@@ -5674,11 +5749,11 @@ function addFromInput(editor) {
   const { input, list } = editor;
   const name = input.value.trim();
   if (!name) return input.focus();
-  const there = [...list.children].find((li) => sameName(li.querySelector('input').value, name));
+  const there = rowsIn(list).find((li) => sameName(li.querySelector('input').value, name));
   if (there) {
     input.value = ''; // it's already there, so nothing is lost
     const box = formBoxes.find((b) => b.id === there.dataset.box);
-    return toast(box ? `${name} comes with ${box.name}: it’s under Expansions.` : `${name} is already on the list.`, 'error');
+    return toast(`${name} is already on the list${box ? `: it comes with ${box.name}` : ''}.`, 'error');
   }
   addListRow(editor, name);
   input.value = '';
@@ -5688,7 +5763,7 @@ function addFromInput(editor) {
 
 /** A list's names, the first duplicate (if any), and which existing names were renamed. */
 function readList(editor) {
-  const rows = [...editor.list.querySelectorAll('input')].map((el) => ({ name: el.value.trim(), original: el.dataset.original }));
+  const rows = rowsIn(editor.list).map((li) => li.querySelector('input')).map((el) => ({ name: el.value.trim(), original: el.dataset.original }));
   const pending = editor.input.value.trim(); // typed but "Add" not tapped yet
   if (pending) rows.push({ name: pending, original: '' });
   const kept = rows.filter((r) => r.name);
@@ -5726,11 +5801,11 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
     <label class="setup-several"><input type="checkbox" ${several ? 'checked' : ''}><span>More than one per game</span></label>`
     }
     <ul class="exp-list setup-options"></ul>
-    <p class="muted small from-boxes"></p>
     <div class="inline-add">
       <input class="setup-new list-new" placeholder="${win ? 'E.g. Fox (optional)' : 'Add an option, e.g. Autumn'}" maxlength="60" autocomplete="off" aria-label="New option">
       <button type="button" class="btn small" data-action="add-to-list">Add</button>
-    </div>`;
+    </div>
+    <div class="by-box"></div>`;
   $(forRole ? '#role-picks' : win ? '#way-list' : '#setup-list').append(div);
   if (win) {
     rolesFollow();
@@ -5746,82 +5821,76 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
   return div;
 }
 /** The roles in the form, the game's own and the expansions': { row: the row on the list, name, box: the expansion's id }. */
-const roleRows = () => [...$('#role-list').children].map((li) => ({ row: li.dataset.row, name: nameInRow(li), box: li.dataset.box }));
-/** The options of the choices on a list, the same way; of: which choice's; single: that choice again, when just one of it is picked. */
+const roleRows = () => rowsIn($('#role-list')).map((li) => ({ row: li.dataset.row, name: nameInRow(li), box: li.dataset.box }));
+/** The options of the choices on a list, the same way; of: which choice's, choice: its card, is: what they are ("map"), single: just one of
+ * them is picked. A way to win comes first, as something itself. */
 const optionRows = (list) =>
   [...document.querySelectorAll(`${list} .setup-choice`)].flatMap((div) => {
     const of = div.querySelector('.setup-label').value.trim();
-    const single = div.win || div.querySelector('.setup-several input').checked ? '' : div.dataset.choice;
-    return [...div.querySelectorAll('.setup-options li')].map((li) => ({ row: li.dataset.row, name: nameInRow(li), box: li.dataset.box, of, single }));
+    const { choice } = div.dataset;
+    const single = !div.win && !div.matches('.role-choice') && !div.querySelector('.setup-several input').checked;
+    const options = optionsOf(div).map((li) => ({ row: li.dataset.row, name: nameInRow(li), box: li.dataset.box, of, choice, is: oneOf(of), single }));
+    return div.win ? [{ row: `way-${choice}`, name: of, box: '', of, choice, is: 'way to win', whole: true }, ...options] : options;
   });
 
-/* Rules between two things, each a line that reads as one: "Knaves of the Deepwood | not in a game with | Vagabond". Two that can't be
-   together, roles or something in the setup (a map, hirelings); and an option of a way to win that needs a role (see choicesOf: apart,
-   only). They're under Not together or Other ways to win, and those with something of an expansion's are on that one. */
-const roleTitle = () => $('#role-label').value.trim() || 'Faction';
-const roleWord = () => roleTitle().toLowerCase();
+/* Restrictions: each a line that reads as one, something | how it goes with | something else: "Knaves of the Deepwood | not in the same game
+   as | Vagabond", "Frog | requires | Lilypad Diaspora". Either can be anything there is in a game. They're under Restrictions, and those with
+   something of an expansion's are on that one. */
+const roleWord = () => ($('#role-label').value.trim() || 'Faction').toLowerCase();
 const A_ROLE = { rows: roleRows, ask: () => `Which ${roleWord()}?` };
-const ANY_PICK = { rows: () => [...roleRows().map((x) => ({ ...x, of: roleTitle(), role: true })), ...optionRows('#setup-list')], ask: () => 'Which one?' };
-const RULES = {
-  apart: { list: '#apart-rules', say: 'not in a game with', this: ANY_PICK, that: ANY_PICK },
-  needs: { list: '#way-rules', say: 'needs someone playing', this: { rows: () => optionRows('#way-list'), ask: () => 'Which one?' }, that: A_ROLE },
-};
 const ENDS = ['this', 'that'];
-/** What either end of a rule can be, looked up once for all the lines there are. */
-function ruleRows() {
-  const seen = new Map();
-  return (kind, end) => {
-    const { rows } = RULES[kind][end];
-    if (!seen.has(rows)) seen.set(rows, rows());
-    return seen.get(rows);
-  };
+/** Everything a restriction can be about: the roles, what's in the setup (maps, hirelings, decks), the ways to win, and what goes with a role. */
+const entityRows = () => [...roleRows().map((x) => ({ ...x, of: '', is: '' })), ...['#setup-list', '#way-list', '#role-picks'].flatMap(optionRows)];
+/** Is there anything to say about these two? Not when it's one or the other already (two maps), or one is part of the other. */
+const canMeet = (a, b) => a.row !== b.row && !(a.choice && a.choice === b.choice && (a.single || a.whole || b.whole));
+/** The three lists. ends: which of the two is shown first. */
+function restrictionHTML(kind, choice, ends = ENDS) {
+  const list = (what, field, say, options = '') => `<select class="restriction-${what}" data-choice="${choice}" data-choice-field="${field}" aria-label="${say}">${options}</select>`;
+  const relations = Object.entries(RELATIONS).map(([key, { say }]) => `<option value="${key}" ${key === kind ? 'selected' : ''}>${say}</option>`).join('');
+  return `${list('this', ends[0], 'Which one')}${list('kind', 'kind', 'How they go together', relations)}${list('that', ends[1], 'Which other one')}<button type="button" class="icon-btn" data-action="remove-restriction" data-choice="${choice}" aria-label="Remove this restriction">✕</button>`;
 }
-/** Is there anything to say about these two? Not when it's one or the other already: two maps. */
-const canMeet = (a, b) => a.row !== b.row && !(a.single && a.single === b.single);
-/** The two lists and what's between them. fields: which end is shown first. */
-const ruleHTML = (kind, choice, fields = ENDS) =>
-  `${ENDS.map((end, i) => `<select class="rule-${end}" data-choice="${choice}" data-choice-field="${fields[i]}" aria-label="${i ? RULES[kind].say : 'Which one'}"></select>`).join(`<span>${RULES[kind].say}</span>`)}<button type="button" class="icon-btn" data-action="remove-rule" data-choice="${choice}" aria-label="Remove this rule">✕</button>`;
 /** Another line. two: the rows it's about, as far as that's known. box: added by hand just now, on this expansion or ('') with the game's
  * own; it stays there as it was put for as long as the game is open. */
-function addRule(kind, two = [], box) {
+function addRestriction(kind, two = [], box) {
   const div = document.createElement('div');
-  div.className = 'rule';
-  div.dataset.kind = kind;
+  div.className = 'restriction';
   div.dataset.choice = String(++choiceCount);
   if (box !== undefined) div.dataset.added = box;
   if (box) div.dataset.forBoxes = box;
-  div.innerHTML = ruleHTML(kind, div.dataset.choice);
-  ENDS.forEach((end, i) => (div.querySelector(`.rule-${end}`).innerHTML = `<option value="${two[i] ?? ''}"></option>`));
-  $(RULES[kind].list).append(div);
+  div.innerHTML = restrictionHTML(kind, div.dataset.choice);
+  ENDS.forEach((end, i) => chooseRow(div.querySelector(`.restriction-${end}`), two[i] ?? ''));
+  $('#restriction-list').append(div);
   return div;
 }
+/** A row as what's chosen in a list; the others to choose from come with fillList. */
+function chooseRow(select, row) {
+  select.innerHTML = `<option value="${esc(row)}"></option>`;
+  select.dataset.shown = '';
+}
 /** One to fill in, under the game's own: its first list. */
-function newRule(kind) {
-  const div = addRule(kind, [], '');
-  rulesFollow();
+function newRestriction() {
+  const div = addRestriction('apart', [], '');
+  restrictionsFollow();
   return div.querySelector('select');
 }
 /** The lines there are, as { div, kind, two: [the row, or undefined, twice] }. */
-const ruleLines = (rowsOf = ruleRows()) =>
-  [...document.querySelectorAll(':is(#apart-rules, #way-rules) .rule')].map((div) => {
-    const { kind } = div.dataset;
-    return { div, kind, two: ENDS.map((end) => rowsOf(kind, end).find((x) => x.row === div.querySelector(`.rule-${end}`).value)) };
-  });
-/** The rules of a game that's opened: from its names to their rows. (One about something that isn't there any more goes.) */
-function loadRules(game) {
-  const [roles, ways, setup] = [roleRows(), optionRows('#way-list'), optionRows('#setup-list')];
-  const named = (rows, name, of) => rows.find((x) => x.name === name && (!of || x.of === of))?.row;
-  const add = (kind, two) => two.every(Boolean) && addRule(kind, two);
-  for (const { label, win } of waysOf(game)) {
-    for (const [option, needed] of Object.entries(win.only ?? {})) {
-      for (const role of pickedIn(needed)) add('needs', [named(ways, option, label), named(roles, role)]);
-    }
+const restrictionLines = (rows = entityRows()) =>
+  [...document.querySelectorAll('#restriction-list .restriction')].map((div) => ({
+    div,
+    kind: div.querySelector('.restriction-kind').value,
+    two: ENDS.map((end) => rows.find((x) => x.row === div.querySelector(`.restriction-${end}`).value)),
+  }));
+/** Those of a game that's opened: from its names to their rows. (One about something that isn't there any more goes.) */
+function loadRestrictions(game) {
+  const rows = entityRows();
+  for (const { kind, options, of } of restrictionsOf(game)) {
+    const two = options.map((name, i) => rows.find((x) => x.name === name && x.of === of[i])?.row);
+    if (two.every(Boolean)) addRestriction(kind, two);
   }
-  for (const { options, of = [] } of apartOf(game)) add('apart', options.map((name, i) => (of[i] ? named(setup, name, of[i]) : named(roles, name))));
 }
-/** What can be set on a choice (or in a rule), and where it is on its card; on an expansion there's one of each that stands for it (data-choice). */
-const CHOICE_FIELDS = { label: '.setup-label', several: '.setup-several input', for: '.choice-for', pick: '.choice-pick input[type="number"]', this: '.rule-this', that: '.rule-that' };
-const choiceField = (id, field) => document.querySelector(`#game-form :is(.setup-choice, .rule)[data-choice="${id}"] ${CHOICE_FIELDS[field]}`);
+/** What can be set on a choice (or in a restriction), and where it is on its card; on an expansion there's one of each that stands for it (data-choice). */
+const CHOICE_FIELDS = { label: '.setup-label', several: '.setup-several input', for: '.choice-for', pick: '.choice-pick input[type="number"]', this: '.restriction-this', kind: '.restriction-kind', that: '.restriction-that' };
+const choiceField = (id, field) => document.querySelector(`#game-form :is(.setup-choice, .restriction)[data-choice="${id}"] ${CHOICE_FIELDS[field]}`);
 /** A list to choose one from, filled in again: on its card, and on the expansion that shows it. offer: which ones, by that expansion ('': the
  * card). Under what they come with, on an expansion its own first; what isn't a role says what it is, unless the heading does: "Forest
  * Patrol (hireling)" under Marauder. A deck is its expansion, so those are together under Decks. By row: something that gets another name is still what was chosen. */
@@ -5829,19 +5898,15 @@ function fillList(div, field, { rows, ask }, offer) {
   const real = div.querySelector(CHOICE_FIELDS[field]);
   const { value } = real;
   const all = rows();
-  const kinds = all.some((x) => x.of !== all[0].of); // all the same: nothing to say
-  const heading = (id) => {
-    const b = formBoxes.find((x) => x.id === id);
-    return (b ? (isDeck(b) ? b.type : b.name) : $('#game-form').elements.name.value.trim()) || 'The game itself';
-  };
+  const kinds = all.some((x) => x.is !== all[0].is); // all the same: nothing to say
   for (const select of [real, ...document.querySelectorAll(`#box-list [data-choice="${div.dataset.choice}"][data-choice-field="${field}"]`)]) {
     const box = select === real ? '' : select.closest('.box-item').dataset.box;
     const shown = all.filter((x) => x.row === value || offer(x, box));
     const groups = new Map(); // heading → its options
     for (const id of new Set([box, '', ...formBoxes.map((b) => b.id), ...shown.map((x) => x.box)])) { // (a game that's being opened: its rows come before its expansions)
-      const title = heading(id);
+      const title = boxHeading(id);
       const saysIt = id ? title.split(/[^\p{L}\p{N}]+/u).map(oneOf) : []; // Riverfolk Hirelings
-      const kind = (x) => (kinds && x.of && !x.role && !saysIt.includes(oneOf(x.of)) ? ` (${oneOf(x.of)})` : '');
+      const kind = (x) => (kinds && x.is && !saysIt.includes(x.is) ? ` (${x.is})` : '');
       const options = shown.filter((x) => x.box === id).map((x) => `<option value="${x.row}">${esc((x.name || '…') + kind(x))}</option>`).join('');
       if (options) groups.set(title, (groups.get(title) ?? '') + options);
     }
@@ -5851,29 +5916,25 @@ function fillList(div, field, { rows, ask }, offer) {
     if (select.selectedIndex < 0) select.value = ''; // it's gone
   }
 }
-/** The lists in the rules, and which rules there's something to make of. */
-function rulesFollow() {
-  const rowsOf = ruleRows();
-  for (const { div, kind, two } of ruleLines(rowsOf)) {
-    if (two.some((x, i) => !x && div.querySelector(`.rule-${ENDS[i]}`).value)) {
+/** The lists in the restrictions, and whether there's one to make. */
+function restrictionsFollow() {
+  const rows = entityRows();
+  const list = { rows: () => rows, ask: () => 'Which one?' };
+  for (const { div, two } of restrictionLines(rows)) {
+    if (two.some((x, i) => !x && div.querySelector(`.restriction-${ENDS[i]}`).value)) {
       div.remove(); // one of the two is gone
       continue;
     }
     ENDS.forEach((end, i) => {
       const other = two[1 - i];
-      const list = { rows: () => rowsOf(kind, end), ask: RULES[kind][end].ask };
       // On an expansion one of the two is its own: with something else in one list, the other only has those.
       fillList(div, end, list, (x, box) => x.name && (!other || (canMeet(x, other) && (!box || [x.box, other.box].includes(box)))));
     });
   }
-  for (const el of document.querySelectorAll('[data-action="add-rule"]')) {
-    const [these, those] = ENDS.map((end) => rowsOf(el.dataset.kind, end).filter((x) => x.name));
-    el.hidden = !these.some((a) => those.some((b) => canMeet(a, b)));
-  }
-  $('#apart-section').hidden = $('[data-action="add-rule"][data-kind="apart"]').hidden && !$('#apart-rules .rule');
-  $('[data-action="add-rule"][data-kind="needs"]').textContent = `+ One that needs a certain ${roleWord()}`;
+  const named = rows.filter((x) => x.name);
+  $('#restrictions-section').hidden = !named.some((a) => named.some((b) => canMeet(a, b))) && !$('#restriction-list .restriction');
 }
-/** Who picks something, who can win another way, and the rules: lists of what there is now. */
+/** Who picks something, who can win another way, and the restrictions: lists of what there is now. */
 function rolesFollow() {
   const rows = roleRows();
   // On a card the game's own roles; on an expansion, its own.
@@ -5893,7 +5954,7 @@ function rolesFollow() {
   const more = $('[data-action="add-role-choice"]');
   more.hidden = !rows.some((x) => !x.box);
   more.textContent = `+ A choice for one ${roleWord()}`;
-  rulesFollow();
+  restrictionsFollow();
 }
 
 /** The setup choices in the form, in the order they're saved: for one role, for the whole game, and the other ways to win. */
@@ -5901,7 +5962,6 @@ const choiceDivs = () => ['#role-picks', '#setup-list', '#way-list'].flatMap((li
 /** All setup choices in the form, checked, plus what was renamed (to update past results). */
 function readSetup() {
   const choices = [];
-  const ofCard = new Map(); // a card → its choice
   const renamedLabels = new Map();
   const renamedOptions = new Map(); // new label → Map(old option → new option)
   let problem = '';
@@ -5929,35 +5989,32 @@ function readSetup() {
       choices.push({ label, options: names, ...(who ? { for: role, pick } : div.querySelector('.setup-several input').checked && { several: true }) });
     }
     if (choices.at(-1)?.label === label) {
-      ofCard.set(div, choices.at(-1));
       const original = div.dataset.originalLabel;
       if (original && original !== label) renamedLabels.set(original, label);
       if (renamed.size) renamedOptions.set(label, renamed);
     }
     if (problem && !where) [where, inBox] = div.hidden ? [$('#exp-section'), div.dataset.forBoxes] : [div.closest('.plus-section'), null];
   }
-  const apart = new Set(); // which two there's a rule about already
-  const alsoWith = (was, name) => (was && !pickedIn(was).includes(name) ? [...pickedIn(was), name] : was ?? name); // one, or a list
-  for (const { div, kind, two } of ruleLines()) {
+  const said = new Set(); // which restrictions there are already
+  for (const { div, kind, two } of restrictionLines()) {
     const [a, b] = two.map((x) => x?.name);
     if (a === '' || b === '' || (!a && !b)) continue; // about something that isn't there any more, or nothing yet
     if (!a || !b) {
       if (!problem) [where, inBox] = div.hidden ? [$('#exp-section'), div.dataset.forBoxes] : [div.closest('.plus-section'), null];
-      problem ||= `Finish “${a ?? '…'} ${RULES[kind].say} ${b ?? '…'}”, or remove it.`;
-    } else if (kind === 'apart') {
-      const pair = two.map((x) => x.row).sort().join();
-      const of = two.map((x) => (x.role ? '' : x.of));
-      if (!apart.has(pair)) choices.push({ label: 'Not together', options: [a, b], apart: true, ...(of.some(Boolean) && { of }) });
-      apart.add(pair);
-    } else {
-      const win = ofCard.get(rowOf(two[0].row).closest('.setup-choice'))?.win;
-      if (win) win.only = { ...win.only, [a]: alsoWith(win.only?.[a], b) };
+      problem ||= `Finish “${restrictionText(kind, [a ?? '…', b ?? '…'])}”, or remove it.`;
+      continue;
     }
+    const rows = two.map((x) => x.row);
+    const { label, both } = RELATIONS[kind];
+    const key = [kind, ...(both ? rows.sort() : rows)].join();
+    const of = two.map((x) => x.of);
+    if (!said.has(key)) choices.push({ label, options: [a, b], [kind]: true, ...(of.some(Boolean) && { of }) });
+    said.add(key);
   }
   return { choices, renamedLabels, renamedOptions, problem, where, inBox };
 }
 
-/** A way to win as it's set on its card (see choicesOf); the rules about it come after. */
+/** A way to win as it's set on its card (see choicesOf). */
 function readWay(div) {
   const [kind, row] = div.querySelector('.way-for').value.split(':');
   const role = roleRows().find((x) => x.row === row)?.name;
@@ -6001,7 +6058,8 @@ function decksFollow() {
   }
   for (const b of formBoxes.filter(isDeck)) {
     if (document.querySelector(`#setup-list li[data-deck-of="${CSS.escape(b.id)}"]`)) continue;
-    const rows = [...(deckChoice()?.querySelectorAll('.setup-options li') ?? [])];
+    const deck = deckChoice();
+    const rows = deck ? optionsOf(deck) : [];
     let row = rows.find((li) => sameName(nameIn(li), b.name) && ['', b.id].includes(li.dataset.box));
     if (!row && rows.some((li) => li.dataset.box === b.id)) continue; // it goes by another name there: that stays, in the list
     if (!row) {
@@ -6012,9 +6070,10 @@ function decksFollow() {
     if (row.contains(document.activeElement)) continue; // still being typed
     row.dataset.box = row.dataset.deckOf = b.id;
     row.querySelector('input').value = b.name;
+    row.querySelector('input').readOnly = true; // (it's called what the expansion is)
   }
   for (const choice of document.querySelectorAll('#setup-list .setup-choice')) {
-    if ('forDecks' in choice.dataset && !choice.querySelector('li[data-deck-of]') && choice.querySelectorAll('.setup-options li').length < 2) choice.remove(); // only made for them
+    if ('forDecks' in choice.dataset && !choice.querySelector('li[data-deck-of]') && optionsOf(choice).length < 2) choice.remove(); // only made for them
   }
 }
 
@@ -6024,7 +6083,7 @@ function decksFollow() {
 function choicesFollow() {
   for (const div of document.querySelectorAll('#role-picks .setup-choice, #setup-list .setup-choice')) {
     const who = div.querySelector('.choice-for')?.value;
-    const rows = [...div.querySelectorAll('.setup-options li')];
+    const rows = optionsOf(div);
     const typed = div.querySelector('.setup-new').value.trim();
     const own = typed || rows.some((li) => !li.dataset.box || li.dataset.deckOf);
     const from = div.matches('.role-choice') ? (who ? rowOf(who)?.dataset.box : undefined) : own ? '' : rows[0]?.dataset.box;
@@ -6032,8 +6091,8 @@ function choicesFollow() {
     else if (from === '') delete div.dataset.forBoxes; // (undefined, with no role or options yet, or any more: as it was)
     div.hidden = 'forBoxes' in div.dataset && !('stays' in div.dataset);
   }
-  // A rule: with the expansions the two come with, if any; until it says which two, where it's being filled in.
-  for (const { div, two } of ruleLines()) {
+  // A restriction: with the expansions the two come with, if any; until it says which two, where it's being filled in.
+  for (const { div, two } of restrictionLines()) {
     const from = two.map((x) => x?.box).find(Boolean);
     if (two.every(Boolean)) {
       if (from) div.dataset.forBoxes = from;
@@ -6046,7 +6105,7 @@ function choicesFollow() {
  * { kind: '' or the choice's name, what, title: that with whose it is ("Vagabond character"), one: one of them, rows }. alone: a way with
  * nothing to choose, like a coalition. from: only there with expansions, this one for a start (see choicesFollow); div: its card. */
 function boxLists() {
-  const rows = (list) => [...list.children].map((li) => ({ li, name: li.querySelector('input').value.trim() })).filter((x) => x.name);
+  const rows = (list) => rowsIn(list).map((li) => ({ li, name: li.querySelector('input').value.trim() })).filter((x) => x.name);
   const roles = { kind: '', what: $('#role-label').value.trim() || 'Faction', list: $('#role-list'), rows: rows($('#role-list')) };
   const setup = choiceDivs().map((div) => {
     const list = div.querySelector('.setup-options');
@@ -6054,7 +6113,7 @@ function boxLists() {
     const there = rows(list);
     const who = div.querySelector('.choice-for');
     const role = who && roleRows().find((x) => x.row === who.value)?.name;
-    return { div, from: div.hidden ? div.dataset.forBoxes : undefined, forRole: Boolean(who), kind: div.querySelector('.setup-label').value.trim(), role, list, rows: there, several, decks: Boolean(list.querySelector('li[data-deck-of]')), alone: Boolean(div.win) && !there.length };
+    return { div, from: div.hidden ? div.dataset.forBoxes : undefined, forRole: Boolean(who), kind: div.querySelector('.setup-label').value.trim(), role, list, rows: there, several, decks: there.some((x) => x.li.dataset.deckOf), alone: Boolean(div.win) && !there.length };
   });
   return [roles, ...setup.filter((x) => x.kind).map((x) => ({ ...x, what: x.kind }))].map((x) => {
     const title = x.role ? roleChoiceName(x.what, x.role) : x.what;
@@ -6108,6 +6167,7 @@ function renderBoxes() {
   decksFollow();
   rolesFollow();
   choicesFollow();
+  for (const list of [$('#role-list'), ...document.querySelectorAll('#game-form .setup-options')]) groupRows(list);
   boxListsShown = boxListsNow(); // first: taking away a field that's being typed in says "changed" halfway, which mustn't draw it again
   const lists = boxLists();
   const groups = boxGroups(formBoxes);
@@ -6135,22 +6195,21 @@ function renderBoxes() {
       : `<div class="setup-head">${name('Setup choice name')}${remove}</div>
           <label class="setup-several"><input type="checkbox" ${at('several')} ${now('several').checked ? 'checked' : ''}><span>More than one per game</span></label>`;
   };
-  // The rules about something of its own. (Two of different expansions: on both, with its own first where it works both ways.)
-  const rowsOf = ruleRows();
-  const lines = ruleLines(rowsOf);
-  const rulesHTML = (b) => {
+  // The restrictions on something of its own. (Two of different expansions: on both, with its own first where it goes both ways.)
+  const rows = entityRows();
+  const lines = restrictionLines(rows);
+  const restrictionsHTML = (b) => {
     const there = lines
       .filter(({ div, two }) => (two.every(Boolean) ? two.some((x) => x.box === b.id) : div.dataset.forBoxes === b.id))
       .map(({ div, kind, two }) => {
-        const turned = kind === 'apart' && div.dataset.added !== b.id && two[1]?.box === b.id && two[0]?.box !== b.id;
-        return `<div class="rule">${ruleHTML(kind, div.dataset.choice, turned ? ENDS.toReversed() : ENDS)}</div>`;
+        const turned = RELATIONS[kind].both && div.dataset.added !== b.id && two[1]?.box === b.id && two[0]?.box !== b.id;
+        return `<div class="restriction">${restrictionHTML(kind, div.dataset.choice, turned ? ENDS.toReversed() : ENDS)}</div>`;
       });
-    const more = Object.entries(RULES).filter(([kind]) => {
-      const own = rowsOf(kind, 'this').filter((x) => x.name && x.box === b.id);
-      return rowsOf(kind, 'that').some((x) => x.name && own.some((o) => canMeet(o, x)));
-    });
-    const adds = more.length ? `<p class="box-adds"><span class="exp-label">Rules</span> ${more.map(([kind, rule]) => `<button type="button" class="link-btn" data-action="box-rule" data-kind="${kind}">+ ${rule.say}…</button>`).join(' ')}</p>` : '';
-    return there.length ? `<div class="box-rules">${there.join('')}${adds}</div>` : adds;
+    return there.length ? `<p class="exp-label">Restrictions</p><div class="restrictions">${there.join('')}</div>` : '';
+  };
+  const restrictHTML = (b) => {
+    const own = rows.filter((x) => x.name && x.box === b.id);
+    return rows.some((x) => x.name && own.some((o) => canMeet(o, x))) ? '<button type="button" class="link-btn" data-action="box-restriction">+ restriction</button>' : '';
   };
   // What it adds, to change right there: each row stands for the one on the list of roles or options (data-box-row).
   const addsHTML = (b) => {
@@ -6165,7 +6224,9 @@ function renderBoxes() {
         return set ? `<div class="box-choice">${choiceHTML(l)}${list}</div>` : `<p class="exp-label">${esc(l.title)}</p>${list}`;
       })
       .join('');
-    if (isDeck(b)) return `${rows || '<p class="muted small">You can pick it as the deck when you record a game.</p>'}${rulesHTML(b)}`;
+    const restrict = restrictHTML(b);
+    const adds = (links) => (links ? `<p class="box-adds"><span class="exp-label">Adds</span> ${links}</p>` : '');
+    if (isDeck(b)) return `${rows || '<p class="muted small">You can pick it as the deck when you record a game.</p>'}${restrictionsHTML(b)}${adds(restrict)}`;
     const more = lists.filter((l) => !l.decks); // decks are expansions of their own
     const add = (attrs, what, label, max, more = '') =>
       `<div class="inline-add" hidden><input class="box-new" ${attrs} maxlength="${max}" autocomplete="off" placeholder="${esc(what)}" aria-label="${esc(label)}">${more}<button type="button" class="btn small" data-action="box-add">Add</button></div>`;
@@ -6173,14 +6234,11 @@ function renderBoxes() {
     const roles = roleRows().filter((x) => x.name && x.box === b.id);
     const free = roles.filter((x) => !lists.some((l) => l.role === x.name));
     const forWhom = free.length ? `<select class="new-for" aria-label="Who picks it"><option value="">once per game</option>${free.map((x) => `<option value="${x.row}">by ${esc(x.name)}</option>`).join('')}</select>` : '';
-    return `${rows}
-          <p class="box-adds"><span class="exp-label">Adds</span> ${more
-            .filter((l) => !l.alone)
-            .map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.one)}</button>`)
-            .join(' ')} <button type="button" class="link-btn" data-action="box-new" data-new-choice>+ something else</button></p>
+    const links = more.filter((l) => !l.alone).map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.one)}</button>`);
+    return `${rows}${restrictionsHTML(b)}
+          ${adds([...links, '<button type="button" class="link-btn" data-action="box-new" data-new-choice>+ something else</button>', restrict].filter(Boolean).join(' '))}
           ${more.map((l) => add(`data-kind="${esc(l.kind)}"`, `Name of the ${l.one}`, `Another ${l.one} from ${b.name}`, 60)).join('')}
-          ${add('data-new-choice', 'What is it? E.g. Map', `Something else to pick, from ${b.name}`, 30, forWhom)}
-          ${rulesHTML(b)}`;
+          ${add('data-new-choice', 'What is it? E.g. Map', `Something else to pick, from ${b.name}`, 30, forWhom)}`;
   };
   const addsAny = (b) => lists.some((l) => rowsFrom(l, b.id).length);
   const itemHTML = (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
@@ -6211,17 +6269,13 @@ function renderBoxes() {
     .join('');
   rolesFollow(); // the lists of roles on them
   renderOwnBoxes();
-  // The lists of roles and options show the game's own: how many more come with expansions, and which other choices.
-  for (const l of lists) {
-    const n = l.rows.filter((x) => x.li.dataset.box).length;
-    l.list.parentElement.querySelector('.from-boxes').textContent = n ? `+ ${n} from expansions` : '';
-  }
+  // How many choices are only with expansions, and which.
   for (const [line, forRole] of [['#picks-from-boxes', true], ['#setup-from-boxes', false]]) {
     const theirs = lists.filter((l) => l.from !== undefined && l.forRole === forRole && l.rows.length).map((l) => l.title);
     $(line).textContent = theirs.length ? `+ ${plural(theirs.length, 'choice')} from expansions: ${theirs.join(', ')}` : '';
   }
-  const theirs = document.querySelectorAll('#apart-rules .rule[hidden]').length;
-  $('#apart-from-boxes').textContent = theirs ? `+ ${theirs} from expansions` : '';
+  const theirs = document.querySelectorAll('#restriction-list .restriction[hidden]').length;
+  $('#restrictions-from-boxes').textContent = theirs ? `+ ${theirs} from expansions` : '';
 }
 /** Drawn again after something got another name, with what you went on to in hand: leaving a field for the next one, or for a button, is
  * what says it changed, so that comes first. */
@@ -6260,7 +6314,7 @@ function renderOwnBoxes() {
 }
 /** The lists above changed (a role added, renamed, removed): so did what an expansion can add. */
 let boxListsShown = '';
-const boxListsNow = () => JSON.stringify([boxLists().map((l) => [l.kind, l.one, l.from, l.rows.map((x) => x.name)]), ruleLines().map(({ two }) => two.map((x) => x?.row))]);
+const boxListsNow = () => JSON.stringify([boxLists().map((l) => [l.kind, l.one, l.from, l.rows.map((x) => x.name)]), restrictionLines().map(({ kind, two }) => [kind, ...two.map((x) => x?.row)])]);
 function boxesFollowLists() {
   if (!redrawAsked && boxListsNow() !== boxListsShown && !$('#box-list').contains(document.activeElement)) renderBoxes();
 }
@@ -6280,7 +6334,7 @@ function addBox() {
     toast(`${name} is already on the list.`, 'error');
   } else {
     const id = store.newId('x');
-    const deck = [...(deckChoice()?.querySelectorAll('.setup-options li:not([data-deck-of]) input') ?? [])].find((el) => sameName(el.value, name)); // there already, as an option
+    const deck = [...(deckChoice()?.querySelectorAll('li[data-row]:not([data-deck-of]) input') ?? [])].find((el) => sameName(el.value, name)); // there already, as an option
     formBoxes.push(deck ? { id, name: deck.value.trim(), type: formBoxes.find(isDeck)?.type ?? 'Decks' } : { id, name });
     ownBoxes.add(id); // most likely added because it's in the box (only saved where there's a copy)
     renderBoxes();
@@ -6390,13 +6444,20 @@ $('#box-list').addEventListener('input', (e) => {
   if (!box) return;
   if (field) {
     const real = choiceField(choice, field);
+    const line = real.closest('.restriction');
+    if (line) line.dataset.forBoxes = box.id; // (it's being changed here)
     if (field === 'several') real.checked = e.target.checked;
-    else if (real.matches('select')) {
-      real.innerHTML = `<option value="${esc(e.target.value)}"></option>`; // (rolesFollow fills in the rest)
-      real.dataset.shown = '';
-      const rule = real.closest('.rule');
-      if (rule) rule.dataset.forBoxes = box.id; // (it's being changed here)
-    }
+    else if (field === 'kind') {
+      // It's meant as it reads here, also when that's the other way round (see restrictionsHTML), and it stays like that.
+      const shown = [e.target.previousElementSibling, e.target.nextElementSibling];
+      const rows = shown.map((el) => el.value);
+      ENDS.forEach((end, i) => {
+        shown[i].dataset.choiceField = end;
+        chooseRow(line.querySelector(`.restriction-${end}`), rows[i]);
+      });
+      real.value = e.target.value;
+      line.dataset.added = box.id;
+    } else if (real.matches('select')) chooseRow(real, e.target.value); // (rolesFollow fills in the rest)
     else if (field !== 'label' || e.target.value.trim()) real.value = e.target.value; // (it keeps a name)
   }
   if (e.target.dataset.boxRow) {
@@ -6434,7 +6495,7 @@ $('#setup-list').addEventListener('change', (e) => {
   const theirs = [...document.querySelectorAll('#setup-list .setup-choice[hidden]')].find((c) => sameName(c.querySelector('.setup-label').value, e.target.value));
   if (!theirs) return;
   theirs.dataset.stays = '';
-  for (const li of [...card.querySelectorAll('.setup-options li')]) theirs.querySelector('.setup-options').append(li);
+  for (const li of optionsOf(card)) theirs.querySelector('.setup-options').append(li);
   theirs.querySelector('.setup-new').value = card.querySelector('.setup-new').value;
   card.replaceWith(theirs);
   renderBoxes();
@@ -6586,13 +6647,13 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   formPictures = game?.pictures ?? {};
   rowPictures.clear();
   loadList(editorFor('role'), rolesOf(game), (x) => roleBox(game, x)?.id ?? '');
-  $('#setup-list').innerHTML = $('#role-picks').innerHTML = $('#way-list').innerHTML = $('#apart-rules').innerHTML = $('#way-rules').innerHTML = '';
+  $('#setup-list').innerHTML = $('#role-picks').innerHTML = $('#way-list').innerHTML = $('#restriction-list').innerHTML = '';
   for (const c of choicesOf(game)) {
-    if (!c.apart) addSetupChoice(c, (o) => optionBox(game, c.label, o)?.id ?? '');
+    if (!isRestriction(c)) addSetupChoice(c, (o) => optionBox(game, c.label, o)?.id ?? '');
   }
-  loadRules(game);
+  loadRestrictions(game);
   formPictured = new Set(picturedRows().map(nameInRow));
-  $('#setup-section').open = $('#ways-section').open = $('#apart-section').open = false;
+  $('#setup-section').open = $('#ways-section').open = $('#restrictions-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
   loadBoxes(game, own.expansions ?? []);
@@ -6726,7 +6787,7 @@ function boxChangesHTML(from, to) {
 }
 /** A way to win in words, after its options: "; to win, not Vagabond, from 3 players". */
 const wayText = ({ options, win }) =>
-  `${options?.length ? '; ' : ''}${['to win', win.for && `only ${win.for}`, win.not && `not ${win.not}`, win.players && `from ${plural(win.players, 'player')}`, win.noPoints && 'without points', win.shares && 'along with someone', ...Object.entries(win.only ?? {}).map(([o, roles]) => `${o} needs ${pickedIn(roles).join(' or ')}`)].filter(Boolean).join(', ')}`;
+  `${options?.length ? '; ' : ''}${['to win', win.for && `only ${win.for}`, win.not && `not ${win.not}`, win.players && `from ${plural(win.players, 'player')}`, win.noPoints && 'without points', win.shares && 'along with someone'].filter(Boolean).join(', ')}`;
 /** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
 function changeListHTML(changes, was) {
   const text = (col, v) => {
@@ -6734,7 +6795,7 @@ function changeListHTML(changes, was) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
     if (col === 'play_time') return `${v} min`;
     if (col === 'sides') return v.join(' vs ');
-    if (col === 'setup') return v.map((c) => c.apart ? `not in the same game: ${joinNames(c.options)}` : `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''}${c.for ? `; ${c.for} picks ${c.pick}` : ''}${c.win ? wayText(c) : ''})`).join('; ');
+    if (col === 'setup') return v.map((c) => isRestriction(c) ? restrictionText(relationOf(c), c.options) : `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''}${c.for ? `; ${c.for} picks ${c.pick}` : ''}${c.win ? wayText(c) : ''})`).join('; ');
     return Array.isArray(v) ? v.join(', ') : String(v);
   };
   const row = (col) => {
@@ -6988,7 +7049,7 @@ function readGameForm() {
     expansions: cards ? [] : expansions.owned.map((b) => b.name),
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
-    setup: cards ? setup.choices.filter((c) => !c.for && (!c.apart || c.of?.every(Boolean))) : setup.choices,
+    setup: cards ? setup.choices.filter((c) => !c.for && (!isRestriction(c) || c.of?.every(Boolean))) : setup.choices,
     minPlayers: num(f.minPlayers),
     maxPlayers: num(f.maxPlayers),
     playTime: num(f.playTime),
@@ -9222,7 +9283,7 @@ document.addEventListener('click', async (e) => {
       const { box } = el.closest('.box-item').dataset;
       const list = boxLists().find((l) => l.div?.dataset.choice === el.dataset.choice);
       for (const { li } of rowsFrom(list, box)) li.remove(); // other expansions may have more of them
-      if (list.forRole || !list.list.children.length) list.div.remove();
+      if (list.forRole || !rowsIn(list.list).length) list.div.remove();
       renderBoxes();
       break;
     }
@@ -9251,7 +9312,7 @@ document.addEventListener('click', async (e) => {
       const { box } = el.closest('.box-item').dataset;
       formBoxes = formBoxes.filter((b) => b.id !== box);
       ownBoxes.delete(box);
-      for (const { div, two } of ruleLines()) if (div.dataset.forBoxes === box && !two.every(Boolean)) div.remove(); // a rule half filled in
+      for (const { div, two } of restrictionLines()) if (div.dataset.forBoxes === box && !two.every(Boolean)) div.remove(); // a restriction half filled in
       for (const l of boxLists()) if (l.forRole && l.from === box) l.div.remove(); // what it added goes with it: what its roles pick,
       for (const li of document.querySelectorAll(`#game-form li[data-box="${CSS.escape(box)}"]`)) li.remove(); // and what's on the lists
       renderBoxes();
@@ -9266,24 +9327,23 @@ document.addEventListener('click', async (e) => {
     case 'add-role-choice':
       addSetupChoice({ for: '' }).querySelector('.choice-for').focus();
       break;
-    case 'add-rule':
-      newRule(el.dataset.kind).focus();
+    case 'add-restriction':
+      newRestriction().focus();
       break;
-    case 'box-rule': {
+    case 'box-restriction': {
       const { box } = el.closest('.box-item').dataset;
-      const { kind } = el.dataset;
       // When there's only one it can be about, that's it.
-      const rowsOf = ruleRows();
-      const own = rowsOf(kind, 'this').filter((x) => x.name && x.box === box);
-      const others = rowsOf(kind, 'that').filter((x) => x.name && own.some((o) => canMeet(o, x)));
+      const rows = entityRows().filter((x) => x.name);
+      const own = rows.filter((x) => x.box === box);
+      const others = rows.filter((x) => own.some((o) => canMeet(o, x)));
       const two = [own, others].map((list) => (list.length === 1 ? list[0].row : ''));
-      const { choice } = addRule(kind, two, box).dataset;
+      const { choice } = addRestriction('apart', two, box).dataset;
       renderBoxes();
       $(`#box-list [data-choice="${choice}"][data-choice-field="${two[0] ? 'that' : 'this'}"]`).focus();
       break;
     }
-    case 'remove-rule':
-      document.querySelector(`:is(#apart-rules, #way-rules) .rule[data-choice="${el.dataset.choice}"]`).remove();
+    case 'remove-restriction':
+      document.querySelector(`#restriction-list .restriction[data-choice="${el.dataset.choice}"]`).remove();
       renderBoxes();
       break;
     case 'remove-setup-choice':

@@ -167,12 +167,13 @@ const HIRELINGS = {
 };
 /** The other ways to win. */
 const WAYS = [
-  { label: 'Dominance', options: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { not: 'Vagabond', players: 3, noPoints: true, only: { Frog: 'Lilypad Diaspora' } } },
+  { label: 'Dominance', options: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { not: 'Vagabond', players: 3, noPoints: true } },
   { label: 'Coalition', options: [], win: { for: 'Vagabond', players: 4, noPoints: true, shares: true } },
 ];
 const APART = { label: 'Not together', options: ['Vagabond', 'Knaves of the Deepwood'], apart: true };
-/** What can't be in the same game: those two, and a hireling and the faction it's from. */
-const RULES = [APART, ...[
+/** The restrictions: the frogs' dominance requires the frogs; not those two; nor a hireling and the faction it's from. */
+const FROG = { label: 'Requires', options: ['Frog', 'Lilypad Diaspora'], needs: true, of: ['Dominance', ''] };
+const RESTRICTIONS = [FROG, APART, ...[
   ['Forest Patrol', 'Marquise de Cat'], ['Last Dynasty', 'Eyrie Dynasties'], ['Spring Uprising', 'Woodland Alliance'], ['The Exile', 'Vagabond'], ['The Exile', 'Knaves of the Deepwood'],
   ['Flame Bearers', 'Lord of the Hundreds'], ['Vault Keepers', 'Keepers in Iron'], ['Riverfolk Flotilla', 'Riverfolk Company'], ['Warm Sun Prophets', 'Lizard Cult'],
   ['Sunward Expedition', 'Underground Duchy'], ['Corvid Spies', 'Corvid Conspiracy'], ['River Roamers', 'Lilypad Diaspora'], ['Sunny Advocates', 'Twilight Council'],
@@ -206,7 +207,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(g.setup, [
     { label: 'Deck', options: ['Standard', 'Squires and Diciples', 'Exiles & Partisans'] },
     { label: 'Map', options: ['Autumn', 'Marsh', 'Winter', 'Lake', 'Mountain', 'Gorge'] },
-    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...WAYS, ...RULES,
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...WAYS, ...RESTRICTIONS,
   ]);
   assert.equal(g.scores_points, true);
   assert.equal(g.roles.length, 13);
@@ -223,7 +224,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(fresh.setup, [
     { label: 'Map', options: ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'] },
     { label: 'Deck', options: ['Standard', 'Exiles & Partisans', 'Squires & Disciples'] },
-    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...WAYS, ...RULES,
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...WAYS, ...RESTRICTIONS,
   ]);
   assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
   // Filled in by the script from before it knew the rest: that's added, and what's there stays.
@@ -233,12 +234,12 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   const again = await rootNow();
   assert.deepEqual([again.roles, again.setup, again.boxes], [fresh.roles, fresh.setup, fresh.boxes]);
   // A way to win that's changed keeps what it has, and one more suit; what's missing comes back. (That a deck lets you keep your
-  // points, from the script before, goes.)
-  const changed = fresh.setup.map((c) => (c.label === 'Dominance' ? { ...c, options: ['Mouse', 'Otter'], win: { players: 4, keeps: 'Squires & Disciples' } } : c)).filter((c) => c.label !== 'Coalition');
+  // points, from the script before, goes; and what the frogs' card requires is a restriction.)
+  const changed = fresh.setup.map((c) => (c.label === 'Dominance' ? { ...c, options: ['Mouse', 'Otter'], win: { players: 4, keeps: 'Squires & Disciples', only: { Frog: 'Lilypad Diaspora' } } } : c)).filter((c) => c.label !== 'Coalition');
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(changed)]);
   await db.exec(ROOT_SQL);
   const [dominance, coalition] = WAYS;
-  const some = fresh.setup.length - RULES.length;
+  const some = fresh.setup.length - RESTRICTIONS.length;
   assert.deepEqual((await rootNow()).setup.slice(some - 2, some), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { ...dominance.win, players: 4 } }, coalition]);
   // One added by hand in the app, under a name of its own, with the frogs among the game's own: they come with Homeland.
   const byHand = [...fresh.setup.slice(0, some - 2), { label: 'Dominance card', options: ['Fox', 'Frog'], win: { noPoints: true } }];
@@ -247,15 +248,15 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(byHand), JSON.stringify(without)]);
   await db.exec(ROOT_SQL);
   const filled = await rootNow();
-  assert.deepEqual(filled.setup.slice(some - 2), [{ ...dominance, label: 'Dominance card', options: ['Fox', 'Frog', 'Mouse', 'Rabbit', 'Bird'] }, coalition, ...RULES]);
+  assert.deepEqual(filled.setup.slice(some - 2), [{ ...dominance, label: 'Dominance card', options: ['Fox', 'Frog', 'Mouse', 'Rabbit', 'Bird'] }, coalition, { ...FROG, of: ['Dominance card', ''] }, ...RESTRICTIONS.slice(1)]);
   assert.deepEqual([homeland(filled)['Dominance card'], homeland(fresh).Dominance], [['Frog'], ['Frog']]);
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup), JSON.stringify(fresh.boxes)]);
   // Two more that can't be in the same game, added in the app: they stay, and the one that's there (the other way round) isn't added again.
-  const turned = (c) => ({ ...c, options: c.options.toReversed(), ...(c.of && { of: c.of.toReversed() }) });
-  const rules = [{ ...APART, options: ['Eyrie Dynasties', 'Vagabond'] }, { ...APART, options: ['Winter', 'Ferry'], of: ['Map', 'Landmarks'] }, ...RULES.map(turned)];
-  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify([...fresh.setup.slice(0, some), ...rules])]);
+  const turned = (c) => (c.needs ? c : { ...c, options: c.options.toReversed(), ...(c.of && { of: c.of.toReversed() }) });
+  const restrictions = [{ ...APART, options: ['Eyrie Dynasties', 'Vagabond'] }, { ...APART, options: ['Winter', 'Ferry'], of: ['Map', 'Landmarks'] }, ...RESTRICTIONS.map(turned)];
+  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify([...fresh.setup.slice(0, some), ...restrictions])]);
   await db.exec(ROOT_SQL);
-  assert.deepEqual((await rootNow()).setup, [...fresh.setup.slice(0, some), ...rules]);
+  assert.deepEqual((await rootNow()).setup, [...fresh.setup.slice(0, some), ...restrictions]);
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup)]);
   // As the script before had the hirelings: their box between the others, under its short name, also in someone's box and in a game they
   // recorded; and some of them on the wrong one. Each goes where it comes from; what else is on an expansion stays.
