@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.109">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.110">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.109",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.109",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.109",
-        "./js/config.js": "./js/config.js?v=2026-12-31.109",
-        "./js/db.js": "./js/db.js?v=2026-12-31.109",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.109"
+        "./js/store.js": "./js/store.js?v=2026-12-31.110",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.110",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.110",
+        "./js/config.js": "./js/config.js?v=2026-12-31.110",
+        "./js/db.js": "./js/db.js?v=2026-12-31.110",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.110"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.109"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.110"></script>
 </head>
 <body>
   <header class="site-header">
@@ -162,7 +162,7 @@
           <details class="plus-section" id="ways-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Other ways to win <em>dominance…</em><span class="sum-count" data-count="ways"></span></span></summary>
             <div class="plus-body">
-              <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one.</p>
+              <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one. Not for everyone? Add a restriction: who it excludes, or requires.</p>
               <div id="way-list" class="setup-list"></div>
               <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
             </div>
@@ -178,7 +178,7 @@
           <details class="plus-section board-only" id="roles-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
             <div class="plus-body">
-              <p>What each player picks, like the factions in Root. Tap one for what goes with it: a choice of its own, or a restriction. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
+              <p>What each player picks, like the factions in Root. Tap one for what goes with it: a choice of its own, or a restriction, like another one it excludes. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
               <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
               <ul class="exp-list" id="role-list">
                 <li class="add-row">
@@ -197,21 +197,13 @@
           <details class="plus-section" id="setup-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Game setup <em>map, variant…</em><span class="sum-count" data-count="setup"></span></span></summary>
             <div class="plus-body">
-              <p>Picked once per game, like the map in Root. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
+              <p>Picked once per game, like the map in Root. Tap an option for its restrictions. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
               <div id="setup-list" class="setup-list"></div>
               <p class="muted small from-boxes" id="setup-from-boxes"></p>
               <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
             </div>
           </details>
-          <details class="plus-section" id="restrictions-section">
-            <summary><span class="plus" aria-hidden="true"></span><span>Restrictions <em>excludes, requires…</em><span class="sum-count" data-count="restrictions"></span></span></summary>
-            <div class="plus-body">
-              <p>How two things go together, like two factions that can’t be in the same game. Saving a game asks when it doesn’t add up. You can add one under what it’s about, too: tap its name on any list.</p>
-              <div id="restriction-list" class="restrictions"></div>
-              <p class="muted small from-boxes" id="restrictions-from-boxes"></p>
-              <button type="button" class="link-btn" data-action="add-restriction">+ Add a restriction</button>
-            </div>
-          </details>
+          <div id="restriction-list" hidden></div>
           <details class="plus-section" id="scenario-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Scenarios <em>missions, chapters…</em><span class="sum-count" data-count="scenarios"></span></span></summary>
             <div class="plus-body">

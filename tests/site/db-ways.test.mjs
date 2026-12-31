@@ -63,6 +63,13 @@ const goTo = async (loc, name) => {
   await line.locator('> .row-panel').waitFor();
   return line.locator('> .row-panel');
 };
+/** A way to win's card, by which it is; and another restriction on it, or on something else (loc: its panel). */
+const wayCard = (page, i) => page.locator('.way-choice').nth(i);
+const restrict = async (loc, kind, other) => {
+  await loc.locator('[data-action="row-restriction"]').first().click();
+  await loc.locator('.restriction-kind').last().selectOption({ label: kind });
+  await loc.locator('.restriction-that').last().selectOption({ label: other });
+};
 const flat = (t) => t.replace(/\s+/g, ' ').trim();
 /** Ada's page; what isn't there soon isn't coming. */
 async function open(path) {
@@ -320,7 +327,7 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await edit('Azul');
   await page.click('#ways-section .plus');
   assert.match(await page.evaluate(() => document.activeElement.className), /setup-label/, 'straight away adding the first');
-  assert.equal(await page.locator('.way-for').isVisible(), false, 'no roles: nothing to pick there');
+  assert.equal(await page.locator('.way-limits .link-btn').isVisible(), false, 'nothing there it could exclude');
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' }); // left empty: not saved
   assert.deepEqual((await db.query(`select setup from public.games where id = 'g-azul'`)).rows[0].setup, []);
@@ -356,9 +363,8 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await edit('Root');
   assert.equal(await page.locator('[data-count="ways"]').textContent(), ' · 2 ways');
   await page.click('#ways-section summary');
-  assert.deepEqual(await page.locator('.way-choice').evaluateAll((els) => els.map((el) => [el.querySelector('.setup-label').value, el.querySelector('.way-for').selectedOptions[0].textContent, el.querySelector('.way-players').value])), [
-    ['Dominance', 'Not Vagabond', '3'], ['Coalition', 'Only Vagabond', '4'],
-  ]);
+  assert.deepEqual(await page.locator('.way-choice').evaluateAll((els) => els.map((el) => [el.querySelector('.setup-label').value, el.querySelector('.way-players').value])), [['Dominance', '3'], ['Coalition', '4']]);
+  assert.deepEqual([await restrictions(wayCard(page, 0)), await restrictions(wayCard(page, 1))], [['excludes Vagabond'], ['requires Vagabond']]);
   // What an expansion adds, by whose it is, and in the order it's asked.
   await page.click('#exp-section > summary');
   const homeland = page.locator('.box-item', { has: page.locator('strong', { hasText: /^Homeland$/ }) });
@@ -373,7 +379,7 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
     assert.deepEqual((await restrictions(await goTo(homeland, name))).toSorted(), all, name);
   }
   await page.click('#roles-section > summary');
-  assert.deepEqual((await restrictions(await goTo(page.locator('#roles-section'), 'Vagabond'))).toSorted(), ['excludes Knaves of the Deepwood', 'excludes The Exile (hireling)'], 'the other way round on the game’s own list');
+  assert.deepEqual((await restrictions(await goTo(page.locator('#roles-section'), 'Vagabond'))).toSorted(), ['excludes Dominance (way to win)', 'excludes Knaves of the Deepwood', 'excludes The Exile (hireling)'], 'the other way round on the game’s own list');
   await page.locator('.box-item > summary', { hasText: 'Squires & Disciples' }).click();
   assert.deepEqual(await restrictions(page.locator('.box-item[open]')), []);
   assert.deepEqual(await page.locator('.box-group[data-type="Hirelings"] strong').allTextContents(), ['Marauder Hirelings & Hireling Box', 'Riverfolk Hirelings', 'Underworld Hirelings', 'Homeland Hirelings']);
@@ -381,19 +387,17 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   assert.deepEqual(await restrictions(page.locator('.box-item[open]')), []);
   assert.deepEqual(await restrictions(await goTo(page.locator('.box-item[open]'), 'Vault Keepers')), ['excludes Keepers in Iron']);
   assert.deepEqual(await restrictions(await goTo(page.locator('.box-item[open]'), 'Flame Bearers')), ['excludes Lord of the Hundreds']);
-  assert.equal(await page.locator('[data-count="restrictions"]').textContent(), ' · 15 from expansions');
   const under = (label) => page.locator('.box-item[open] .restriction-that').first().locator(`optgroup[label="${label}"] option`).allTextContents();
   assert.deepEqual([await under('Decks'), await under('Marauder'), await under('Riverfolk Hirelings')], [
     ['Exiles & Partisans', 'Squires & Disciples'],
     ['Lord of the Hundreds', 'Keepers in Iron', 'Forest Patrol (hireling)', 'Last Dynasty (hireling)', 'Spring Uprising (hireling)', 'The Exile (hireling)'],
     ['Riverfolk Flotilla', 'Warm Sun Prophets', 'Highway Bandits'],
   ], 'what it is, unless the heading says so');
-  assert.equal(await page.locator('#restriction-list .restriction:visible').count(), 0);
   assert.equal(await overflow(page), 0);
   await saved();
   assert.deepEqual(await ways(), before);
   const labels = (await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup.map((c) => c.label);
-  assert.deepEqual([...new Set(labels)], ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition', 'Requires', 'Not together'], 'called what they were');
+  assert.deepEqual([...new Set(labels)], ['Character', 'Captains', 'Map', 'Deck', 'Landmarks', 'Hirelings', 'Dominance', 'Coalition', 'Not together', 'Requires'], 'called what they were');
   await edit('Root');
   await page.click('#roles-section summary');
   await page.locator('#role-list li', { has: page.locator('input') }).locator('input').evaluateAll((els) => {
@@ -404,9 +408,10 @@ test('any game: a way to win is added in its dialog, asked when it’s recorded,
   await page.click('#ways-section summary');
   await page.locator('.way-choice .setup-options input').nth(2).fill('Foxes');
   await saved();
-  const [dominance, coalition] = await ways();
-  assert.deepEqual([dominance.options[2], dominance.win.not, coalition.win.for], ['Foxes', 'The Vagabond', 'The Vagabond']);
-  assert.deepEqual((await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup.find((c) => c.needs).options, ['Frog', 'Lilypad Diaspora']);
+  assert.equal((await ways())[0].options[2], 'Foxes');
+  assert.deepEqual((await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup.filter((c) => c.needs || c.of?.[0] === 'Dominance').map((c) => c.options), [
+    ['Dominance', 'The Vagabond'], ['Frog', 'Lilypad Diaspora'], ['Coalition', 'The Vagabond'],
+  ]);
   assert.deepEqual(page.errors, []);
 });
 
@@ -427,7 +432,7 @@ test('any game: an option of a way to win that needs a faction is set in the app
     await go(page, '#mylibrary');
     await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
     await page.waitForSelector('#game-page:not([hidden])');
-    for (const s of ['#ways-section', '#restrictions-section', '#exp-section']) await page.click(`${s} > summary`);
+    for (const s of ['#ways-section', '#exp-section']) await page.click(`${s} > summary`);
   };
   const saved = async () => {
     await page.click('#game-save');
@@ -435,19 +440,28 @@ test('any game: an option of a way to win that needs a faction is set in the app
     return (await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup;
   };
   const box = (name) => page.locator('.box-item', { has: page.locator('strong', { hasText: name }) });
-  const own = page.locator('#restriction-list .restriction:visible');
+  const card = wayCard(page, 0);
   await edit();
-  // With the game itself: everything there is, under what it comes with; also a way to win itself.
+  // Everything there is, under what it comes with; also a way to win itself. (On its own card: not a part of itself.)
   const offers = (loc) => loc.evaluate((el) => [...el.children].map((x) => (x.label && x.matches('optgroup') ? [x.label, ...[...x.children].map((o) => o.textContent)] : x.textContent)));
-  const all = ['Which one?', ['Root', 'Bears', 'Wolves', 'Open war (treaty)', 'Truce (treaty)', 'Siege (way to win)', 'Land (siege)'], ['Tides', 'Sailors', 'Divers', 'Sea (siege)'], ['Pacts', 'Long truce (treaty)']];
-  assert.deepEqual([await offers(own.locator('.restriction-this')), await offers(own.locator('.restriction-that'))], [all, all]);
-  await own.locator('.restriction-this').selectOption({ label: 'Siege (way to win)' });
-  assert.deepEqual((await offers(own.locator('.restriction-that')))[1], ['Root', 'Bears', 'Wolves', 'Open war (treaty)', 'Truce (treaty)'], 'not with a part of itself');
-  await own.locator('.restriction-this').selectOption({ label: 'Land (siege)' });
-  await own.locator('.restriction-kind').selectOption({ label: 'requires' });
+  await card.locator('.way-limits [data-action="row-restriction"]').click();
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'restriction-that', 'straight to which one');
+  assert.deepEqual(await offers(card.locator('.restriction-that')), ['Which one?', ['Root', 'Bears', 'Wolves', 'Open war (treaty)', 'Truce (treaty)'], ['Tides', 'Sailors', 'Divers'], ['Pacts', 'Long truce (treaty)']]);
+  await page.click('#ways-section > summary');
+  await page.click('#game-save');
+  assert.equal(await page.locator('#game-error').textContent(), 'Finish “Siege excludes …”, or remove it.');
+  await card.locator('.way-limits [data-action="remove-restriction"]').click(); // (it's open again)
+  await page.click('#roles-section > summary');
+  const bears = await goTo(page.locator('#roles-section'), 'Bears');
+  await bears.locator('[data-action="row-restriction"]').click();
+  assert.deepEqual(await offers(bears.locator('.restriction-that')), ['Which one?', ['Root', 'Wolves', 'Open war (treaty)', 'Truce (treaty)', 'Siege (way to win)', 'Land (siege)'], ['Tides', 'Sailors', 'Divers', 'Sea (siege)'], ['Pacts', 'Long truce (treaty)']]);
+  await bears.locator('[data-action="remove-restriction"]').click();
+  const land = await goTo(card, 'Land');
+  await land.locator('[data-action="row-restriction"]').click();
+  await land.locator('.restriction-kind').selectOption({ label: 'requires' });
   await page.click('#game-save');
   assert.equal(await page.locator('#game-error').textContent(), 'Finish “Land requires …”, or remove it.');
-  await own.locator('.restriction-that').selectOption({ label: 'Bears' });
+  await land.locator('.restriction-that').selectOption({ label: 'Bears' });
   assert.equal(await overflow(page), 0);
   // With an expansion: under what it's about.
   await box('Tides').locator('> summary').click();
@@ -457,9 +471,9 @@ test('any game: an option of a way to win that needs a faction is set in the app
     await sea.locator('.restriction-kind').nth(i).selectOption({ label: 'requires' });
     await sea.locator('.restriction-that').nth(i).selectOption({ label: house });
   }
-  assert.deepEqual(await restrictions(page.locator('#restriction-list')), ['Land (siege) requires Bears']);
+  assert.deepEqual([await restrictions(await goTo(card, 'Land')), await restrictions(await goTo(card, 'Sea'))], [['requires Bears'], ['requires Sailors', 'requires Divers']]);
   // By another name it's still that one.
-  await page.locator('.way-choice .setup-options li[data-row] input').fill('Overland');
+  await card.locator('.setup-options li[data-row] > .row-line > input').fill('Overland');
   const now = await saved();
   const requires = (...options) => ({ label: 'Requires', options, needs: true, of: ['Siege', ''] });
   const siege = { label: 'Siege', options: ['Overland', 'Sea'], win: { noPoints: true } };
@@ -490,24 +504,82 @@ test('any game: an option of a way to win that needs a faction is set in the app
 
   // Taken off: gone from the game too.
   await edit();
-  await page.locator('#restriction-list .restriction:visible').first().locator('[data-action="remove-restriction"]').click();
+  await (await goTo(card, 'Overland')).locator('[data-action="remove-restriction"]').click();
   assert.deepEqual(await saved(), [start[0], siege, requires('Sea', 'Sailors'), requires('Sea', 'Divers')]);
   // As it was kept before, on the way to win: read the same, and kept as the rest when it's saved.
   await db.query(`update public.games set setup = $1 where id = 'g-root'`, [JSON.stringify([start[0], { ...siege, win: { noPoints: true, only: { Sea: ['Sailors', 'Divers'] } } }])]);
   await page.reload();
   await edit();
   assert.deepEqual(await saved(), [start[0], siege, requires('Sea', 'Sailors'), requires('Sea', 'Divers')]);
-  // A way to win as a whole isn't on a list: what it requires from an expansion is just under Restrictions, and what excludes it there too.
+  // A way to win itself has them on its card, also with something of an expansion's; what it excludes has it there too.
   await edit();
-  for (const [how, other] of [['requires', 'Sailors'], ['excludes', 'Divers']]) {
-    await page.click('[data-action="add-restriction"]');
-    for (const [what, label] of [['this', 'Siege (way to win)'], ['kind', how], ['that', other]]) await own.last().locator(`.restriction-${what}`).selectOption({ label });
-  }
+  await restrict(card, 'requires', 'Sailors');
+  await restrict(card, 'excludes', 'Divers');
   await saved();
   await edit();
-  assert.deepEqual(await restrictions(page.locator('#restriction-list')), ['Siege (way to win) requires Sailors']);
+  assert.deepEqual(await restrictions(card.locator('.way-limits')), ['requires Sailors', 'excludes Divers']);
   await box('Tides').locator('> summary').click();
   assert.deepEqual(await restrictions(await goTo(box('Tides'), 'Divers')), ['excludes Siege (way to win)']);
+  assert.deepEqual(await page.locator('.box-item[open] .row-has').evaluateAll((els) => els.map((el) => el.title)), ['Divers: 1 restriction', 'Sea: 2 restrictions'], 'the Sailors don’t require anything');
+  assert.deepEqual(page.errors, []);
+});
+
+test('any game: who can go for a way to win is a restriction on it, with one faction or more; who can’t isn’t offered it, and saving asks who it was', async () => {
+  const roles = '{Bears,Wolves,Otters,Foxes}';
+  const setup = [
+    { label: 'Treaty', options: ['Open war', 'Truce'] },
+    { label: 'Siege', options: [], win: { noPoints: true } },
+    { label: 'Alliance', options: [], win: { shares: true, for: 'Bears' } }, // as it was kept before
+    { label: 'Escape', options: [], win: { not: 'Foxes' } },
+  ];
+  await db.query(`update public.games set role_label = 'House', roles = $1, boxes = '[]', setup = $2, scores_points = true where id = 'g-root'`, [roles, JSON.stringify(setup)]);
+  const page = await open('?db=test#home');
+  /** What Ada could go for, with each house, and with none noted. (Just one: its name is above it, with nothing to pick.) */
+  const offered = async () => {
+    await record(page, ['Ada', 'Ben', 'Cleo', 'Dev']);
+    await link(page, 'Ada').click();
+    const all = {};
+    for (const house of ['', 'Bears', 'Wolves', 'Otters', 'Foxes']) {
+      await faction(page, 'Ada', house);
+      const { what, offers } = await asked(page, 'Ada');
+      all[house || 'none'] = offers.length ? offers : [what];
+    }
+    return all;
+  };
+  assert.deepEqual(await offered(), { none: ['Siege', 'Alliance', 'Escape'], Bears: ['Siege', 'Alliance', 'Escape'], Wolves: ['Siege', 'Escape'], Otters: ['Siege', 'Escape'], Foxes: ['Siege'] });
+  // On the cards it's a restriction like any other. Two more: Siege for neither of two, an Alliance for either.
+  await go(page, '#mylibrary');
+  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+  await page.click('#ways-section > summary');
+  assert.deepEqual([await restrictions(wayCard(page, 0)), await restrictions(wayCard(page, 1)), await restrictions(wayCard(page, 2))], [[], ['requires Bears'], ['excludes Foxes']]);
+  await restrict(wayCard(page, 0), 'excludes', 'Wolves');
+  await page.click('#roles-section > summary');
+  await restrict(await goTo(page.locator('#roles-section'), 'Otters'), 'excludes', 'Siege (way to win)'); // from the other side
+  await restrict(wayCard(page, 1), 'requires', 'Wolves');
+  assert.deepEqual(await restrictions(wayCard(page, 0)), ['excludes Wolves', 'excludes Otters']);
+  assert.equal(await overflow(page), 0);
+  await page.click('#game-save');
+  await page.waitForSelector('#game-page', { state: 'hidden' });
+  const both = (label, kind, ...options) => ({ label, options, [kind]: true, of: options.map((o) => (['Siege', 'Alliance', 'Escape'].includes(o) ? o : '')) });
+  assert.deepEqual((await db.query(`select setup from public.games where id = 'g-root'`)).rows[0].setup, [
+    setup[0], setup[1], { ...setup[2], win: { shares: true } }, { ...setup[3], win: {} },
+    both('Requires', 'needs', 'Alliance', 'Bears'), both('Not together', 'apart', 'Escape', 'Foxes'), both('Not together', 'apart', 'Siege', 'Wolves'),
+    both('Not together', 'apart', 'Otters', 'Siege'), both('Requires', 'needs', 'Alliance', 'Wolves'),
+  ]);
+  assert.deepEqual(await offered(), { none: ['Siege', 'Alliance', 'Escape'], Bears: ['Siege', 'Alliance', 'Escape'], Wolves: ['Alliance', 'Escape'], Otters: ['Escape'], Foxes: ['Siege'] });
+  // It's about who goes for it, not about who else is there: the Bears can, with the Wolves in the game. Without a house noted, saving asks.
+  await faction(page, 'Ada', 'Bears');
+  await pick(page, 'Ada', 'Siege');
+  await faction(page, 'Ben', 'Wolves');
+  await link(page, 'Cleo').click();
+  await pick(page, 'Cleo', 'Alliance');
+  await pick(page, 'Cleo', 'Ben');
+  await points(page, 'Dev').fill('30');
+  await tapPlace(page, 'Ada', 1);
+  for (const name of ['Ben', 'Cleo']) if (await points(page, name).isVisible()) await points(page, name).fill('10');
+  page.answer = false;
+  await page.click('#record-form button[type=submit]');
+  assert.deepEqual(page.dialogs, ['Cleo went for Alliance, but isn’t noted as Bears or Wolves.\n\nSave it anyway?']);
   assert.deepEqual(page.errors, []);
 });
 
@@ -519,18 +591,15 @@ test('a restriction on a way to win itself: with something in the setup, and wha
   ])]);
   const page = await open('?db=test#mylibrary');
   await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
-  await page.click('#restrictions-section > summary');
-  const own = page.locator('#restriction-list .restriction');
-  const fill = async (i, one, how, other) => {
-    if (i) await page.click('[data-action="add-restriction"]');
-    for (const [what, label] of [['this', one], ['kind', how], ['that', other]]) await own.nth(i).locator(`.restriction-${what}`).selectOption({ label });
-  };
-  await fill(0, 'Siege (way to win)', 'excludes', 'Truce (treaty)');
-  await fill(1, 'Open war (treaty)', 'requires', 'Siege (way to win)');
-  await fill(2, 'Open war (treaty)', 'requires', 'Alliance (way to win)');
-  await page.locator('#ways-section > summary').click();
+  for (const s of ['#ways-section', '#setup-section']) await page.click(`${s} > summary`);
+  await restrict(wayCard(page, 0), 'excludes', 'Truce (treaty)');
+  const war = await goTo(page.locator('#setup-section'), 'Open war');
+  await restrict(war, 'requires', 'Siege (way to win)');
+  await restrict(war, 'requires', 'Alliance (way to win)');
   await page.locator('.way-choice .setup-label').first().fill('Blockade'); // by another name it's still that one
-  assert.deepEqual((await restrictions(page.locator('#restriction-list')))[0], 'Blockade (way to win) excludes Truce (treaty)');
+  assert.deepEqual(await restrictions(war), ['requires Blockade (way to win)', 'requires Alliance (way to win)']);
+  assert.deepEqual(await restrictions(wayCard(page, 0)), ['excludes Truce (treaty)']);
+  assert.deepEqual(await restrictions(await goTo(page.locator('#setup-section'), 'Truce')), ['excludes Blockade (way to win)']);
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' });
   const { setup } = (await db.query(`select setup from public.games where id = 'g-root'`)).rows[0];

@@ -1,8 +1,9 @@
 -- Root with everything there is for it: the four main expansions, the two decks, the hirelings and the extras (not the bots),
 -- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type; the two ways to win
 -- other than on points: dominance and the Vagabond's coalition; and the restrictions: the Knaves and the Vagabond are never in the
--- same game, nor a hireling and the faction it's from; and the frogs' dominance requires the Lilypad Diaspora. (As of December 2026,
--- from Leder Games' own pages, the Law of Root, Homeland's rulebook, the Root Database, the Root wiki and Wikipedia.)
+-- same game, nor a hireling and the faction it's from; dominance excludes the Vagabond, and a coalition requires them; and the frogs'
+-- dominance requires the Lilypad Diaspora. (As of December 2026, from Leder Games' own pages, the Law of Root, Homeland's rulebook,
+-- the Root Database, the Root wiki and Wikipedia.)
 --
 -- Only fills in: expansions, factions, maps and so on that Root already has keep their names, pictures and order, and what's
 -- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. Except for:
@@ -10,7 +11,8 @@
 --   * the hirelings: the box for them, which came first, is first; it used to be called Marauder Hirelings here, and gets its whole
 --     name, also in people's boxes and recorded games; and a hireling listed on another expansion goes to the one it comes with;
 --   * that Squires & Disciples lets someone keep their points for dominance: the site doesn't ask that any more, so it's taken off;
---   * that the frogs' dominance requires the Lilypad Diaspora: a restriction like the others now, instead of a part of that way to win.
+--   * who can go for dominance and a coalition, and that the frogs' dominance requires the Lilypad Diaspora: restrictions like the
+--     others now, instead of a part of those ways to win.
 -- It also says that Root scores points. Running it again changes nothing. Run it after 20261231000029_ways_to_win.sql; at the end it
 -- lists what Root has then.
 
@@ -73,7 +75,8 @@ declare
   -- for frogs comes with Homeland.
   vagabond constant text := '^(the )?vagabond$';
   -- Two that can't be in the same game, the Vagabond and the Knaves (Law of Root 18.2.1) and the hirelings' above: saving a game asks
-  -- when both are. And the frogs' card requires the Diaspora: it asks when that's without them.
+  -- when both are. And the frogs' card requires the Diaspora: it asks when that's without them. (Who can go for a way to win itself is
+  -- said the same way: it excludes the Vagabond, or requires them.)
   restrictions jsonb; -- the ones it has, and these
   first  text;        -- the id of the expansion that's first of its type
   was    text;        -- what that was called here before
@@ -82,7 +85,7 @@ declare
   g      public.games;
   many   integer;
   roles  text[];
-  wins   jsonb := '{}';   -- { label: { for whom, from how many players… } }, for the other ways to win
+  wins   jsonb := '{}';   -- { label: { from how many players… } }, for the other ways to win
   setup  jsonb;       -- { label: [options] }, with
   labels text[];      -- the labels in order
   boxes  jsonb;
@@ -175,12 +178,9 @@ begin
     end if;
   end loop;
 
-  -- The other ways to win, by the names things have here. One that's there keeps what it has.
-  ways := jsonb_build_array(
-    jsonb_build_object('label', 'Dominance', 'options', '["Mouse", "Rabbit", "Fox", "Bird", "Frog"]'::jsonb, 'win', jsonb_build_object(
-      'not', pg_temp.known(roles, vagabond), 'players', 3, 'noPoints', true)),
-    jsonb_build_object('label', 'Coalition', 'options', '[]'::jsonb, 'win', jsonb_build_object(
-      'for', pg_temp.known(roles, vagabond), 'players', 4, 'noPoints', true, 'shares', true)));
+  -- The other ways to win, by the names things have here. One that's there keeps what it has. (who: how it goes with the Vagabond.)
+  ways := '[{"label": "Dominance", "options": ["Mouse", "Rabbit", "Fox", "Bird", "Frog"], "win": {"players": 3, "noPoints": true}, "who": "apart"},
+            {"label": "Coalition", "options": [], "win": {"players": 4, "noPoints": true, "shares": true}, "who": "needs"}]';
   for way in select value from jsonb_array_elements(ways) loop
     label := pg_temp.known(labels, way ->> 'label');
     if label is null then
@@ -200,7 +200,13 @@ begin
                                       else b end order by i)
                 from jsonb_array_elements(boxes) with ordinality s(b, i));
     end if;
-    -- And it requires the frogs.
+    -- Who can go for it: everyone but the Vagabond, or just them.
+    k := way ->> 'who';
+    mine := array[label, pg_temp.known(roles, vagabond)];
+    if not exists (select 1 from jsonb_array_elements(restrictions) c where c ? k and c -> 'options' @> to_jsonb(mine)) then
+      restrictions := restrictions || jsonb_build_object('label', case k when 'apart' then 'Not together' else 'Requires' end, 'options', mine, k, true, 'of', jsonb_build_array(label, ''));
+    end if;
+    -- And the frogs' card requires the frogs.
     mine := array[name, pg_temp.known(roles, 'diaspora')];
     if name is not null and not exists (select 1 from jsonb_array_elements(restrictions) c where c ? 'needs' and c -> 'options' = to_jsonb(mine)) then
       restrictions := restrictions || jsonb_build_object('label', 'Requires', 'options', mine, 'needs', true, 'of', jsonb_build_array(label, ''));
@@ -234,7 +240,7 @@ begin
                                  || jsonb_build_object('label', l, 'options', setup -> l)
                                  || case when l ~* several then '{"several": true}' else '{}' end::jsonb
                                  || case when wins ? l then jsonb_build_object('win', (wins -> l) || coalesce(
-                                      (select (c -> 'win') - '{keeps,only}'::text[] from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')) else '{}' end
+                                      (select (c -> 'win') - '{keeps,only,for,not}'::text[] from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')) else '{}' end
                                  order by i) from unnest(labels) with ordinality s(l, i)) || restrictions as setup) root
   where t.id = g.id and (t.boxes, t.roles, t.setup, t.scores_points) is distinct from (root.boxes, root.roles, root.setup, true);
   if was is not null then   -- in the recorded games too (people's boxes follow by themselves)
