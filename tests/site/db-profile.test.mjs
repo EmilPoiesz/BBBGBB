@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
-import { openPage, go, overflow, toast, recordGame, friendNames, whoPlayed } from '../helpers/site.mjs';
+import { openPage, fillNew, go, overflow, toast, recordGame, friendNames, whoPlayed } from '../helpers/site.mjs';
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
@@ -867,12 +867,12 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   assert.deepEqual(counts, { rules: '', family: ' · Woodland', expansions: ' · 2', roles: ' · 3 factions', setup: ' · 1 choice', restrictions: '', ways: '', scenarios: '' });
   // Adding one keeps the count right.
   await page.click('#exp-section summary');
-  await page.fill('#exp-new', 'Marauders');
+  await fillNew(page.locator('#exp-new'), 'Marauders');
   await page.click('[data-action="add-to-list"][data-list="expansion"]');
   await page.waitForTimeout(50);
   assert.equal(await page.locator('#exp-section .sum-count').textContent(), ' · 3');
   // A problem inside a folded section opens it.
-  await page.fill('#exp-new', 'Riverfolk'); // typed again…
+  await fillNew(page.locator('#exp-new'), 'Riverfolk'); // typed again…
   await page.click('#exp-section summary'); // …and folded away
   await page.click('#game-form button[type="submit"]');
   await page.waitForTimeout(200);
@@ -900,7 +900,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   await page.click('#setup-section .plus');
   assert.match(await focused(), /setup-label/);
   await page.keyboard.type('Map');
-  await page.fill('.setup-new', 'Autumn');
+  await fillNew(page.locator('.setup-new'), 'Autumn');
   await page.click('.setup-choice [data-action="add-to-list"]');
   await page.click('#scenario-section .plus');
   assert.equal(await focused(), 'scenarioLabel');

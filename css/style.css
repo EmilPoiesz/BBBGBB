@@ -798,7 +798,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .chip.exp { background: #dfeaf7; font-size: .76rem; }
 .chip.exp::before { content: '+ '; }
 .game-choices { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .55rem; }
-.exp-list { list-style: none; margin: 0 0 .5rem; padding: 0; display: grid; gap: .4rem; }
+.exp-list { list-style: none; margin: 0 0 .5rem; padding: 0; display: grid; gap: .4rem; align-items: start; }
 .exp-list:empty { display: none; }
 .exp-list li { display: flex; align-items: center; gap: .4rem; }
 .exp-list input { min-height: 2.3rem; padding: .3rem .6rem; }
@@ -859,7 +859,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
-.by-box:empty, .from-boxes:empty, .setup-choice:has(li[data-box]:not([data-box=""])) [data-action="remove-setup-choice"] { display: none; }
+.by-box:empty, .from-boxes:empty, .setup-choice:has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .link-btn { justify-self: start; text-align: left; }
 .plus-body > .from-boxes { margin: 0; }
 /* What expansions add to a list, under the game's own: a small heading for each */
@@ -919,7 +919,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-head input { font-weight: 700; }
 .box-choice > .setup-head { max-width: 32rem; }
 .box-choice > .setup-several { padding-left: .2rem; }
-.setup-options, .setup-choice .inline-add { padding-left: .9rem; } /* its options, under its name */
+.setup-options { padding-left: .9rem; } /* its options, under its name */
 .setup-several { display: flex; align-items: center; gap: .4rem; padding-left: .9rem; font-size: .82rem; color: var(--muted); cursor: pointer; }
 .setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 /* One that goes with a role: "Vagabond picks 1 Character" */
@@ -938,6 +938,22 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .restriction > * { grid-row: 1; }
   .restriction > select, .restriction > .icon-btn { grid-column: auto; }
 }
+/* The first free place on a list: a button, and once it's tapped a field as high as that */
+.add-row { max-width: 24rem; }
+.add-tile { width: 100%; min-height: 2.1rem; padding: .2rem .55rem; border: 2px dashed var(--line-soft); border-radius: 10px; background: none; font: inherit; font-size: .88rem; font-weight: 700; text-align: left; color: var(--blue); cursor: pointer; }
+.add-tile:hover { border-color: var(--blue); }
+.add-row .inline-add { flex: 1; min-width: 0; gap: .4rem; }
+.add-row .list-new { min-height: 2.1rem; padding: .2rem .55rem; }
+.add-row .inline-add .btn { padding-block: 0; min-height: 2.1rem; }
+/* What a role picks, folded under it on the list */
+.exp-list li > .icon-btn { flex: none; }
+.exp-list li:has(> .row-picks) { flex-wrap: wrap; }
+.exp-list li:has(> .row-picks) > input { flex: 1 1 6rem; width: 0; min-width: 0; }
+.row-picks { flex: 1 0 100%; min-width: 0; }
+.row-picks > summary { width: fit-content; padding: .1rem 0 .15rem .15rem; font-size: .82rem; font-weight: 700; color: var(--blue); cursor: pointer; }
+.row-pic ~ .row-picks > summary { margin-left: 2.3rem; }
+.row-picks > .setup-choice { margin: .15rem 0 .4rem; }
+.row-picks .choice-who { display: none; } /* it's under them */
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
 .setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */

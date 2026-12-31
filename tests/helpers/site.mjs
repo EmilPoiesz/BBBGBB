@@ -121,6 +121,12 @@ export async function go(page, hash) {
 /** Wider than the phone screen? */
 export const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
+/** Types in a list's own field to add to it, tapping "+ Add …" first if that's all there is. */
+export async function fillNew(input, text) {
+  if (await input.isHidden()) await input.locator('xpath=ancestor::*[contains(@class, "add-row")]').locator('.add-tile').click();
+  await input.fill(text);
+}
+
 /** The text of the last toast. */
 export const toast = (page) => page.locator('#toast').textContent();
 

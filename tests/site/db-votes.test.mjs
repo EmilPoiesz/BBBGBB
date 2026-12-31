@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { go, overflow, playing, setupSaid, toast } from '../helpers/site.mjs';
+import { fillNew, go, overflow, playing, setupSaid, toast } from '../helpers/site.mjs';
 
 // Zoe joined on her own, is friends with Ben, and added Hive. Ben has it too, a box of his own.
 let zoe, z;
@@ -46,7 +46,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   assert.equal(await page.locator('.game-kind').isVisible(), false, 'it stays a board game');
   await page.fill('#game-form [name="notes"]', 'One ant is missing');
   await page.click('#exp-section summary');
-  await page.fill('#exp-new', 'Mosquito');
+  await fillNew(page.locator('#exp-new'), 'Mosquito');
   await page.click('#color-options label[title="#1f9e89"]');
   for (const sel of ['#vote-note', '#vote-why']) assert.equal(await page.locator(sel).isVisible(), false, 'nothing to ask anyone');
   await saveDialog(page);
@@ -89,7 +89,7 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   assert.equal(await page.locator('#vote-note').isVisible(), false, 'missing: just saved');
   await page.fill('#game-form [name="maxPlayers"]', '4');
   await page.click('#roles-section summary');
-  await page.fill('#role-new', 'Spider');
+  await fillNew(page.locator('#role-new'), 'Spider');
   await page.waitForTimeout(50);
   assert.equal(await text(page.locator('#vote-note')), 'Goes to a vote: Max players: 2 → 4 Roles: add Spider');
   await page.fill('#game-form [name="changeNote"]', 'It says so on the box');

@@ -262,7 +262,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   await page.click('#ways-section > summary');
   const way = page.locator('.way-choice').first();
   const values = (loc) => loc.evaluateAll((els) => els.map((x) => x.value));
-  assert.deepEqual([await values(way.locator('.setup-options input')), await way.locator('.by-box .exp-label').allTextContents(), await values(way.locator('.by-box input'))], [['Fox'], ['Homeland'], ['Frog']], 'the frog is under Homeland now');
+  assert.deepEqual([await values(way.locator('.setup-options li[data-row] input')), await way.locator('.by-box .exp-label').allTextContents(), await values(way.locator('.by-box input'))], [['Fox'], ['Homeland'], ['Frog']], 'the frog is under Homeland now');
   await way.locator('.setup-label').fill('Dominance card'); // a new name goes for the expansion too
   const game = await savedGame();
   assert.deepEqual(game.boxes.map((b) => b.setup), [{ 'Dominance card': ['Frog'] }, undefined]);
@@ -452,7 +452,7 @@ test('any game: an option of a way to win that needs a faction is set in the app
   await box('Tides').locator('.restriction-that').nth(1).selectOption({ label: 'Divers' });
   assert.deepEqual(await restrictions(page.locator('#restriction-list')), ['Land (siege) requires Bears']);
   // By another name it's still that one.
-  await page.locator('.way-choice .setup-options li:visible input').fill('Overland');
+  await page.locator('.way-choice .setup-options li[data-row] input').fill('Overland');
   const now = await saved();
   const requires = (...options) => ({ label: 'Requires', options, needs: true, of: ['Siege', ''] });
   const siege = { label: 'Siege', options: ['Overland', 'Sea'], win: { noPoints: true } };
