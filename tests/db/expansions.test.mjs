@@ -165,6 +165,11 @@ const HIRELINGS = {
   options: ['Forest Patrol', 'Last Dynasty', 'Spring Uprising', 'The Exile', 'Riverfolk Flotilla', 'Warm Sun Prophets', 'Highway Bandits', 'Sunward Expedition', 'Corvid Spies', 'Furious Protector',
     'Flame Bearers', 'Vault Keepers', 'Popular Band', 'River Roamers', 'Sunny Advocates', 'Prosperous Farmers'],
 };
+/** The other ways to win; deck: what Squires & Disciples is called here. */
+const waysToWin = (deck) => [
+  { label: 'Dominance', options: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { not: 'Vagabond', players: 3, noPoints: true, only: { Frog: 'Lilypad Diaspora' }, keeps: deck } },
+  { label: 'Coalition', options: [], win: { for: 'Vagabond', players: 4, noPoints: true, shares: true } },
+];
 test('Root’s expansions: the script fills in what’s missing, keeps what’s there, and twice changes nothing more', async () => {
   const pic = 'https://x.test/homeland.jpg';
   await db.query(
@@ -194,8 +199,9 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(g.setup, [
     { label: 'Deck', options: ['Standard', 'Squires and Diciples', 'Exiles & Partisans'] },
     { label: 'Map', options: ['Autumn', 'Marsh', 'Winter', 'Lake', 'Mountain', 'Gorge'] },
-    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS,
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...waysToWin('Squires and Diciples'),
   ]);
+  assert.equal(g.scores_points, true);
   assert.equal(g.roles.length, 13);
   assert.equal(new Set(g.roles).size, 13);
   assert.deepEqual((await db.query('select * from public.copies order by id')).rows, copiesBefore);
@@ -210,7 +216,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   assert.deepEqual(fresh.setup, [
     { label: 'Map', options: ['Autumn', 'Winter', 'Lake', 'Mountain', 'Marsh', 'Gorge'] },
     { label: 'Deck', options: ['Standard', 'Exiles & Partisans', 'Squires & Disciples'] },
-    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS,
+    CHARACTER, LANDMARKS, HIRELINGS, CAPTAINS, ...waysToWin('Squires & Disciples'),
   ]);
   assert.deepEqual(fresh.boxes.slice(0, 4).map((b) => b.name), ['Riverfolk', 'Underworld', 'Marauder', 'Homeland']);
   // Filled in by the script from before it knew the rest: that's added, and what's there stays.
@@ -219,6 +225,13 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.exec(ROOT_SQL);
   const again = await rootNow();
   assert.deepEqual([again.roles, again.setup, again.boxes], [fresh.roles, fresh.setup, fresh.boxes]);
+  // A way to win that's changed keeps what it has, and one more suit; what's missing comes back.
+  const changed = fresh.setup.map((c) => (c.label === 'Dominance' ? { ...c, options: ['Mouse', 'Otter'], win: { players: 4 } } : c)).filter((c) => c.label !== 'Coalition');
+  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(changed)]);
+  await db.exec(ROOT_SQL);
+  const [dominance, coalition] = waysToWin('Squires & Disciples');
+  assert.deepEqual((await rootNow()).setup.slice(-2), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { ...dominance.win, players: 4 } }, coalition]);
+  await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup)]);
   // Saved by a page still open from before characters went with a faction: who picks them is filled in again.
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup.map(({ for: _, pick, ...c }) => c))]);
   await db.exec(ROOT_SQL);

@@ -9,7 +9,8 @@
 //   Winner-only games (`winnerOnly`): the winner scores 1 and everyone else shares the remaining places evenly,
 //   so they score the average of 2nd to last (4 players: 3, 6 players: 2.8, 2 players: 4).
 //   Games everyone lost (`nobodyWon`) have no places and don't count here, like co-op games.
-//   Points scored in a game (a result's `score`) can decide the places; what counts here is the place.
+//   Points scored in a game (a result's `score`) can decide the places; what counts here is the place. Someone who gave their
+//   points up for another way to win (dominance in Root) and didn't make it comes last; a partner shares the place.
 //   Lowest average wins. Level? Most wins goes ahead, then most 2nd places, and so on, then more games played.
 
 export const SCALE = 4; // every game counts as if it had this many places
@@ -42,28 +43,34 @@ export function resultScore(game, r) {
  * Places worked out from points: the most first (`low`: the fewest), and the same points share a place. `picked`: places
  * picked by hand ({ id: place }), for someone who won another way, or a tie that was broken. Those stay, and the others
  * take the places left, in order of their points. Someone without points or a picked place has no place yet.
+ * `last`: who gave their points up for another way to win, and come after everyone else (sharing that place) unless one was
+ * picked. `along`: who's in it with someone else ({ id: the other }), and shares their place, whatever it is.
  */
-export function placesFromPoints(ids, points, picked = {}, low = false) {
+export function placesFromPoints(ids, points, picked = {}, low = false, { last = [], along = {} } = {}) {
   const places = {};
   const free = ids.map((_, i) => i + 1);
-  for (const id of ids.filter((x) => picked[x]).sort((a, b) => picked[a] - picked[b])) {
-    places[id] = picked[id];
-    const taken = free.findIndex((n) => n >= picked[id]);
+  const by = (id) => picked[id] ?? picked[along[id]];
+  const has = (id) => points[along[id] ?? id];
+  for (const id of ids.filter(by).sort((a, b) => by(a) - by(b))) {
+    places[id] = by(id);
+    const taken = free.findIndex((n) => n >= by(id));
     if (taken >= 0) free.splice(taken, 1);
   }
-  const rest = ids.filter((id) => !picked[id] && points[id] != null).sort((a, b) => (low ? points[a] - points[b] : points[b] - points[a]));
+  const behind = ids.filter((id) => !by(id) && last.includes(along[id] ?? id));
+  const rest = ids.filter((id) => !by(id) && !behind.includes(id) && has(id) != null).sort((a, b) => (low ? has(a) - has(b) : has(b) - has(a)));
   rest.forEach((id, i) => {
-    places[id] = i && points[id] === points[rest[i - 1]] ? places[rest[i - 1]] : free[i];
+    places[id] = i && has(id) === has(rest[i - 1]) ? places[rest[i - 1]] : free[i];
   });
+  for (const id of behind) places[id] = free[free.length - behind.length];
   return places;
 }
 
 /** The other way round, to edit a recorded game: which of its places the points don't explain, so were picked by hand. */
-export function pickedPlaces(ids, points, places, low = false) {
-  const inOrder = ids.filter((id) => places[id]).sort((a, b) => places[a] - places[b]);
-  const picked = Object.fromEntries(inOrder.filter((id) => points[id] == null).map((id) => [id, places[id]]));
+export function pickedPlaces(ids, points, places, low = false, { last = [], along = {} } = {}) {
+  const inOrder = ids.filter((id) => places[id]).sort((a, b) => places[a] - places[b] || Number(a in along) - Number(b in along));
+  const picked = Object.fromEntries(inOrder.filter((id) => points[id] == null && !last.includes(id) && !(id in along)).map((id) => [id, places[id]]));
   for (;;) {
-    const now = placesFromPoints(ids, points, picked, low);
+    const now = placesFromPoints(ids, points, picked, low, { last, along });
     const off = inOrder.find((id) => now[id] !== places[id]);
     if (!off) return picked;
     picked[off] = places[off];

@@ -53,6 +53,18 @@ test('two players each added Xavier; once they play with him together, the one w
   assert.equal(log.ops[0].before.results.length, 1, 'the change log keeps what was merged away');
 });
 
+test('merged into another player: whoever was in a coalition with them is in it with the other now', async () => {
+  await addPlayer(ben, 'p-x1', 'Xavier');
+  await addPlayer(ben, 'p-x2', 'Xavier');
+  await record(ben, 'r-b1', ['p-ben', 'p-x1']);
+  await record(ben, 'r-b2', ['p-ben', 'p-cleo']);
+  await db.query(`update public.results set aim = '{"way":"Coalition","with":"p-x1"}' where play_id = 'r-b1' and person_id = 'p-ben'`);
+  await db.query(`update public.results set aim = '{"way":"Coalition","with":"p-cleo"}' where play_id = 'r-b2' and person_id = 'p-ben'`);
+  await merge(ben, 'p-x2', 'p-x1');
+  const { rows } = await db.query(`select play_id, aim from public.results where aim is not null order by play_id`);
+  assert.deepEqual(rows, [{ play_id: 'r-b1', aim: { way: 'Coalition', with: 'p-x2' } }, { play_id: 'r-b2', aim: { way: 'Coalition', with: 'p-cleo' } }]);
+});
+
 test('Xavier joins through Ben’s invite; Cleo’s Xavier is him too: he opens her invite and adds it to his', async () => {
   await addPlayer(ben, 'p-x1', 'Xavier');
   await record(ben, 'r-b1', ['p-ben', 'p-x1']);

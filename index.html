@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.93">
+  <link rel="stylesheet" href="css/style.css?v=2026-12-31.94">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.93",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.93",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.93",
-        "./js/config.js": "./js/config.js?v=2026-12-31.93",
-        "./js/db.js": "./js/db.js?v=2026-12-31.93",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.93"
+        "./js/store.js": "./js/store.js?v=2026-12-31.94",
+        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.94",
+        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.94",
+        "./js/config.js": "./js/config.js?v=2026-12-31.94",
+        "./js/db.js": "./js/db.js?v=2026-12-31.94",
+        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.94"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.93"></script>
+  <script type="module" src="js/app.js?v=2026-12-31.94"></script>
 </head>
 <body>
   <header class="site-header">
@@ -159,6 +159,14 @@
             <p>Picked once per game, like the map in Root. Those from an expansion go under Expansions.</p>
             <div id="setup-list" class="setup-list"></div>
             <button type="button" class="link-btn" data-action="add-setup-choice">+ Add a choice</button>
+          </div>
+        </details>
+        <details class="plus-section" id="ways-section">
+          <summary><span class="plus" aria-hidden="true"></span><span>Other ways to win <em>dominance…</em><span class="sum-count" data-count="ways"></span></span></summary>
+          <div class="plus-body">
+            <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one.</p>
+            <div id="way-list" class="setup-list"></div>
+            <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
           </div>
         </details>
         <details class="plus-section board-only" id="exp-section">

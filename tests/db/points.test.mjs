@@ -41,6 +41,21 @@ test('places from points: a place picked by hand stays, and the others move over
   assert.deepEqual(placesFromPoints(ids, { a: 50, b: 45, c: 45 }, { c: 3 }), { a: 1, b: 2, c: 3 }, 'a tie, broken');
 });
 
+test('another way to win: who gave their points up for it and didn’t make it comes last; a partner shares the place', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const points = { a: 30, d: 12 };
+  const aside = { last: ['b'], along: { c: 'b' } };
+  const at = (picked, x = aside, p = points) => placesFromPoints(ids, p, picked, false, x);
+  assert.deepEqual(at({}), { a: 1, d: 2, b: 3, c: 3 }, 'both of them last');
+  assert.deepEqual(at({ b: 1 }), { b: 1, c: 1, a: 3, d: 4 }, 'and both of them first');
+  assert.deepEqual(at({}, { last: [], along: { c: 'a' } }, { a: 30, b: 20, d: 12 }), { a: 1, c: 1, b: 3, d: 4 }, 'along with who won on points');
+  assert.deepEqual(at({}, { last: ['b', 'c'], along: {} }), { a: 1, d: 2, b: 3, c: 3 }, 'two that didn’t make it');
+  assert.deepEqual(at({}, { last: ['b'], along: {} }, { a: 30 }), { a: 1, b: 4 }, 'last, also before everyone’s points are in');
+  assert.deepEqual(at({ c: 2 }), { a: 1, c: 2, d: 3, b: 4 }, 'by hand: not with their partner');
+  // And back again, to edit it: only what was picked.
+  for (const [picked, found] of [[{}, {}], [{ b: 1 }, { b: 1 }], [{ c: 2 }, { c: 2 }]]) assert.deepEqual(pickedPlaces(ids, points, at(picked), false, aside), found);
+});
+
 test('places picked by hand are found again in a recorded game, as few as explain it', () => {
   const ids = ['a', 'b', 'c'];
   for (const [points, picked] of [

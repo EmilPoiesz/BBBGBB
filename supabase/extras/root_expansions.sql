@@ -1,11 +1,13 @@
 -- Root with everything there is for it: the four main expansions, the two decks, the hirelings and the extras (not the bots),
--- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type. (As of December 2026, from
--- Wikipedia, the Root wiki, the Law of Root and Homeland's rulebook.)
+-- each with what it adds (factions, maps, decks, hirelings, landmarks, characters and captains) and its type; and the two ways to
+-- win other than on points: dominance and the Vagabond's coalition. (As of December 2026, from Wikipedia, the Root wiki, the Law of
+-- Root and Homeland's rulebook.)
 --
 -- Only fills in: expansions, factions, maps and so on that Root already has keep their names, pictures and order, and what's
 -- missing comes after them. Which ones are in someone's box, and recorded games, stay as they are. The one thing it takes off is
--- the bots (Clockwork), which it used to fill in: when nobody has them in their box and no recorded game used them. Running it again
--- changes nothing. Run it after 20261231000023_expansion_types.sql; at the end it lists what Root has then.
+-- the bots (Clockwork), which it used to fill in: when nobody has them in their box and no recorded game used them. It also says that
+-- Root scores points. Running it again changes nothing. Run it after 20261231000029_ways_to_win.sql; at the end it lists what Root
+-- has then.
 
 begin;
 
@@ -53,9 +55,15 @@ declare
   -- The ones that go with a faction, not with the whole game: the Vagabond's character, and the Knaves' three captains
   -- (all twelve cards are in the Homeland box; for a pawn you don't have, take another).
   one_picks constant jsonb := '{"character": ["^(the )?vagabond$", 1], "captain": ["knaves", 3]}';
+  -- Winning without 30 points (Law of Root 3.3, 9.2.8 and 16.2.2). Not with two players: the dominance cards are out then. The one
+  -- for frogs is only there with the Lilypad Diaspora. With Squires & Disciples someone can keep their points (Brazen Demagogue).
+  vagabond constant text := '^(the )?vagabond$';
+  ways   jsonb;
+  way    jsonb;
   g      public.games;
   many   integer;
   roles  text[];
+  wins   jsonb := '{}';   -- { label: { for whom, from how many players… } }, for the other ways to win
   setup  jsonb;       -- { label: [options] }, with
   labels text[];      -- the labels in order
   boxes  jsonb;
@@ -137,18 +145,41 @@ begin
     end if;
   end loop;
 
+  -- The other ways to win, by the names things have here. One that's there keeps what it has.
+  ways := jsonb_build_array(
+    jsonb_build_object('label', 'Dominance', 'options', '["Mouse", "Rabbit", "Fox", "Bird", "Frog"]'::jsonb, 'win', jsonb_build_object(
+      'not', pg_temp.known(roles, vagabond), 'players', 3, 'noPoints', true, 'only', jsonb_build_object('Frog', pg_temp.known(roles, 'diaspora')),
+      'keeps', (select pg_temp.known(array(select jsonb_array_elements_text(o.value)), 'squires') from jsonb_each(setup) o where o.key ~* '^decks?$' limit 1))),
+    jsonb_build_object('label', 'Coalition', 'options', '[]'::jsonb, 'win', jsonb_build_object(
+      'for', pg_temp.known(roles, vagabond), 'players', 4, 'noPoints', true, 'shares', true)));
+  for way in select value from jsonb_array_elements(ways) loop
+    label := pg_temp.known(labels, '^' || (way ->> 'label') || 's?$');
+    if label is null then
+      label := way ->> 'label';
+      labels := labels || label;
+      setup := setup || jsonb_build_object(label, '[]'::jsonb);
+    end if;
+    setup := jsonb_set(setup, array[label], (setup -> label) || (select coalesce(jsonb_agg(o order by i), '[]')
+      from jsonb_array_elements_text(way -> 'options') with ordinality x(o, i)
+      where pg_temp.known(array(select jsonb_array_elements_text(setup -> label)), o) is null));
+    wins := wins || jsonb_build_object(label, way -> 'win');
+  end loop;
+
   -- Each type together: the main ones first, then as listed above, then any other.
   boxes := (select jsonb_agg(b order by coalesce(array_position(types, lower(coalesce(b ->> 'type', ''))), 99), lower(b ->> 'type'), i)
             from jsonb_array_elements(boxes) with ordinality s(b, i));
   update public.games t
-  set boxes = root.boxes, roles = root.roles, setup = root.setup, role_label = coalesce(t.role_label, 'Faction')
+  set boxes = root.boxes, roles = root.roles, setup = root.setup, role_label = coalesce(t.role_label, 'Faction'), scores_points = true
   from (select boxes, roles,
                (select jsonb_agg(coalesce((select jsonb_build_object('for', pg_temp.known(roles, p ->> 0), 'pick', p -> 1)
                                            from (select one_picks -> rtrim(lower(l), 's') as p) who where p is not null), '{}')
                                  || coalesce((select c from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')
                                  || jsonb_build_object('label', l, 'options', setup -> l)
-                                 || case when l ~* several then '{"several": true}' else '{}' end::jsonb order by i) from unnest(labels) with ordinality s(l, i)) as setup) root
-  where t.id = g.id and (t.boxes, t.roles, t.setup) is distinct from (root.boxes, root.roles, root.setup);
+                                 || case when l ~* several then '{"several": true}' else '{}' end::jsonb
+                                 || case when wins ? l then jsonb_build_object('win', (wins -> l) || coalesce(
+                                      (select c -> 'win' from jsonb_array_elements(g.setup) c where c ->> 'label' = l limit 1), '{}')) else '{}' end
+                                 order by i) from unnest(labels) with ordinality s(l, i)) as setup) root
+  where t.id = g.id and (t.boxes, t.roles, t.setup, t.scores_points) is distinct from (root.boxes, root.roles, root.setup, true);
 end $$;
 
 commit;

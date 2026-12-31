@@ -26,7 +26,7 @@ export const TABLES = {
   },
   play_tournaments: { play_id: 'text', tournament_id: 'text', created_at: 'timestamptz' },
   results: {
-    play_id: 'text', person_id: 'text', rank: 'int', points: 'int', score: 'numeric', team: 'text', role: 'text', picks: 'text[]', turn: 'int',
+    play_id: 'text', person_id: 'text', rank: 'int', points: 'int', score: 'numeric', team: 'text', role: 'text', picks: 'text[]', turn: 'int', aim: 'jsonb',
     created_at: 'timestamptz',
   },
 };
@@ -194,7 +194,7 @@ function onlyAdds(key, was, now, boxes) {
   if (key !== 'setup') return false;
   const had = (label, option) => (was ?? []).some((c) => c.label === label && c.options.includes(option));
   return (
-    (was ?? []).every((c) => (now ?? []).some((x) => x.label === c.label && ['several', 'for', 'pick'].every((k) => !has(c[k]) || c[k] === x[k]) && containsAll(x.options, c.options))) &&
+    (was ?? []).every((c) => (now ?? []).some((x) => x.label === c.label && ['several', 'for', 'pick', 'win'].every((k) => !has(c[k]) || same(c[k], x[k])) && containsAll(x.options, c.options))) &&
     (now ?? []).every((c) => c.options.every((o) => had(c.label, o) || boxes.some((b) => b.setup?.[c.label]?.includes(o))))
   );
 }
@@ -304,7 +304,7 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
     r.results.filter((x) => knownPerson(`Recorded game ${r.id}`)(x.playerId)).forEach((x, j) => {
       rows.results.push({
         play_id: r.id, person_id: x.playerId, rank: x.rank ?? null, points: x.points ?? null, score: x.score ?? null, team: x.team ?? null,
-        role: x.role ?? null, picks: x.picks?.length ? x.picks : null, turn: x.turn ?? null, created_at: stamp(j),
+        role: x.role ?? null, picks: x.picks?.length ? x.picks : null, turn: x.turn ?? null, aim: x.aim ?? null, created_at: stamp(j),
       });
     });
   });
@@ -403,6 +403,7 @@ export function documentFromRows(rows) {
         const res = { playerId: x.person_id };
         for (const key of ['rank', 'points', 'team', 'role', 'turn']) if (x[key] != null) res[key] = x[key];
         if (x.picks?.length) res.picks = x.picks;
+        if (x.aim) res.aim = x.aim;
         if (x.score != null) res.score = Number(x.score); // the points they scored (`points` is their place, kept from before)
         return res;
       }),

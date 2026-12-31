@@ -41,7 +41,7 @@ test('every edit: who, when, and only what changed, before and after; notes with
     [
       ['plays', 'update', null, { date: '2026-12-28', notes: true }, { date: '2026-12-27', notes: false }],
       ['results', 'update', 'p-ben', { rank: 1, score: null }, { rank: 2, score: 40 }],
-      ['results', 'delete', 'p-ada', { rank: 2, role: null, team: null, turn: null, picks: null, score: null }, {}],
+      ['results', 'delete', 'p-ada', { rank: 2, role: null, team: null, turn: null, aim: null, picks: null, score: null }, {}],
       ['results', 'insert', 'p-cleo', { rank: null }, { rank: 1 }],
       ['play_tournaments', 'insert', 't-weekend', {}, {}],
     ],
@@ -63,6 +63,22 @@ test('what someone picked with their role: saved, loaded, and in the history', a
   await db.applyChanges(ben, ops);
   const last = (await history(ada, 'r-h')).at(-1).ops[0];
   assert.deepEqual([last.person, last.was, last.now], ['p-ada', { picks: ['Ronin'] }, { picks: ['Thief'] }]);
+});
+
+test('what someone played for instead of points: saved, loaded, and in the history; anything else is refused', async () => {
+  await recordAzul();
+  const aim = { way: 'Dominance', picks: ['Fox'] };
+  await db.applyChanges(ben, [{ table: 'results', op: 'update', key: result('r-h', 'p-ada'), row: { aim } }]);
+  const loaded = await db.loadAll(ben);
+  const doc = documentFromRows(loaded);
+  const theirs = doc.games.find((g) => g.id === 'r-h').results;
+  assert.deepEqual(theirs.map((r) => [r.playerId, r.aim]), [['p-ben', undefined], ['p-ada', aim]]);
+  assert.deepEqual(changesFor(loaded, structuredClone(doc), { groupId: 'grp-bbbgbb', newId: (p) => `${p}-new` }), [], 'nothing changed: nothing to save');
+  delete theirs[1].aim;
+  await db.applyChanges(ben, changesFor(loaded, doc, { groupId: 'grp-bbbgbb', newId: (p) => `${p}-new` }));
+  const last = (await history(ada, 'r-h')).at(-1).ops[0];
+  assert.deepEqual([last.person, last.was, last.now], ['p-ada', { aim }, { aim: null }]);
+  for (const wrong of ['"Dominance"', '{"picks":["Fox"]}', '{"way":1}']) await assert.rejects(db.query(`update public.results set aim = $1 where play_id = 'r-h'`, [wrong]), /violates check constraint/);
 });
 
 test('only for those who can see the game: not a visitor, not someone who has nothing to do with it', async () => {

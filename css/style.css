@@ -371,8 +371,8 @@ legend { padding: 0 .4rem; }
 .place-grid { display: grid; gap: .6rem; }
 .place-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "player role options";
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: "player aim role options";
   align-items: center;
   gap: .75rem;
   padding: .55rem .7rem;
@@ -390,6 +390,15 @@ legend { padding: 0 .4rem; }
 #nobody-won:not(:empty) { margin-top: .8rem; }
 #nobody-won .turn-toggle { margin: 0; }
 .place-row > .role-slot { grid-area: role; }
+/* Another way to win than on points: a link by the name, and what they went for across the row */
+.place-row > .aim-link { grid-area: aim; justify-self: end; font-size: .82rem; font-weight: 600; }
+.place-row > .aim-slot { grid-column: 1 / -1; }
+.aim-slot:empty { display: none; }
+.aim-slot > div { display: grid; gap: .4rem; }
+.aim-slot p { margin: 0; }
+.aim-slot .owner-options { gap: .3rem; }
+.aim-slot .owner-opt { position: relative; min-height: 2.25rem; padding: .15rem .55rem; border-width: 2px; font-size: .85rem; } /* the four suits beside each other on a phone */
+.aim-slot .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .role-slot { display: grid; gap: .4rem; width: 13rem; }
 .role-slot select { width: 100%; min-height: 2.6rem; padding: .35rem .6rem; }
 .role-slot .pick-many > summary { min-height: 2.6rem; padding: .35rem .6rem; }
@@ -882,6 +891,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
 .setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */
+/* Another way to win: "Not Vagabond, from 3 players" */
+.way-who { flex-wrap: wrap; }
+.way-who .way-for { flex: 1 0 100%; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; }
+.way-who > span { font-size: .82rem; color: var(--muted); }
+.way-who input { flex: none; width: 3rem; }
+.way-note { margin: 0; padding-left: .9rem; }
 /* More than one to pick (hirelings): looks like the lists beside it, and unfolds to things to tap */
 .pick-many > summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; list-style: none; font-weight: 400; cursor: pointer; }
 .pick-many > summary::-webkit-details-marker { display: none; }
@@ -909,6 +924,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 @media (min-width: 861px) { .role-slot:has(details[open] > .tiles) { width: 30rem; } }
 @media (min-width: 561px) and (max-width: 860px) { /* no room beside the name: under it */
   .place-row:has(.role-slot > *) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "player options" "role role"; row-gap: .5rem; }
+  .place-row:has(.aim-link:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "player options" "role aim"; row-gap: .5rem; }
   .place-row > .role-slot { width: auto; }
 }
 .row-pic { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border: 1.5px solid var(--line-soft); border-radius: 8px; background: #fff; overflow: hidden; cursor: pointer; }
@@ -1207,11 +1223,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .form { padding: 1rem; }
   fieldset { padding: .7rem; }
   .place-row {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "player" "options" "role";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "player aim" "options options" "role role";
     row-gap: 0; /* spacing comes from the items below, so rows without them stay compact */
   }
-  .place-row > .place-line:has(input), .place-row > .role-slot { margin-top: .5rem; }
+  .place-row > .place-line:has(input), .place-row > .role-slot, .place-row > .aim-slot { margin-top: .5rem; }
   .place-line .place-options { flex: 1; min-width: 0; }
   .points-in { width: 4.6rem; }
   .points-in + .place-options .ord { display: none; }
