@@ -1268,9 +1268,9 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   assert.match(await flat(page.locator('#vote-note')), /Game setup: .*→ .*Knaves excludes Eyrie/);
   await box(page, 'Homeland').locator('[data-action="remove-restriction"]').click();
   await page.locator('#vote-note').waitFor({ state: 'hidden' });
-  await page.click('#ways-section > summary');
   const way = page.locator('.way-choice');
-  await way.locator('.setup-label').fill('Siege');
+  await fillNew(page.locator('#way-new'), 'Siege');
+  await page.keyboard.press('Enter');
   await way.locator('.way-points').check();
   await fillNew(way.locator('.setup-new'), 'Land');
   await page.keyboard.press('Enter');
@@ -1601,7 +1601,7 @@ test('adding to a list: a button in the first free place, and a field there once
   const list = page.locator('#role-list');
   const last = () => list.locator('> li').last().evaluate((li) => [...li.querySelectorAll('button, input')].filter((x) => x.offsetParent).map((x) => x.id || x.textContent));
   const where = () => list.locator('> li').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
-  assert.deepEqual(await page.locator('.add-tile:visible').allTextContents(), ['+ Add a faction', '+ Add a faction', '+ Add a faction', '+ Add a map', '+ Add a relic', '+ Add a relic', '+ Add a relic', '+ Add an expansion'], 'also for each expansion that has one');
+  assert.deepEqual(await page.locator('.add-tile:visible').allTextContents(), ['+ Add a way to win', '+ Add a faction', '+ Add a faction', '+ Add a faction', '+ Add a map', '+ Add a relic', '+ Add a relic', '+ Add a relic', '+ Add an expansion'], 'also for each expansion that has one');
   const heights = await where();
   await list.locator('.add-tile').click();
   assert.deepEqual([await last(), await page.evaluate(() => document.activeElement.id), await where()], [['role-new', 'Add'], 'role-new', heights], 'nothing moves');

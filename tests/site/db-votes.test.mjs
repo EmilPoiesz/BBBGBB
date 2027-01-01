@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { fillNew, go, overflow, playing, setupSaid, toast } from '../helpers/site.mjs';
+import { fillNew, go, overflow, playing, setupSaid, toast, wonOn } from '../helpers/site.mjs';
 
 // Zoe joined on her own, is friends with Ben, and added Hive. Ben has it too, a box of his own.
 let zoe, z;
@@ -264,8 +264,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await page.fill('#game-form [name="notes"]', '');
   await page.fill('#game-form [name="maxPlayers"]', '7');
   await page.fill('#game-form [name="decks"]', '2');
-  await page.locator('#game-form [name="scoresPoints"]').check();
-  await page.locator('#game-form [name="lowWins"]').check();
+  await wonOn(page, 'Fewest points');
   await page.click('#color-options label[title="#1f9e89"]');
   await page.waitForTimeout(50);
   assert.equal(await text(page.locator('#vote-note')), 'Your own version: the others keep theirs.');
@@ -283,7 +282,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await page.reload();
   await cards(page);
   await edit(page, 'President');
-  assert.deepEqual([await page.inputValue('#game-form [name="maxPlayers"]'), await page.inputValue('#game-form [name="notes"]'), await page.locator('#game-form [name="lowWins"]').isChecked()], ['7', '', true]);
+  assert.deepEqual([await page.inputValue('#game-form [name="maxPlayers"]'), await page.inputValue('#game-form [name="notes"]'), await page.locator('#way-list .points-row input').inputValue()], ['7', '', 'Fewest points']);
   assert.equal(await page.locator('#vote-note').isVisible(), true, 'still her own');
 
   // Ben sees his own in his library, and hers in hers.
@@ -299,7 +298,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await page.fill('#game-form [name="notes"]', 'Twos are high');
   await page.fill('#game-form [name="maxPlayers"]', '6');
   await page.fill('#game-form [name="decks"]', '1');
-  await page.locator('#game-form [name="scoresPoints"]').uncheck(); // the lowest wins no more either
+  await page.click('[aria-label="Remove Fewest points"]');
   await page.locator('#color-options label').first().click();
   await saveDialog(page);
   assert.deepEqual((await db.query(`select house_rules from public.copies where game_id = 'g-pres'`)).rows, [{ house_rules: null }]);

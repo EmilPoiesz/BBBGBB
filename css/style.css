@@ -624,6 +624,24 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 #setup-list > .setup-choice:has(> .by-box li) { grid-column: 1 / -1; }
 #setup-list > .setup-choice:has(> .by-box li) :is(.setup-options, .by-box > .exp-list) { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
 #setup-list > .setup-choice:has(> .by-box li) > .setup-head { max-width: 32rem; }
+/* How it's played and won: a question, and what to tap; only what applies */
+.ask { display: grid; gap: .3rem; }
+.ask > .exp-label { margin: 0; }
+.ask .owner-options { gap: .4rem .5rem; }
+.ask .owner-opt { position: relative; padding: .25rem .8rem; border-width: 2px; color: inherit; font: inherit; font-size: .92rem; font-weight: 700; }
+.ask .owner-opt:is(:has(input:focus-visible), :focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+#game-form:not(:has([name="against"][value="teams"]:checked)) .teams-only,
+#game-form:has([name="against"][value="game"]:checked) .not-coop,
+#game-form:not(:has([name="against"][value="game"]:checked)) .coop-only,
+#game-form:has([name="against"][value="teams"]:checked) .way-choice { display: none; }
+.team-count { margin: 0 0 .8rem; }
+.team-count:empty { display: none; }
+/* Most or fewest points are offered to tap, above the field for any other way */
+#way-list > .add-row:has(.inline-add:not([hidden]) .on-points:not([hidden])) { grid-column: 1 / -1; max-width: none; }
+.inline-add:has(> .on-points:not([hidden])) { flex-wrap: wrap; padding: .5rem .6rem .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.on-points { flex-basis: 100%; }
+.add-row .inline-add:has(> .on-points:not([hidden])) > input { flex: 1 1 9rem; max-width: 20rem; }
+.points-row input { cursor: default; }
 .form-part :is(.exp-list:not(.setup-options), .row-panel .setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
 /* The fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
@@ -863,7 +881,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
-.by-box:empty, .setup-choice:has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
+.by-box:empty, .setup-choice:not(.way-choice):has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .link-btn { justify-self: start; text-align: left; }
 /* What expansions add to a list, under the game's own: a small heading for each */
 .by-box { display: grid; gap: .3rem; }
@@ -887,25 +905,15 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .plus-body > p { margin: 0; font-size: .82rem; color: var(--muted); }
 .plus-section .field > span { font-size: .82rem; }
 .plus-section .field.beside { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem; }
-.plus-section input { min-height: 2.1rem; padding: .2rem .55rem; border-width: 2px; }
-.plus-section .btn.small { min-height: 2.1rem; padding: .15rem .6rem; font-size: .85rem; border-width: 2px; box-shadow: none; }
-.plus-section .icon-btn { width: 1.9rem; height: 1.9rem; }
-.plus-section .link-btn { justify-self: start; }
-.plus-section .exp-list { margin: 0; gap: .3rem; }
+:is(.plus-section, .ask) input { min-height: 2.1rem; padding: .2rem .55rem; border-width: 2px; }
+:is(.plus-section, .ask) .btn.small { min-height: 2.1rem; padding: .15rem .6rem; font-size: .85rem; border-width: 2px; box-shadow: none; }
+:is(.plus-section, .ask) .icon-btn { width: 1.9rem; height: 1.9rem; }
+:is(.plus-section, .ask) .link-btn { justify-self: start; }
+:is(.plus-section, .ask) .exp-list { margin: 0; gap: .3rem; }
 .plus-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-/* Special rules: plain ticks, with the team size at the end of its line once it's ticked */
 .tick { display: flex; align-items: flex-start; gap: .5rem; min-height: 1.6rem; font-size: .9rem; font-weight: 700; cursor: pointer; }
 .tick em { font-style: normal; font-weight: 400; font-size: .82rem; color: var(--muted); }
-.plus-section .tick input, .points-ticks input { flex: none; min-height: 0; margin: .15rem 0 0; }
-.points-ticks { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
-.points-ticks:has(input[name="scoresPoints"]:checked) em, .points-ticks:not(:has(input[name="scoresPoints"]:checked)) .low-wins { display: none; }
-.tick-row { display: flex; align-items: flex-start; gap: .4rem; }
-.tick-row:has(input[name="teams"]:checked) em { display: none; } /* it says "of 2" instead */
-.team-size { display: none; align-items: center; gap: .4rem; margin-top: -.12rem; font-size: .9rem; font-weight: 700; }
-.tick-row:has(input[name="teams"]:checked) .team-size { display: flex; }
-.side-names { display: none; padding-left: 1.65rem; }
-.plus-body:has(input[name="twoSides"]:checked) .side-names { display: grid; }
-.plus-section .team-size input { width: 3.2rem; min-height: 1.6rem; padding: 0 .4rem; }
+.tick input { flex: none; min-height: 0; margin: .15rem 0 0; }
 .role-stats summary { cursor: pointer; font-weight: 700; font-size: .88rem; color: var(--blue); width: fit-content; }
 .role-stats .mini { margin-top: .5rem; }
 .mini .sub td { padding-top: .2rem; padding-bottom: .2rem; font-size: .82rem; color: var(--muted); }
@@ -941,7 +949,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 /* Something on a list: its line is as high as any other. What goes with it is in a panel below that, all across the list, while you're at
    it; the ones after it stay beside it (dense). Its row itself isn't a box. */
 .exp-list:has(> .has-panel) { grid-auto-flow: dense; }
-.exp-list li.has-panel { display: contents; }
+.exp-list li:is(.has-panel, .points-row), #team-list > li:not(.add-row) { display: contents; }
 .row-line { --name: 1.1rem; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .row-line:has(> .row-pic) { --name: 3.4rem; }
 .row-line > * { grid-row: 1; }
@@ -962,7 +970,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .row-panel > :is(.setup-choice, .box-choice) { padding: 0; border: 0; background: none; }
 .row-panel .choice-who { display: none; } /* it's in their panel */
 .row-panel .choice-pick { max-width: 26rem; }
-.row-panel :is(.setup-options, .by-box) { padding-left: 0; }
+.row-panel :is(.setup-options, .by-box, .own-label) { padding-left: 0; }
 .panel-head b { display: none; } /* it's right above */
 .panel-lines { container-type: inline-size; display: grid; gap: .35rem; }
 .panel-lines:empty { display: none; }
@@ -975,13 +983,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
 .setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */
-/* Another way to win: "From 3 players", what it means, and its restrictions */
-.way-from { padding-left: .9rem; }
-.way-from > span { font-size: .82rem; color: var(--muted); }
-.way-from input { flex: none; width: 3rem; }
-.way-limits { display: grid; gap: .35rem; justify-items: start; padding-left: .9rem; }
-.way-limits > .panel-lines { width: 100%; }
-.way-limits > .link-btn { font-size: .88rem; }
+/* A way to win is a line on its list; in its panel "From 3 players", and what it means, beside each other when there's room */
+.way-sets { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1.4rem; }
+.way-sets > .setup-several { padding-left: 0; }
+.way-from { display: flex; align-items: center; gap: .4rem; font-size: .82rem; color: var(--muted); }
+.way-from input { flex: none; width: 3rem; font-weight: 700; }
 /* More than one to pick (hirelings): looks like the lists beside it, and unfolds to things to tap */
 .pick-many > summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; list-style: none; font-weight: 400; cursor: pointer; }
 .pick-many > summary::-webkit-details-marker { display: none; }

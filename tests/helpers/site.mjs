@@ -128,6 +128,14 @@ export async function fillNew(input, text) {
 }
 
 /** The text of the last toast. */
+/** "How it's played and won" in a game's form: tap one of the answers, by what it says. */
+export const answer = (page, text) => page.locator('#game-form .ask .owner-opt:visible', { hasText: text }).click();
+/** There: it's won on points ("Most points" or "Fewest points"). */
+export async function wonOn(page, points) {
+  await page.locator('#way-list > .add-row .add-tile').click();
+  await answer(page, points);
+}
+
 export const toast = (page) => page.locator('#toast').textContent();
 
 /** Record a game, with a game chosen: who the form says played, in the open list or as the line it folds to. */

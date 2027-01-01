@@ -64,7 +64,7 @@ test('Edit opens a page with its own address; Cancel, Back and saving take you b
 test('leaving with something typed asks first; what’s only been looked at doesn’t', async () => {
   const page = await open('?db=test#mylibrary');
   await editButton(page).click();
-  for (const id of ['rules', 'ways', 'roles', 'setup', 'exp', 'scenario', 'family']) await page.click(`#${id}-section > summary`);
+  for (const id of ['roles', 'setup', 'exp', 'scenario', 'family']) await page.click(`#${id}-section > summary`);
   await page.click('.brand');
   await formGone(page);
   assert.deepEqual([await page.evaluate(() => location.hash), page.dialogs], ['#home', []], 'headings opened, nothing changed');
@@ -160,12 +160,12 @@ test('a card for each part, one below the other; with room for it what’s fille
   const openOnes = () => page.locator('.plus-section[open]').evaluateAll((els) => els.map((el) => el.id.replace('-section', '')));
   await editButton(page).click();
   assert.deepEqual(await openOnes(), []);
-  assert.deepEqual(await page.locator('.sum-count').evaluateAll((els) => els.map((el) => el.textContent).filter(Boolean)), [' · 1 way', ' · 3 factions', ' · 2 choices', ' · 2']);
+  assert.deepEqual(await page.locator('.sum-count').evaluateAll((els) => els.map((el) => el.textContent).filter(Boolean)), [' · 3 factions', ' · 2 choices', ' · 2']);
   await page.click('#game-page [data-action="close-game"]');
   for (const width of [900, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await editButton(page).click();
-    assert.deepEqual(await openOnes(), ['ways', 'roles', 'setup', 'exp']);
+    assert.deepEqual(await openOnes(), ['roles', 'setup', 'exp']);
     const cards = await page.locator('#game-form > .form-part').evaluateAll((els) => els.map((el) => ({ title: el.querySelector('h2').firstChild.textContent.trim(), ...el.getBoundingClientRect().toJSON() })));
     assert.deepEqual(cards.map((c) => c.title), ['The game', 'How it’s played and won', 'Setting up a game', 'Expansions', 'This copy']);
     const wide = (await page.locator('#game-form').boundingBox()).width;

@@ -861,10 +861,10 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   await page.waitForSelector('.lib-card');
   await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
-  const sections = ['#rules-section', '#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
+  const sections = ['#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
   for (const sel of sections) assert.equal(await page.locator(sel).getAttribute('open'), null, `${sel}: folded`);
   const counts = await page.locator('#game-form .sum-count').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.dataset.count, el.textContent])));
-  assert.deepEqual(counts, { rules: '', family: ' · Woodland', expansions: ' · 2', roles: ' · 3 factions', setup: ' · 1 choice', ways: '', scenarios: '' });
+  assert.deepEqual(counts, { family: ' · Woodland', expansions: ' · 2', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
   // Adding one keeps the count right.
   await page.click('#exp-section summary');
   await fillNew(page.locator('#exp-new'), 'Marauders');
@@ -891,7 +891,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   };
   const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.name);
   await open();
-  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'rules-section', 'ways-section', 'roles-section', 'setup-section', 'scenario-section', 'exp-section']);
+  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'roles-section', 'setup-section', 'scenario-section', 'exp-section']);
   await page.click('#roles-section .plus');
   assert.equal(await focused(), 'role-new');
   await page.keyboard.type('Red');

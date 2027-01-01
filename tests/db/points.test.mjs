@@ -1,4 +1,4 @@
-// Points in a recorded game, games with two sides, and games nobody wins: how places follow from points, what's saved
+// Points in a recorded game, games with teams of a name, and games nobody wins: how places follow from points, what's saved
 // (supabase/migrations/20261231000018_points_and_sides.sql), and that it takes a vote like the game's other details.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +72,7 @@ test('places picked by hand are found again in a recorded game, as few as explai
   }
 });
 
-test('points, how it was won, two sides and a game nobody won are saved and come back; a stranger to the game can’t add them', async () => {
+test('points, how it was won, the names of teams and a game nobody won are saved and come back; a stranger to the game can’t add them', async () => {
   const { db, ada } = await withAda();
   const doc = await save(db, ada, (d) => {
     Object.assign(d.library.find((g) => g.id === 'g-wing'), { sides: ['Mr. X', 'Detectives'], canLose: true, lowWins: true });
@@ -100,16 +100,18 @@ test('points, how it was won, two sides and a game nobody won are saved and come
   await assert.rejects(db.applyChanges(eve, [{ table: 'results', op: 'update', key: { play_id: 'r-points', person_id: 'p-ada' }, row: { score: 99 } }]), /BBBGBB_DENIED/);
 });
 
-test('two sides need two different names, in the table and in a suggestion', async () => {
+test('teams that are always the same need a name each, two to ten of them, in the table and in a suggestion', async () => {
   const { db, ada } = await withAda();
-  for (const sides of [['Mr. X'], ['Good', 'good '], ['', 'Evil'], ['A', 'B', 'C']]) {
+  for (const sides of [['Mr. X'], [], ['Good', 'good '], ['', 'Evil'], ['Good', null], ['Good', 'x'.repeat(31)], Array.from({ length: 11 }, (_, i) => `Team ${i}`)]) {
     await assert.rejects(db.query('update public.games set sides = $1 where id = $2', [sides, 'g-wing']), /check constraint/, JSON.stringify(sides));
   }
   const ben = await db.login();
   await db.link(ben, 'Ben');
   await db.value(ben, 'select public.own_game($1)', ['g-wing']);
   const propose = (changes) => db.value(ada, 'select public.propose_change($1, $2, $3)', ['g-wing', JSON.stringify(changes), null]);
-  await assert.rejects(propose({ sides: ['Good', 'Good'] }), /two sides different names/);
+  await assert.rejects(propose({ sides: ['Good', 'Good'] }), /Give each team a name of its own/);
+  await db.query(`update public.games set sides = '{Villagers,Werewolves,Loners}' where id = 'g-wing'`);
+  await db.query(`update public.games set sides = null where id = 'g-wing'`);
   assert.equal(await propose({ sides: ['Good', 'Evil'], can_lose: true }), 1, 'Ben is asked');
   const id = (await db.query('select max(id) id from public.game_changes')).rows[0].id;
   assert.equal(await db.value(ben, 'select public.vote_change($1, $2)', [id, true]), 'live');
@@ -117,7 +119,7 @@ test('two sides need two different names, in the table and in a suggestion', asy
   assert.deepEqual(wing, { sides: ['Good', 'Evil'], can_lose: true, low_wins: false });
 });
 
-test('on a game others have too: lowest points win and everyone can lose take a vote; naming two sides where there were none fills them in', () => {
+test('on a game others have too: fewest points win and nobody may win take a vote; naming the teams where they had no names fills them in', () => {
   const was = { id: 'g', name: 'X' };
   assert.deepEqual(splitFacts(was, { ...was, sides: ['Good', 'Evil'] }), { missing: { sides: ['Good', 'Evil'] }, changes: {}, keep: [] });
   assert.deepEqual(splitFacts(was, { ...was, lowWins: true }).changes, { low_wins: true });

@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2026-12-31.111">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-01.1">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2026-12-31.111",
-        "./js/scoring.js": "./js/scoring.js?v=2026-12-31.111",
-        "./js/pictures.js": "./js/pictures.js?v=2026-12-31.111",
-        "./js/config.js": "./js/config.js?v=2026-12-31.111",
-        "./js/db.js": "./js/db.js?v=2026-12-31.111",
-        "./js/dbshape.js": "./js/dbshape.js?v=2026-12-31.111"
+        "./js/store.js": "./js/store.js?v=2027-01-01.1",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.1",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.1",
+        "./js/config.js": "./js/config.js?v=2027-01-01.1",
+        "./js/db.js": "./js/db.js?v=2027-01-01.1",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.1"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2026-12-31.111"></script>
+  <script type="module" src="js/app.js?v=2027-01-01.1"></script>
 </head>
 <body>
   <header class="site-header">
@@ -135,38 +135,56 @@
       </section>
       <section class="card form-part">
         <h2>How it’s played and won</h2>
-        <div class="points-ticks">
-          <label class="tick"><input type="checkbox" name="scoresPoints"><span>Scores points <em>noted per player</em></span></label>
-          <label class="tick low-wins"><input type="checkbox" name="lowWins"><span>Lowest wins</span></label>
+        <div class="ask" role="radiogroup" aria-label="Who plays against whom">
+          <p class="exp-label">Who plays against whom</p>
+          <div class="owner-options">
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="all" checked><span>Everyone for themselves</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="teams"><span>In teams</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="game"><span>Together against the game</span></label>
+          </div>
         </div>
-        <div class="plus-list">
-          <details class="plus-section" id="rules-section">
-            <summary><span class="plus" aria-hidden="true"></span><span>Special rules <em>co-op, teams…</em><span class="sum-count" data-count="rules"></span></span></summary>
-            <div class="plus-body">
-              <p>None ticked: everyone gets a place.</p>
-              <label class="tick"><input type="checkbox" name="coop"><span>Cooperative <em>you vs the game</em></span></label>
-              <div class="tick-row">
-                <label class="tick"><input type="checkbox" name="teams"><span>Played in teams <em>pairs, trios…</em></span></label>
-                <label class="team-size"><span>of</span><input type="number" name="teamSize" min="2" max="6" value="2" inputmode="numeric" aria-label="Players per team"></label>
+        <div class="ask teams-only">
+          <p class="exp-label">Team names, if they’re always the same</p>
+          <ul class="exp-list" id="team-list" aria-label="Team names">
+            <li class="add-row">
+              <button type="button" class="add-tile" data-action="add-open">+ Add a team</button>
+              <div class="inline-add" hidden>
+                <input id="team-new" class="list-new" data-list="team" maxlength="30" autocomplete="off" placeholder="E.g. Detectives" aria-label="New team name">
+                <button type="button" class="btn small" data-action="add-to-list" data-list="team">Add</button>
               </div>
-              <label class="tick"><input type="checkbox" name="twoSides"><span>Two sides <em>any number on each</em></span></label>
-              <div class="plus-pair side-names">
-                <input name="sideA" maxlength="30" autocomplete="off" placeholder="e.g. Mr. X" aria-label="First side">
-                <input name="sideB" maxlength="30" autocomplete="off" placeholder="e.g. Detectives" aria-label="Second side">
+            </li>
+          </ul>
+        </div>
+        <div class="ask not-coop">
+          <p class="exp-label">Ways to win</p>
+          <ul class="exp-list" id="way-list" aria-label="Ways to win">
+            <li class="add-row">
+              <button type="button" class="add-tile" data-action="add-open">+ Add a way to win</button>
+              <div class="inline-add" hidden>
+                <div class="owner-options on-points">
+                  <button type="button" class="owner-opt" data-action="way-points">Most points</button>
+                  <button type="button" class="owner-opt" data-action="way-points" data-low>Fewest points</button>
+                </div>
+                <input id="way-new" class="list-new" data-list="way" maxlength="30" autocomplete="off" aria-label="New way to win">
+                <button type="button" class="btn small" data-action="add-to-list" data-list="way">Add</button>
               </div>
-              <label class="tick"><input type="checkbox" name="winnerOnly"><span>Losers unranked <em>just who won</em></span></label>
-              <label class="tick"><input type="checkbox" name="canLose"><span>Everyone can lose <em>or one wins</em></span></label>
-              <label class="tick"><input type="checkbox" name="noTurns"><span>No turn order <em>or the start rotates</em></span></label>
-            </div>
-          </details>
-          <details class="plus-section" id="ways-section">
-            <summary><span class="plus" aria-hidden="true"></span><span>Other ways to win <em>dominance…</em><span class="sum-count" data-count="ways"></span></span></summary>
-            <div class="plus-body">
-              <p>Besides the usual way, like dominance in Root. When you record a game you can say who went for one. Not for everyone? Add a restriction: who it excludes, or requires.</p>
-              <div id="way-list" class="setup-list"></div>
-              <button type="button" class="link-btn" data-action="add-way">+ Add a way to win</button>
-            </div>
-          </details>
+            </li>
+          </ul>
+        </div>
+        <div class="ask not-coop" role="radiogroup" aria-label="What you note">
+          <p class="exp-label">What you note</p>
+          <div class="owner-options">
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="noted" value="places" checked><span id="noted-places">Everyone’s place</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="noted" value="winner"><span>Just who won</span></label>
+          </div>
+        </div>
+        <label class="tick not-coop"><input type="checkbox" name="canLose"><span>Nobody may win <em>the game can beat you all</em></span></label>
+        <div class="ask coop-only" role="radiogroup" aria-label="You also note">
+          <p class="exp-label">You also note</p>
+          <div class="owner-options">
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="teamScore" value="yes"><span>A score</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="teamScore" value="" checked><span>No score</span></label>
+          </div>
         </div>
       </section>
       <section class="card form-part">
@@ -214,6 +232,7 @@
             </div>
           </details>
         </div>
+        <label class="tick not-coop"><input type="checkbox" name="noTurns"><span>No turn order <em>everyone plays at once, or the start rotates</em></span></label>
       </section>
       <section class="card form-part board-only">
         <details class="plus-section whole-card" id="exp-section">

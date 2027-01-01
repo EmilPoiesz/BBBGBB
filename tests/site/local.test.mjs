@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { startServer, launch, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { startServer, launch, openPage, answer, go, overflow, toast, recordGame } from '../helpers/site.mjs';
 import { FIXTURE } from '../helpers/database.mjs';
 import { computeStandings } from '../../js/scoring.js';
 
@@ -167,24 +167,15 @@ test('Game night: what fits who’s coming, and Play this', async () => {
   assert.deepEqual(page.errors, []);
 });
 
-test('Losers unranked: under optional special rules; switched off, an old game can be given places', async () => {
+test('just who won is noted: on the card; everyone’s place instead, and an old game can be given places', async () => {
   const page = await open();
   await go(page, '#library');
   const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Skibbo' }) });
-  assert.match(await card.innerText(), /Losers unranked/);
+  assert.match(await card.innerText(), /Just who won/);
   await card.locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
-  const rules = page.locator('#rules-section');
-  assert.match(await rules.locator('summary').innerText(), /Special rules · losers unranked/, 'folded, its heading says which are ticked');
-  await rules.locator('summary').click();
-  assert.match(await rules.innerText(), /None ticked: everyone gets a place\./);
-  await rules.locator('[name="teams"]').check();
-  await rules.locator('[name="teamSize"]').fill('3');
-  assert.match(await rules.locator('summary').innerText(), /Special rules · teams of 3, losers unranked/);
-  await rules.locator('[name="teams"]').uncheck();
-  assert.equal(await rules.locator('[name="teamSize"]').isVisible(), false, 'the team size only shows for a team game');
-  await rules.locator('[name="winnerOnly"]').uncheck();
-  assert.match(await rules.locator('summary').innerText(), /Special rules co-op, teams…$/);
+  assert.equal(await page.locator('[name="noted"][value="winner"]').isChecked(), true);
+  await answer(page, 'Everyone’s place');
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-page', { state: 'hidden' });
   await go(page, '#history');
