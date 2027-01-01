@@ -43,8 +43,8 @@ export function resultScore(game, r) {
  * Places worked out from points: the most first (`low`: the fewest), and the same points share a place. `picked`: places
  * picked by hand ({ id: place }), for someone who won another way, or a tie that was broken. Those stay, and the others
  * take the places left, in order of their points. Someone without points or a picked place has no place yet.
- * `last`: who gave their points up for another way to win, and come after everyone else (sharing that place) unless one was
- * picked. `along`: who's in it with someone else ({ id: the other }), and shares their place, whatever it is.
+ * `last`: who can't have points (they went for another way to win), and come after everyone else (sharing that place) unless one
+ * was picked; with nobody else, that says nothing. `along`: who's in it with someone else ({ id: the other }), and shares their place, whatever it is.
  */
 export function placesFromPoints(ids, points, picked = {}, low = false, { last = [], along = {} } = {}) {
   const places = {};
@@ -61,7 +61,7 @@ export function placesFromPoints(ids, points, picked = {}, low = false, { last =
   rest.forEach((id, i) => {
     places[id] = i && has(id) === has(rest[i - 1]) ? places[rest[i - 1]] : free[i];
   });
-  for (const id of behind) places[id] = free[free.length - behind.length];
+  if (behind.length < ids.length) for (const id of behind) places[id] = free[free.length - behind.length];
   return places;
 }
 

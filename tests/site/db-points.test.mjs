@@ -51,9 +51,10 @@ test('points: said once on the game; then everyone has a box for theirs, and the
   await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Azul' }) }).locator('[data-action="edit-game"]').click();
   const ways = () => page.locator('#way-list > li:not(.add-row) input').evaluateAll((els) => els.map((el) => el.value));
   await wonOn(page, 'Fewest points');
-  assert.deepEqual([await ways(), await page.locator('#way-list .on-points').isVisible()], [['Fewest points'], false], 'on the list, like any other way to win');
+  assert.deepEqual([await ways(), await page.locator('#way-taps').isVisible()], [['Fewest points'], false], 'on the list, like any other way to win');
   await page.locator('#way-list > .add-row .add-tile').click();
-  assert.equal(await page.locator('#way-list .on-points').isVisible(), false, 'it’s one or the other: then there’s only another way to add');
+  assert.deepEqual(await page.locator('#way-taps button:visible').allTextContents(), ['The game beats you all'], 'it’s one or the other');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'way-new', 'most likely another way, by its name');
   await page.click('[aria-label="Remove Fewest points"]');
   await wonOn(page, 'Most points');
   assert.deepEqual(await ways(), ['Most points']);
@@ -314,13 +315,15 @@ test('how it’s played and won: only what applies is there; the rest stays as i
   const how = async () => (await db.query(`select coop, team_size, sides, scores_points, low_wins, winner_only, can_lose, no_turns from public.games where id = 'g-wing'`)).rows[0];
   const before = await how();
   const page = await as(ada, '?db=test#home');
-  const asked = () => page.locator('.form-part').nth(1).locator(':scope > :is(.ask, .tick):visible').evaluateAll((els) => els.map((el) => (el.querySelector('.exp-label') ?? el.querySelector('span').firstChild).textContent.trim()));
+  const asked = () => page.locator('.form-part').nth(1).locator(':scope > .ask:visible').evaluateAll((els) => els.map((el) => el.querySelector('.exp-label').textContent.trim()));
+  const ways = () => page.locator('#way-list > li:not(.add-row)').evaluateAll((els) => els.map((el) => el.querySelector('input').value));
   const chosen = () => page.locator('.form-part').nth(1).locator('.owner-opt:visible:has(input:checked)').allInnerTexts();
   await rules(page, 'Wingspan', async () => {
-    assert.deepEqual(await asked(), ['Who plays against whom', 'Ways to win', 'What you note', 'Nobody may win']);
+    assert.deepEqual(await asked(), ['Who plays against whom', 'Ways to win', 'What you note']);
+    assert.deepEqual(await ways(), ['Fewest points', 'The game beats you all']);
     assert.deepEqual(await chosen(), ['Everyone for themselves', 'Just who won']);
     await answer(page, 'In teams');
-    assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'Ways to win', 'What you note', 'Nobody may win']);
+    assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'Ways to win', 'What you note']);
     assert.equal(await page.locator('#way-list > .add-row').isVisible(), false, 'a team wins on points, or as it does');
     await answer(page, 'Together against the game');
     assert.deepEqual([await asked(), await chosen()], [['Who plays against whom', 'You also note'], ['Together against the game', 'A score']]);
@@ -339,7 +342,7 @@ test('nobody may win: nobody won, so no places and no leaderboard; in your stati
   const page = await as(ada, '?db=test#home');
   await record(page, 'Azul', ['Ben']);
   assert.equal(await page.locator('[data-role="nobody-won"]').count(), 0, 'only where the game can win');
-  await rules(page, 'Wingspan', (r) => r.locator('[name="canLose"]').check());
+  await rules(page, 'Wingspan', () => wonOn(page, 'The game beats you all'));
   await go(page, '#stats');
   const tile = async (label) => (await page.locator('.stat', { hasText: label }).first().locator('.stat-value').innerText()).trim();
   const [played, won] = [Number(await tile('Played')), Number(await tile('Won'))];

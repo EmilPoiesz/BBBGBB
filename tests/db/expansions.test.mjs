@@ -167,15 +167,18 @@ const HIRELINGS = {
 };
 /** The other ways to win. */
 const WAYS = [
-  { label: 'Dominance', options: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { players: 3, noPoints: true } },
-  { label: 'Coalition', options: [], win: { players: 4, noPoints: true, shares: true } },
+  { label: 'Dominance', options: ['Mouse', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: {} },
+  { label: 'Coalition', options: [], win: { shares: true } },
 ];
 const APART = { label: 'Not together', options: ['Vagabond', 'Knaves of the Deepwood'], apart: true };
-/** The restrictions: who can go for those two; the frogs' dominance requires the frogs; not those two; nor a hireling and the faction it's from. */
+/** The restrictions: from how many players those two are, and who can go for them; dominance takes your points; the frogs' dominance requires
+ * the frogs; not those two; nor a hireling and the faction it's from. */
+const from = (way, n) => ({ label: 'From', options: [way], from: n, of: [way] });
+const noPoints = (way) => ({ ...APART, options: [way, 'Most points'], of: [way, 'Most points'] });
 const NOT_THEM = { ...APART, options: ['Dominance', 'Vagabond'], of: ['Dominance', ''] };
 const FROG = { label: 'Requires', options: ['Frog', 'Lilypad Diaspora'], needs: true, of: ['Dominance', ''] };
 const JUST_THEM = { ...FROG, options: ['Coalition', 'Vagabond'], of: ['Coalition', ''] };
-const RESTRICTIONS = [NOT_THEM, FROG, JUST_THEM, APART, ...[
+const RESTRICTIONS = [from('Dominance', 3), noPoints('Dominance'), NOT_THEM, FROG, from('Coalition', 4), JUST_THEM, APART, ...[
   ['Forest Patrol', 'Marquise de Cat'], ['Last Dynasty', 'Eyrie Dynasties'], ['Spring Uprising', 'Woodland Alliance'], ['The Exile', 'Vagabond'], ['The Exile', 'Knaves of the Deepwood'],
   ['Flame Bearers', 'Lord of the Hundreds'], ['Vault Keepers', 'Keepers in Iron'], ['Riverfolk Flotilla', 'Riverfolk Company'], ['Warm Sun Prophets', 'Lizard Cult'],
   ['Sunward Expedition', 'Underground Duchy'], ['Corvid Spies', 'Corvid Conspiracy'], ['River Roamers', 'Lilypad Diaspora'], ['Sunny Advocates', 'Twilight Council'],
@@ -236,13 +239,15 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   const again = await rootNow();
   assert.deepEqual([again.roles, again.setup, again.boxes], [fresh.roles, fresh.setup, fresh.boxes]);
   // A way to win that's changed keeps what it has, and one more suit; what's missing comes back. (That a deck lets you keep your
-  // points, from the script before, goes; and who can go for it, and what the frogs' card requires, are restrictions.)
+  // points, from the script before, goes; and who can go for it, from how many players, and what the frogs' card requires, are restrictions.)
   const changed = fresh.setup.filter((c) => ![NOT_THEM, FROG, JUST_THEM].some((x) => x.options[0] === c.options[0])).map((c) => (c.label === 'Dominance' ? { ...c, options: ['Mouse', 'Otter'], win: { not: 'Vagabond', players: 4, keeps: 'Squires & Disciples', only: { Frog: 'Lilypad Diaspora' } } } : c)).filter((c) => c.label !== 'Coalition');
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(changed)]);
   await db.exec(ROOT_SQL);
   const [dominance, coalition] = WAYS;
   const some = fresh.setup.length - RESTRICTIONS.length;
-  assert.deepEqual((await rootNow()).setup.slice(some - 2, some), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'], win: { ...dominance.win, players: 4 } }, coalition]);
+  const mended = (await rootNow()).setup;
+  assert.deepEqual(mended.slice(some - 2, some), [{ ...dominance, options: ['Mouse', 'Otter', 'Rabbit', 'Fox', 'Bird', 'Frog'] }, coalition]);
+  assert.deepEqual(mended.filter((c) => c.from), [from('Dominance', 4), from('Coalition', 4)], 'it said 4: that stays');
   // One added by hand in the app, under a name of its own, with the frogs among the game's own: they come with Homeland.
   const byHand = [...fresh.setup.slice(0, some - 2), { label: 'Dominance card', options: ['Fox', 'Frog'], win: { noPoints: true } }];
   const homeland = (g) => g.boxes.find((b) => b.name === 'Homeland').setup;
@@ -251,7 +256,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   await db.exec(ROOT_SQL);
   const filled = await rootNow();
   assert.deepEqual(filled.setup.slice(some - 2), [{ ...dominance, label: 'Dominance card', options: ['Fox', 'Frog', 'Mouse', 'Rabbit', 'Bird'] }, coalition,
-    { ...NOT_THEM, options: ['Dominance card', 'Vagabond'], of: ['Dominance card', ''] }, { ...FROG, of: ['Dominance card', ''] }, ...RESTRICTIONS.slice(2)]);
+    from('Dominance card', 3), noPoints('Dominance card'), { ...NOT_THEM, options: ['Dominance card', 'Vagabond'], of: ['Dominance card', ''] }, { ...FROG, of: ['Dominance card', ''] }, ...RESTRICTIONS.slice(4)]);
   assert.deepEqual([homeland(filled)['Dominance card'], homeland(fresh).Dominance], [['Frog'], ['Frog']]);
   await db.query(`update public.games set setup = $1, boxes = $2 where name = 'Root'`, [JSON.stringify(fresh.setup), JSON.stringify(fresh.boxes)]);
   // Two more that can't be in the same game, added in the app: they stay, and the one that's there (the other way round) isn't added again.

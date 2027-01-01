@@ -791,7 +791,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   await page.click('#record-form button[type=submit]');
   await page.waitForSelector('#toast.show:has-text("Saved!")');
   await page.waitForFunction(() => location.hash === '#home');
-  assert.match(page.dialogs.at(-1), /Ada is noted as Rusviet and Ada is noted as Industrial \(player mat\), but those can’t be in the same game\./);
+  assert.match(page.dialogs.at(-1), /Ada is noted as Rusviet and Industrial \(player mat\), but those can’t go together\./);
   assert.deepEqual(await lastPlay(), { setup: null, expansions: ['Invaders'], roles: [['p-ada', 'Rusviet', ['Industrial']], ['p-ben', 'Crimea', ['Red', 'Militant']]] });
 
   // In the statistics: by faction, with what's its own under it, and by player mat.
@@ -1271,11 +1271,10 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   const way = page.locator('.way-choice');
   await fillNew(page.locator('#way-new'), 'Siege');
   await page.keyboard.press('Enter');
-  await way.locator('.way-points').check();
   await fillNew(way.locator('.setup-new'), 'Land');
   await page.keyboard.press('Enter');
   await restrict(way, 'Land', 'requires', 'Eyrie');
-  assert.match(await flat(page.locator('#vote-note')), /→ .*Siege \(Land; to win, without points\); Land requires Eyrie/);
+  assert.match(await flat(page.locator('#vote-note')), /→ .*Siege \(Land; to win\); Land requires Eyrie/);
   await way.locator('[data-action="remove-setup-choice"]').click();
   await page.locator('#vote-note').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.restriction').count(), 0, 'its restriction goes with it');
@@ -1987,7 +1986,7 @@ test('two factions that can’t be in the same game: the game’s own or an expa
   // How they go together is a list as well. What's changed there is meant as it reads there; the Drifters requiring something is nothing to the Divers.
   const relation = drifters.locator('.restriction-kind');
   const mark = lineOf(depths, 'Divers').locator('.row-has');
-  assert.deepEqual([await relation.locator('option').allTextContents(), await mark.getAttribute('aria-label')], [['excludes', 'requires'], 'Divers: 1 restriction']);
+  assert.deepEqual([await relation.locator('option').allTextContents(), await mark.getAttribute('aria-label')], [['excludes', 'requires', 'from'], 'Divers: 1 restriction']);
   await relation.selectOption({ label: 'requires' });
   assert.deepEqual(await reads(drifters), ['requires Divers']);
   await mark.waitFor({ state: 'detached' });
@@ -2034,7 +2033,7 @@ test('two factions that can’t be in the same game: the game’s own or an expa
   assert.deepEqual(page.errors, []);
 });
 
-test('and one that requires another: a relic with a map or another relic, what a faction picks with a faction', async () => {
+test('and one that requires another: a relic with a map and another relic, what a faction picks with a faction', async () => {
   await relics();
   page = await as(ada, '?db=test#mylibrary');
   page.setDefaultTimeout(5000);
@@ -2042,7 +2041,7 @@ test('and one that requires another: a relic with a map or another relic, what a
   await editRoot();
   await open(page, 'Depths');
   await restrict(box(page, 'Depths'), 'Pearl', 'requires', 'Autumn (map)');
-  await restrict(box(page, 'Depths'), 'Pearl', 'requires', 'Mask (relic)'); // or that one
+  await restrict(box(page, 'Depths'), 'Pearl', 'requires', 'Mask (relic)'); // and that one: it's from another list
   await open(page, 'Frontier');
   await goTo(box(page, 'Frontier'), 'Machinists'); // what they pick is in there
   await restrict(box(page, 'Frontier'), 'Lens', 'requires', 'Eyrie');
@@ -2074,10 +2073,10 @@ test('and one that requires another: a relic with a map or another relic, what a
   await pickPlace(page, 'Ada', 1);
   await pickPlace(page, 'Ben', 2);
   await page.click('#record-form button[type=submit]');
-  assert.deepEqual(page.dialogs, ['Pearl is in play, but Autumn or Mask isn’t noted.\nAda is noted as Machinists (Lens), but nobody is noted as Eyrie.\n\nSave it anyway?']);
+  assert.deepEqual(page.dialogs, ['Pearl is in play, but Autumn isn’t noted.\nPearl is in play, but Mask isn’t noted.\nAda is noted as Machinists (Lens), but nobody is noted as Eyrie.\n\nSave it anyway?']);
   await roleOf('Ben').selectOption('Eyrie');
   await page.click('#record-form button[type=submit]');
-  assert.deepEqual(page.dialogs.slice(1), ['Pearl is in play, but Autumn or Mask isn’t noted.\n\nSave it anyway?']);
+  assert.deepEqual(page.dialogs.slice(1), ['Pearl is in play, but Autumn isn’t noted.\nPearl is in play, but Mask isn’t noted.\n\nSave it anyway?']);
   assert.deepEqual(page.errors, []);
 });
 
@@ -2153,13 +2152,15 @@ test('whatever you pick can be what doesn’t go together: a relic and its facti
   await removeAdded(page, 'Depths', 'Black pearl');
   await saveRoot();
   assert.deepEqual(await apart(), [[['Idol', 'Eyrie'], ['Treasures', '']]]);
-  // The game itself has something of the kind; with nothing that could be, there's nothing about it: no panel.
+  // The game itself has something of the kind; with nothing it could go with, there's still from how many players.
   await db.query(`update public.games set boxes = '[]', roles = '{}', setup = '[{"label":"Map","options":["Autumn","Winter"]}]' where id = 'g-root'`);
   await page.reload();
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#setup-section > summary');
   await page.locator('#setup-list .row-line > input').first().click();
-  assert.equal(await page.locator('.row-panel:visible').count(), 0);
+  await page.locator('#setup-list [data-action="row-restriction"]:visible').click();
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'restriction-players');
+  await page.locator('#setup-list [data-action="remove-restriction"]').click();
   await page.click('[data-action="add-setup-choice"]');
   await page.keyboard.type('Weather');
   await page.keyboard.press('Enter');

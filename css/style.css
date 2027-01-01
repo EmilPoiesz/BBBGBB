@@ -636,12 +636,13 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 #game-form:has([name="against"][value="teams"]:checked) .way-choice { display: none; }
 .team-count { margin: 0 0 .8rem; }
 .team-count:empty { display: none; }
-/* Most or fewest points are offered to tap, above the field for any other way */
-#way-list > .add-row:has(.inline-add:not([hidden]) .on-points:not([hidden])) { grid-column: 1 / -1; max-width: none; }
-.inline-add:has(> .on-points:not([hidden])) { flex-wrap: wrap; padding: .5rem .6rem .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
-.on-points { flex-basis: 100%; }
-.add-row .inline-add:has(> .on-points:not([hidden])) > input { flex: 1 1 9rem; max-width: 20rem; }
-.points-row input { cursor: default; }
+/* What most games have is offered to tap (most points, the game beats you all), above the field for any other way */
+.add-row:has(> .inline-add:not([hidden]) > .taps:not([hidden])) { grid-column: 1 / -1; max-width: none; }
+.inline-add:has(> .taps:not([hidden])) { flex-wrap: wrap; padding: .5rem .6rem .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+.taps { flex-basis: 100%; }
+.add-row .inline-add:has(> .taps:not([hidden])) > input { flex: 1 1 9rem; max-width: 20rem; }
+.row-line > input[readonly] { cursor: default; }
+.setup-options:has(> .joins-row):not(:has(> [data-row])) > .add-row { display: none; } /* then it's that, and nothing else to pick */
 .form-part :is(.exp-list:not(.setup-options), .row-panel .setup-options) { grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); }
 /* The fields for the kind of game */
 #game-form[data-kind="cards"] .board-only { display: none; }
@@ -932,12 +933,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .setup-several input { width: 1rem; height: 1rem; min-height: 0; margin: 0; }
 /* One that goes with a role: "Vagabond picks 1 Character" */
 .choice-for, .restriction select { flex: 1; min-width: 0; min-height: 2.1rem; padding: .2rem .5rem; border-width: 2px; font-weight: 700; }
-/* A restriction, under what it's about: "excludes | Vagabond" */
-.restriction { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .4rem; }
-.restriction ~ .restriction { padding-top: .5rem; border-top: 1px dashed var(--line-soft); }
-.restriction > select { grid-column: 1; }
-.restriction > .restriction-kind { font-weight: 400; font-size: .85rem; background-color: transparent; border-color: var(--line-soft); }
-.restriction > .icon-btn { grid-column: 2; grid-row: 1; }
+/* A restriction, a line under what it's about: "excludes | Vagabond", "from | 3 players" */
+.restriction { display: grid; grid-template-columns: 4.6rem minmax(0, 18rem) auto; align-items: center; gap: .25rem .3rem; }
+.restriction > .restriction-kind { padding: .2rem 0; font-weight: 400; font-size: .82rem; background-color: transparent; border-color: transparent; }
+.restriction > .restriction-that { padding: .2rem 0 .2rem .35rem; font-size: .82rem; text-overflow: ellipsis; } /* (room for its name on a phone) */
+.restriction-from { display: flex; align-items: center; gap: .4rem; font-size: .88rem; }
+.restriction-from input { flex: none; width: 3.2rem; font-weight: 700; }
 /* The first free place on a list: a button, and once it's tapped a field as high as that */
 .add-row { max-width: 24rem; }
 .add-tile { width: 100%; min-height: 2.1rem; padding: .2rem .55rem; border: 2px dashed var(--line-soft); border-radius: 10px; background: none; font: inherit; font-size: .88rem; font-weight: 700; text-align: left; color: var(--blue); cursor: pointer; }
@@ -949,7 +950,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 /* Something on a list: its line is as high as any other. What goes with it is in a panel below that, all across the list, while you're at
    it; the ones after it stay beside it (dense). Its row itself isn't a box. */
 .exp-list:has(> .has-panel) { grid-auto-flow: dense; }
-.exp-list li:is(.has-panel, .points-row), #team-list > li:not(.add-row) { display: contents; }
+.exp-list li:is(.has-panel, .nobody-row, .joins-row), #team-list > li:not(.add-row) { display: contents; }
 .row-line { --name: 1.1rem; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .row-line:has(> .row-pic) { --name: 3.4rem; }
 .row-line > * { grid-row: 1; }
@@ -976,18 +977,13 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .panel-lines:empty { display: none; }
 @container (min-width: 34rem) { .panel-head b { display: inline; } }
 @container (min-width: 26rem) {
-  .panel-lines > .restriction { grid-template-columns: auto minmax(0, 18rem) auto; justify-content: start; }
-  .panel-lines > .restriction ~ .restriction { padding-top: 0; border-top: 0; }
-  .panel-lines > .restriction > :is(select, .icon-btn) { grid-row: 1; grid-column: auto; }
+  .restriction { grid-template-columns: 5.9rem minmax(0, 18rem) auto; gap: .25rem .4rem; }
+  .restriction > .restriction-kind { padding: .2rem .5rem; font-size: .85rem; border-color: var(--line-soft); }
+  .restriction > .restriction-that { padding: .2rem .5rem; font-size: inherit; }
 }
 .choice-pick > span { font-size: .82rem; color: var(--muted); }
 .choice-pick input[type="number"] { flex: none; width: 3rem; }
 .setup-choice:has(li[data-deck-of]) .setup-several { display: none; } /* one deck at a time */
-/* A way to win is a line on its list; in its panel "From 3 players", and what it means, beside each other when there's room */
-.way-sets { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1.4rem; }
-.way-sets > .setup-several { padding-left: 0; }
-.way-from { display: flex; align-items: center; gap: .4rem; font-size: .82rem; color: var(--muted); }
-.way-from input { flex: none; width: 3rem; font-weight: 700; }
 /* More than one to pick (hirelings): looks like the lists beside it, and unfolds to things to tap */
 .pick-many > summary { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem .75rem; border: 2px solid var(--ink); border-radius: 10px; background: #fff; list-style: none; font-weight: 400; cursor: pointer; }
 .pick-many > summary::-webkit-details-marker { display: none; }

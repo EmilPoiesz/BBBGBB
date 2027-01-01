@@ -444,52 +444,101 @@ const roleLabelOf = (game) => game?.roleLabel || 'Faction';
    { label: 'Hirelings', options, several: true }. By each player (playerChoices), everyone: { label: 'Player mat', options, each: true,
    pick: 1 }, or whoever plays one role: { label: 'Captains', options, for: 'Knaves of the Deepwood', pick: 3 }. That's noted with their
    result, all together: { role, picks: ['Thief', 'Ronin', 'Cheat'] }; which is from which choice, the names say (picksOf).
-   And the other ways to win than on points (waysOf), with what it means: { label: 'Dominance', options: ['Fox', …], win: {
-     players: 3                  from this many players
-     noPoints: true              you give up your points for it, so when it fails you're last
-     shares: true                you win along with someone else: a coalition
-   } }. That's noted with a result as well, whether or not it worked: { aim: { way: 'Dominance', picks: ['Fox'] } }, or
-   { way: 'Coalition', with: 'p-ben' }.
+   And the other ways to win than on points (waysOf): { label: 'Dominance', options: ['Fox', …], win: {} }, or what you pick for it is
+   another player, whose place you share: { label: 'Coalition', options: [], win: { shares: true } }. That's noted with a result as well,
+   whether or not it worked: { aim: { way: 'Dominance', picks: ['Fox'] } }, or { way: 'Coalition', with: 'p-ben' }.
    And the restrictions (restrictionsOf): something, how it goes with something else (RELATIONS), and that. One entry for each two: { label:
    'Not together', options: ['Vagabond', 'Knaves of the Deepwood'], apart: true }, or { label: 'Requires', options: ['Frog', 'Lilypad
-   Diaspora'], needs: true, of: ['Dominance', ''] }. Either can be anything above: of says which choice each is from, '' for a role (left out
-   when both are); a way to win itself is from its own ('Coalition', of 'Coalition'), and with a role that's about whoever goes for it
-   (whoCan): Coalition requires Vagabond. Nothing to pick: saving asks when it doesn't add up (againstRestrictions). */
-const choicesOf = (game) => game?.setup ?? [];
+   Diaspora'], needs: true, of: ['Dominance', ''] }; or from how many players it is: { label: 'From', options: ['Dominance'], from: 3, of:
+   ['Dominance'] }. Either can be anything above: of says which choice each is from, '' for a role (left out when both are); a way to win
+   itself is from its own ('Coalition', of 'Coalition'), and so are points (POINTS_WAYS). What one player could have both of is about each
+   player: Dominance excludes Vagabond (canGoFor), and Most points (noPointsBy). Nothing to pick: saving asks when it doesn't add up
+   (againstRestrictions). */
+/** Winning on points, as it's called among the ways to win (games.scores_points, and low_wins for the second). */
+const POINTS_WAYS = ['Most points', 'Fewest points'];
+const pointsWay = (game) => POINTS_WAYS[game?.lowWins ? 1 : 0];
 /** How two things can go together, by how that's saved: say, as it reads between the two; label, on the entry; both: it goes both ways.
- * (Another one: a line here, and what doesn't add up in againstRestrictions.) */
+ * (Another one: a line here, and what doesn't add up in againstRestrictions.) from is about one thing, with a number of players. */
 const RELATIONS = {
   apart: { say: 'excludes', label: 'Not together', both: true },
   needs: { say: 'requires', label: 'Requires' },
+  from: { say: 'from', label: 'From' },
 };
+/** One of those as it's saved. of: which choice each is from; what: how many players, for that one. */
+const restrictionEntry = (kind, options, of, what = true) => ({ label: RELATIONS[kind].label, options, [kind]: what, ...(of.some(Boolean) && { of }) });
+/** What there is to pick in a game, with the restrictions. A way to win used to say itself from how many players it is (win.players), that
+ * it takes your points (noPoints), who can go for it (for, not) and what an option of it needs (only): read as the restrictions those are
+ * now, until the game is saved again. */
+function choicesOf(game) {
+  const setup = game?.setup ?? [];
+  if (!setup.some((c) => c.win && Object.keys(c.win).some((k) => k !== 'shares'))) return setup;
+  const was = oldWays.get(setup);
+  if (was?.points === game.scoresPoints && was.low === game.lowWins) return was.choices;
+  const restrictions = setup.filter((c) => c.win).flatMap(({ label, win }) => {
+    const roles = (kind, one, list) => pickedIn(list).map((role) => restrictionEntry(kind, [one, role], [label, '']));
+    return [
+      ...(win.players > 1 ? [restrictionEntry('from', [label], [label], win.players)] : []),
+      ...(win.noPoints && !win.shares && game.scoresPoints ? [restrictionEntry('apart', [label, pointsWay(game)], [label, pointsWay(game)])] : []),
+      ...roles('apart', label, win.not),
+      ...roles('needs', label, win.for),
+      ...Object.entries(win.only ?? {}).flatMap(([o, list]) => roles('needs', o, list)),
+    ];
+  });
+  const first = setup.findIndex(isRestriction);
+  const at = first < 0 ? setup.length : first;
+  const now = (c) => (c.win ? { ...c, win: c.win.shares ? { shares: true } : {} } : c);
+  const choices = [...setup.slice(0, at).map(now), ...restrictions, ...setup.slice(at).map(now)];
+  oldWays.set(setup, { points: game.scoresPoints, low: game.lowWins, choices });
+  return choices;
+}
+const oldWays = new WeakMap(); // what that made of one, so it's only done once
 const relationOf = (c) => Object.keys(RELATIONS).find((kind) => c[kind]);
 const isRestriction = (c) => Boolean(relationOf(c));
-/** "Frog requires Lilypad Diaspora". */
-const restrictionText = (kind, [one, other]) => `${one} ${RELATIONS[kind].say} ${other}`;
+/** "Frog requires Lilypad Diaspora", "Dominance from 3 players". */
+const restrictionText = (kind, [one, other], players) => `${one} ${RELATIONS[kind].say} ${kind === 'from' ? plural(players || '…', 'player') : other}`;
 const byPlayer = (c) => Boolean(c?.for || c?.each);
 const setupOf = (game) => choicesOf(game).filter((c) => !byPlayer(c) && !c.win && !isRestriction(c));
 const waysOf = (game) => choicesOf(game).filter((c) => c.win);
-/** The restrictions, in their order: { kind: the relation, options: [one, other], of: [its choice, its choice] }. (In win: how a way to win
- * said who can go for it, for and not, and which role an option of it needs, only; until the game is saved again.) */
-const restrictionsOf = (game) => [
-  ...choicesOf(game).filter(isRestriction).map((c) => ({ kind: relationOf(c), options: c.options, of: c.of ?? ['', ''] })),
-  ...waysOf(game).flatMap(({ label, win }) => {
-    const says = (kind, one, roles) => pickedIn(roles).map((role) => ({ kind, options: [one, role], of: [label, ''] }));
-    return [...says('apart', label, win.not), ...says('needs', label, win.for), ...Object.entries(win.only ?? {}).flatMap(([o, roles]) => says('needs', o, roles))];
-  }),
-];
-/** Who can go for a way to win, by its restrictions with roles: not: the ones who can't; only: the ones who can, when it isn't anyone. */
-function whoCan(game, { label }) {
-  const about = restrictionsOf(game).flatMap(({ kind, options, of }) => {
-    const at = of.findIndex((x, i) => x === label && options[i] === label);
-    return at === 0 || (at > 0 && RELATIONS[kind].both) ? [{ kind, name: options[1 - at], role: !of[1 - at] }] : [];
+/** The restrictions, in their order: { kind: the relation, options: [one, other], of: [its choice, its choice], from: how many players }.
+ * Points by what they're called now: the fewest may win since. */
+const restrictionsOf = (game) =>
+  choicesOf(game).filter(isRestriction).map((c) => {
+    const of = c.of ?? c.options.map(() => '');
+    const now = (x, i) => (POINTS_WAYS.includes(of[i]) ? pointsWay(game) : x);
+    return { kind: relationOf(c), options: c.options.map(now), of: of.map(now), from: c.from };
   });
-  const needs = about.filter((x) => x.kind === 'needs');
-  return {
-    not: about.filter((x) => x.kind === 'apart' && x.role).map((x) => x.name),
-    only: needs.every((x) => x.role) ? needs.map((x) => x.name) : [], // (any of them will do: a map as well)
-  };
+/** One of the two, as it can be there in a recorded game: with a player, who(result), or for the whole game, there(setup). text, in words;
+ * list, the one it's on: any of the same list will do for what requires more of them. slot: what of a player's it is, when it's theirs
+ * (role: the only one who can have it; pick: how many they pick); way, points: among the ways to win; whole: a way to win itself. */
+function thingIn(game, name, of) {
+  if (POINTS_WAYS.includes(of)) return { text: 'points', list: ' ways', slot: ' points', points: true, who: (r) => r.score != null };
+  const c = of && choicesOf(game).find((x) => x.label === of && !isRestriction(x));
+  if (!c) return { text: name, list: '', slot: ' role', role: name, who: (r) => r.role === name };
+  const whole = name === of;
+  if (c.win) return { text: whole ? name : `${of} (${name})`, list: whole ? ' ways' : of, slot: ' way', way: true, whole, who: (r) => r.aim?.way === of && (whole || Boolean(r.aim.picks?.includes(name))) };
+  if (byPlayer(c)) return { text: c.for ? `${c.for} (${name})` : `${name} (${lowerFirst(c.label)})`, list: of, slot: of, role: c.for, pick: c.pick, who: (r) => playerChoices(game, r.role).includes(c) && Boolean(r.picks?.includes(name)) };
+  return { text: name, list: of, there: (setup) => pickedIn(setup?.[of]).includes(name) };
 }
+/** Could one player have both? A faction and a player mat, a faction and a way to win. Then what's between them is about each player. Two
+ * factions, or a map and a faction: that's about the whole game. */
+const oneCanHaveBoth = (a, b) => Boolean(a.slot && b.slot) && (a.slot === b.slot ? a.pick > 1 : !(a.role && b.role && a.role !== b.role));
+/** Can someone go for a way to win? me: { role, picks }, as far as it's noted; players: how many there are. Not with what it excludes, or
+ * with another role than it requires. */
+function canGoFor(game, { label }, me, players) {
+  const about = restrictionsOf(game).flatMap(({ kind, options, of, from }) => {
+    const at = of.findIndex((x, i) => x === label && options[i] === label);
+    return at === 0 || (at > 0 && RELATIONS[kind].both) ? [{ kind, from, other: kind !== 'from' && thingIn(game, options[1 - at], of[1 - at]) }] : [];
+  });
+  const roles = about.filter((x) => x.kind === 'needs' && x.other.slot === ' role');
+  return !about.some((x) => (x.kind === 'from' && players < x.from) || (x.kind === 'apart' && x.other.who?.(me))) && (!me.role || !roles.length || roles.some((x) => x.other.who(me)));
+}
+/** What keeps someone from having points, by the restrictions: what they went for or play, or something in the setup, for everyone. */
+const noPointsBy = (game, result, setup) =>
+  restrictionsOf(game).flatMap(({ kind, options, of }) => {
+    const at = kind === 'apart' ? of.findIndex((x) => POINTS_WAYS.includes(x)) : -1;
+    const other = at >= 0 && thingIn(game, options[1 - at], of[1 - at]);
+    return other && (other.who ? other.who(result) : other.there(setup)) ? [other] : [];
+  });
 /** What someone with this role picks: what goes with it, then what every player does. */
 const playerChoices = (game, role) => [...choicesOf(game).filter((c) => c.for && c.for === role), ...choicesOf(game).filter((c) => c.each)];
 /** What of someone's picks is for this choice. (Nobody can pick something of the same name from two of them: see readSetup.) */
@@ -591,7 +640,7 @@ const ruleChips = (g) =>
   [
     sidesOf(g) ? esc(sidesOf(g).join(' vs ')) : inTeams(g) ? 'In teams' : '',
     g.winnerOnly ? 'Just who won' : '',
-    g.canLose ? 'Nobody may win' : '',
+    g.canLose ? 'The game can beat you all' : '',
     g.lowWins ? 'Fewest points win' : '',
   ].filter(Boolean);
 // Solo: one player against the game, in a game that can be played alone (min players 1). It's recorded like a
@@ -2584,8 +2633,8 @@ const draftCanLose = () => !draftIsCoop() && (gameById(draft.gameId)?.canLose ==
 const draftNobodyWon = () => draftCanLose() && draft.nobodyWon;
 /** Does this game score points? It says so on the game. (An edited one that had them keeps them.) */
 const draftHasPoints = () => gameById(draft.gameId)?.scoresPoints === true || Boolean(state.editingRecord?.hadPoints && draft.gameId === state.editingRecord.gameId);
-/** Then there's a box for everyone's, to fill in or not. (Co-op games have their team score.) */
-const draftPoints = () => draftHasPoints() && !draftIsCoop();
+/** Then there's a box for everyone's, to fill in or not. (Co-op games have their team score; and something in the setup may exclude them.) */
+const draftPoints = () => draftHasPoints() && !draftIsCoop() && !noPointsBy(sharedGame(draft.gameId), {}, draftSetup()).length;
 /** Is the winner ticked, rather than everyone's place? When only who won is noted, and with two teams: the other one is 2nd then. */
 const draftPicksWinner = () => draftWinnerOnly() || teamLetters().length === 2;
 /** Who the points and places are for: the players, or in a team game the teams with someone in them. */
@@ -2606,18 +2655,17 @@ const placesOnPoints = () => placesFromPoints(draftIds(), draftScores(), {}, low
 /** The ones this player could go for. While their role isn't noted, the ones for a role are there too. */
 function draftWays(pid) {
   if (draftIsCoop() || draftInTeams() || draftNobodyWon()) return [];
-  const { role } = draftRole(pid);
+  const me = draftRole(pid);
   const game = sharedGame(draft.gameId);
-  return waysOf(game).filter((c) => {
-    if (draftPlaying().length < (c.win.players ?? 0)) return false;
-    const { not, only } = whoCan(game, c);
-    if (role && (not.includes(role) || (only.length && !only.includes(role)))) return false;
-    return !c.options.length || draft.aims[pid]?.way === c.label || wayOptions(c).length > 0; // (all of it from expansions that aren't here)
-  });
+  return waysOf(game).filter(
+    (c) => canGoFor(game, c, me, draftPlaying().length) && (!c.options.length || draft.aims[pid]?.way === c.label || wayOptions(c).length > 0) // (all of it from expansions that aren't here)
+  );
 }
 const wayOf = (pid) => draftWays(pid).find((c) => c.label === draft.aims[pid]?.way);
-/** Did they give up their points for it? Then there's no box for them. */
-const gaveUpPoints = (pid) => Boolean(wayOf(pid)?.win.noPoints);
+/** What keeps them from having points: Dominance excludes them. */
+const draftNoPoints = (pid) => noPointsBy(sharedGame(draft.gameId), { ...draftRole(pid), aim: draftAim(pid) }, draftSetup());
+/** Then there's no box for theirs; nor when they joined another player, whose place it is. */
+const gaveUpPoints = (pid) => Boolean(wayOf(pid)?.win.shares) || draftNoPoints(pid).length > 0;
 /** What it can be: the Fox, Mouse… of dominance, and what an expansion that's here adds (the Frog, with Homeland). Whatever roles are
  * noted so far: they may come later, so that's only looked at when it's saved (againstRestrictions). */
 function wayOptions(c) {
@@ -2630,56 +2678,59 @@ function wayOptions(c) {
   });
 }
 /** What doesn't add up by the game's restrictions, a line each: two that can't be in the same game ("Ada is noted as Marquise de Cat and
- * Forest Patrol is in play, but …"), and one without what it requires ("Ben won with Dominance (Frog), but nobody is noted as Lilypad
- * Diaspora": any of them will do, when there are more). A way to win itself, with a role, is about whoever goes for it: who can't isn't
- * offered it (draftWays), and who isn't noted as who it's for is asked about. Where the game doesn't say what an expansion's way to win
- * requires, that's any role from the same expansion. */
+ * Forest Patrol is in play, but …"), or with the same player; one without what it requires ("Ben won with Dominance (Frog), but nobody is
+ * noted as Lilypad Diaspora": any of them will do when there are more on the same list, and one from each of two lists); and one with too
+ * few players. What a way to win itself requires of a player is about whoever goes for it. Where the game doesn't say what an expansion's
+ * way to win requires, that's any role from the same expansion. */
 function againstRestrictions(game, results, setup) {
-  const are = (names, what) => `${joinNames(names)} ${names.length > 1 ? 'are' : 'is'} ${what}`;
-  /** One of the two, in words: whose it is (who), or for the whole game, whether it's there. */
-  const thing = (name, of) => {
-    const c = of && choicesOf(game).find((x) => x.label === of && !isRestriction(x));
-    if (!c) return { text: name, role: true, who: (r) => r.role === name };
-    if (c.win) return { text: name === of ? name : `${of} (${name})`, way: true, whole: name === of, who: (r) => r.aim?.way === of && (name === of || r.aim.picks?.includes(name)) };
-    if (byPlayer(c)) return { text: c.for ? `${c.for} (${name})` : `${name} (${lowerFirst(c.label)})`, who: (r) => playerChoices(game, r.role).includes(c) && r.picks?.includes(name) };
-    return { text: name, there: pickedIn(setup[of]).includes(name) };
-  };
   /** That it was there; '' when it isn't noted. those: whose it is. */
-  const said = ({ text, way, who, there }, those = who && results.filter(who)) => {
-    if (!who) return there ? are([text], 'in play') : '';
+  const said = (x, those = x.who && results.filter(x.who)) => {
+    if (!x.who) return x.there(setup) ? `${x.text} is in play` : '';
     if (!those.length) return '';
-    const names = those.map((r) => playerName(r.playerId));
-    return way ? `${joinNames(names)} ${those.every((r) => r.rank === 1) ? 'won with' : 'went for'} ${text}` : are(names, `noted as ${text}`);
+    const names = joinNames(those.map((r) => playerName(r.playerId)));
+    const many = those.length > 1;
+    if (x.points) return `${names} ${many ? 'have' : 'has'} points`;
+    return x.way ? `${names} ${those.every((r) => r.rank === 1) ? 'won with' : 'went for'} ${x.text}` : `${names} ${many ? 'are' : 'is'} noted as ${x.text}`;
   };
-  const any = (list) => list.map((x) => x.text).join(' or ');
-  /** That none of them were. */
+  /** That none of them was: they're from the same list. */
   const unsaid = (things) => {
-    const [people, ways, rest] = [things.filter((x) => x.who && !x.way), things.filter((x) => x.way), things.filter((x) => !x.who)];
-    return [people.length && `nobody is noted as ${any(people)}`, ways.length && `nobody went for ${any(ways)}`, rest.length && `${any(rest)} isn’t noted`].filter(Boolean).join(' and ');
+    const any = things.map((x) => x.text).join(' or ');
+    const [{ who, points }] = things;
+    if (points && things.length === 1) return 'nobody has points';
+    return !who ? `${any} isn’t noted` : things.some((x) => x.way || x.points) ? `nobody went for ${any}` : `nobody is noted as ${any}`;
   };
-  const all = restrictionsOf(game).map(({ kind, options, of }) => ({ kind, about: JSON.stringify([options[0], of[0]]), two: options.map((name, i) => thing(name, of[i])) }));
-  const together = all.filter(({ kind, two }) => kind === 'apart' && !(two.some((x) => x.whole) && two.some((x) => x.role))).flatMap(({ two }) => {
-    const there = two.map((x) => said(x));
-    return there.every(Boolean) ? [`${there.join(' and ')}, but those can’t be in the same game.`] : [];
+  const all = restrictionsOf(game).map((r) => ({ ...r, two: r.options.map((name, i) => thingIn(game, name, r.of[i])) }));
+  const some = (kind) => all.filter((x) => x.kind === kind);
+  const together = some('apart').flatMap(({ two: [a, b] }) => {
+    if (!oneCanHaveBoth(a, b)) return said(a) && said(b) ? [`${said(a)} and ${said(b)}, but those can’t be in the same game.`] : [];
+    return results.filter((r) => a.who(r) && b.who(r)).map((r) => {
+      const noted = ![a, b].some((x) => x.way || x.points);
+      const [way, other] = a.way || a.points ? [a, b] : [b, a]; // "went for … and is noted as …"
+      return `${noted ? `${said(a, [r])} and ${b.text}` : `${said(way, [r])} and ${said(other, [r]).slice(playerName(r.playerId).length + 1)}`}, but those can’t go together.`;
+    });
   });
-  const needs = new Map(); // what it's about → those
-  for (const r of all.filter((x) => x.kind === 'needs')) needs.set(r.about, [...(needs.get(r.about) ?? []), r.two]);
+  const needs = new Map(); // what it's about, and the list of what it requires → those
+  for (const { options, of, two } of some('needs')) {
+    const key = JSON.stringify([options[0], of[0], two[1].list]);
+    needs.set(key, [...(needs.get(key) ?? []), two]);
+  }
   const without = [...needs.values()].flatMap((list) => {
     const [one] = list[0];
     const others = list.map(([, other]) => other);
-    const own = one.whole ? others.filter((x) => x.role) : []; // for whoever goes for it
-    const rest = others.filter((x) => !own.includes(x));
-    if (rest.some((x) => said(x))) return [];
-    const those = one.who && results.filter((r) => one.who(r) && !own.some((x) => x.who(r)));
+    const own = one.whole && others.every((x) => x.slot && !x.way && !x.points); // for whoever goes for it
+    if (!own && others.some((x) => said(x))) return [];
+    const those = one.who && results.filter((r) => one.who(r) && !(own && others.some((x) => x.who(r))));
     const there = said(one, those);
-    return there ? [`${there}, but ${[own.length && `${those.length > 1 ? 'aren’t' : 'isn’t'} noted as ${any(own)}`, unsaid(rest)].filter(Boolean).join(' and ')}.`] : [];
+    return there ? [`${there}, but ${own ? `${those.length > 1 ? 'aren’t' : 'isn’t'} noted as ${others.map((x) => x.text).join(' or ')}` : unsaid(others)}.`] : [];
   });
+  const few = some('from').flatMap(({ from, two: [one] }) => (results.length < from && said(one) ? [`${said(one)}, but that’s from ${plural(from, 'player')}.`] : []));
+  const asked = (o, way) => some('needs').some((x) => x.options[0] === o && x.of[0] === way);
   const alone = results.flatMap(({ playerId, rank, aim }) => {
-    const boxes = (aim?.picks ?? []).flatMap((o) => (needs.has(JSON.stringify([o, aim.way])) ? [] : optionBoxes(game, aim.way, o))).filter((b) => b.roles?.length);
+    const boxes = (aim?.picks ?? []).flatMap((o) => (asked(o, aim.way) ? [] : optionBoxes(game, aim.way, o))).filter((b) => b.roles?.length);
     if (!boxes.length || results.some((r) => boxes.some((b) => b.roles.includes(r.role)))) return [];
     return [`${playerName(playerId)} ${rank === 1 ? 'won with' : 'went for'} ${aimText(aim)}, but nobody is noted with any ${roleLabelOf(game).toLowerCase()} from ${boxes.map((b) => b.name).join(' or ')}.`];
   });
-  return [...together, ...without, ...alone];
+  return [...together, ...without, ...few, ...alone];
 }
 /** Who they can be in it with: not someone who's in one themselves, or in one with somebody else. */
 function wayPartners(pid) {
@@ -2695,14 +2746,13 @@ function draftAim(pid) {
   const picks = wayOptions(c).filter((o) => aim.picks?.includes(o)).slice(0, 1);
   return { way: c.label, ...(picks.length && { picks }), ...(c.win.shares && wayPartners(pid).includes(aim.with) && { with: aim.with }) };
 }
-/** Whose place doesn't come from points of their own (see placesFromPoints): `last`, they gave them up; `along`, they share
+/** Whose place doesn't come from points of their own (see placesFromPoints): `last`, they can't have any; `along`, they share
  * someone else's. */
 function draftAside() {
-  const scores = draftScores();
-  const ids = draftPlaying().map((p) => p.id).filter((id) => wayOf(id));
+  const ids = draftPlaying().map((p) => p.id);
   return {
-    last: ids.filter((id) => wayOf(id).win.noPoints && !wayOf(id).win.shares && scores[id] == null),
-    along: Object.fromEntries(ids.map((id) => [id, draftAim(id).with]).filter(([, other]) => other)),
+    last: ids.filter((id) => !wayOf(id)?.win.shares && draftNoPoints(id).length),
+    along: Object.fromEntries(ids.map((id) => [id, draftAim(id)?.with]).filter(([, other]) => other)),
   };
 }
 /** Everyone (or every team) that won, as the form stands. */
@@ -2831,7 +2881,10 @@ function checkPlaces() {
     return { results: results.sort((a, b) => a.rank - b.rank) };
   }
   const missing = playing.filter((p) => !draft.places[p.id]);
-  if (missing.length) return { waiting: true, problem: draftPoints() ? `Type the points of ${joinNames(missing.map((p) => p.name))}, or pick a place.` : `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
+  if (missing.length) {
+    const points = draftPoints() ? missing.filter((p) => !gaveUpPoints(p.id)) : [];
+    return { waiting: true, problem: points.length ? `Type the points of ${joinNames(points.map((p) => p.name))}, or pick a place.` : `Pick a place for ${joinNames(missing.map((p) => p.name))}.` };
+  }
   const entries = playing.map((p) => ({ playerId: p.id, rank: draft.places[p.id] }));
   const problem = placesProblem(entries, playerName);
   return { problem, results: problem ? null : resultsFromPlaces(entries) };
@@ -3058,6 +3111,7 @@ function renderRecord(root) {
         pickedTile(t);
       }
       renderNeededBoxes();
+      aimsChanged(); // it may keep them from something
       return;
     }
     if (t.type !== 'radio') return;
@@ -4119,7 +4173,7 @@ function recordedPoints(game) {
   const low = gameById(game.gameId)?.lowWins === true;
   const ways = new Map(waysOf(sharedGame(game.gameId)).map((c) => [c.label, c.win]));
   const aside = {
-    last: game.results.filter((r) => r.aim && r.score == null && ways.get(r.aim.way)?.noPoints && !ways.get(r.aim.way).shares).map((r) => r.playerId),
+    last: game.results.filter((r) => r.score == null && !ways.get(r.aim?.way)?.shares && noPointsBy(sharedGame(game.gameId), r, game.setup).length).map((r) => r.playerId),
     along: Object.fromEntries(game.results.filter((r) => r.aim?.with && ways.has(r.aim.way)).map((r) => [r.playerId, r.aim.with])),
   };
   const best = placesFromPoints(ids, scores, {}, low, aside);
@@ -5439,28 +5493,44 @@ function updateSectionCounts() {
 
 /* ---------- How it's played and won, in the form ----------
    Only what applies is there (css: .teams-only, .not-coop, .coop-only); the rest stays as it was, and is saved like that. Points are a way to
-   win like the others: a line on that list, with nothing to set. The others are setup choices marked with `win` (see addSetupChoice). */
+   win like the others: a line on that list, with its restrictions. So is that nobody may win: then it's the game that does. The others are
+   setup choices marked with `win` (see addSetupChoice). */
 let formTeamSize; // what was saved for that when the form opened: it stays as it is
 const against = () => $('#game-form').elements.against.value; // 'all' (everyone for themselves), 'teams' or 'game'
 const pointsRow = () => $('#way-list .points-row');
-const POINTS_WAYS = ['Most points', 'Fewest points'];
+const nobodyRow = () => $('#way-list .nobody-row');
+const GAME_WINS = 'The game beats you all';
+const POINTS_ROW = 'points'; // its data-row
+/** A line with a name that's set. */
+const setLineHTML = (name, action, label) =>
+  `<div class="row-line"><input value="${name}" readonly aria-label="${label}"><button type="button" class="icon-btn" data-action="${action}" aria-label="Remove ${name}">✕</button></div>`;
 /** low: the fewest win; null: it isn't won on points. */
 function setPointsWay(low) {
   pointsRow()?.remove();
   if (low === null) return;
-  const name = POINTS_WAYS[low ? 1 : 0];
-  $('#way-list').insertAdjacentHTML('afterbegin', `<li class="points-row" ${low ? 'data-low' : ''}><div class="row-line"><input value="${name}" readonly tabindex="-1" aria-label="Way to win">
-    <button type="button" class="icon-btn" data-action="remove-points" aria-label="Remove ${name}">✕</button></div></li>`);
+  $('#way-list').insertAdjacentHTML('afterbegin', `<li class="points-row has-panel" data-row="${POINTS_ROW}" ${low ? 'data-low' : ''}>${setLineHTML(POINTS_WAYS[low ? 1 : 0], 'remove-points', 'Way to win')}${rowPanelHTML(POINTS_ROW, false)}</li>`);
+}
+/** The game can beat everyone (canLose): the last line. */
+function setNobodyWay(on) {
+  nobodyRow()?.remove();
+  if (on) $('#way-list > .add-row').insertAdjacentHTML('beforebegin', `<li class="nobody-row">${setLineHTML(GAME_WINS, 'remove-nobody', 'How it can end')}</li>`);
+}
+/** What you pick for a way to win is another player, whose place you share: a line on its list. */
+const joinsRow = (div) => div.querySelector('.joins-row');
+function setJoins(div) {
+  if (!joinsRow(div)) div.querySelector('.setup-options').insertAdjacentHTML('afterbegin', `<li class="joins-row">${setLineHTML('Joins another player', 'remove-joins', 'What they do')}</li>`);
 }
 function howFollow() {
   const { elements } = $('#game-form');
-  const [teams, points] = [against() === 'teams', Boolean(pointsRow())];
+  const [teams, points, nobody] = [against() === 'teams', Boolean(pointsRow()), Boolean(nobodyRow())];
   elements.teamScore.value = points ? 'yes' : '';
   $('#noted-places').textContent = teams ? 'Every team’s place' : 'Everyone’s place';
-  $('#way-list .on-points').hidden = points;
+  for (const el of document.querySelectorAll('#way-taps button')) el.hidden = el.dataset.action === 'way-points' ? points : nobody;
+  $('#way-taps').hidden = points && nobody;
+  for (const div of document.querySelectorAll('.way-choice')) div.querySelector('.taps').hidden = Boolean(joinsRow(div)) || optionsOf(div).length > 0;
   $('#way-new').placeholder = points ? 'E.g. Dominance' : 'Or another way: its name';
   // For a team there's only points to win on, so far.
-  $('#way-list > .add-row').hidden = teams && points;
+  $('#way-list > .add-row').hidden = teams && points && nobody;
   for (const el of document.querySelectorAll('#way-new, #way-new + .btn')) el.hidden = teams;
 }
 $('#game-form').addEventListener('change', (e) => {
@@ -5468,7 +5538,7 @@ $('#game-form').addEventListener('change', (e) => {
   if (['teamScore', 'against'].includes(e.target.name)) formTouched();
 });
 // Tapping one of those leaves the field beside them as it is: what's empty closes when you leave it, and they'd be gone before the tap is over.
-$('#way-list').addEventListener('mousedown', (e) => e.target.closest('[data-action="way-points"]') && e.preventDefault());
+$('#way-list').addEventListener('mousedown', (e) => e.target.closest('.taps button') && e.preventDefault());
 
 const formTouched = () => {
   howFollow();
@@ -5737,12 +5807,12 @@ function addListRow(editor, name, original = '', box = '') {
   return li;
 }
 /** On a list, after the others and before the place to add one. */
-const placeRow = (list, li) => list.insertBefore(li, list.querySelector(':scope > .add-row'));
+const placeRow = (list, li) => list.insertBefore(li, list.querySelector(':scope > :is(.nobody-row, .add-row)'));
 /** "+ Add a faction" is in the first free place on its list, and in the one under each expansion's name: there it's for that one. Tapped,
  * there's a field to type in there instead, for as long as you're adding. */
 function openAdd(input) {
   input.parentElement.hidden = false;
-  const first = input.parentElement.querySelector('.on-points:not([hidden]) button') ?? input; // (points to tap, most of the time: no keyboard over them)
+  const first = input.parentElement.querySelector(`.taps [data-action="${input.hidden ? 'way-nobody' : 'way-points'}"]:not([hidden])`) ?? input; // (points to tap, most of the time: no keyboard over them)
   first.focus();
   return first;
 }
@@ -5758,6 +5828,7 @@ function addRowFor(list, box) {
   li.dataset.box = box;
   input.removeAttribute('id');
   input.classList.remove('setup-new');
+  li.querySelector('.taps')?.remove();
   input.value = '';
   closeAdd(input);
   return li;
@@ -5933,7 +6004,8 @@ function addFromInput(editor) {
     return toast(`${name} is already on the list${from ? `: it comes with ${from}` : ''}.`, 'error');
   }
   const onPoints = list.id === 'way-list' ? POINTS_WAYS.findIndex((x) => sameName(x, name)) : -1;
-  if (onPoints >= 0) return winOnPoints(onPoints === 1);
+  if (onPoints >= 0) return tappedWay(() => setPointsWay(onPoints === 1));
+  if (list.id === 'way-list' && sameName(GAME_WINS, name)) return tappedWay(() => setNobodyWay(true));
   const li = there ?? (list.id === 'way-list' ? addSetupChoice({ label: name, win: {} }, undefined, '') : addListRow(editor, name, '', box ?? homeOf(list)));
   if (there) comesWith(li, box);
   if (['role-list', 'way-list'].includes(list.id)) rowAtHand = li.dataset.row; // with what can go with it (the options you add go on in one go)
@@ -5943,13 +6015,13 @@ function addFromInput(editor) {
   formTouched();
 }
 
-/** Most or fewest points: on the list, and that's all there is to it. */
-function winOnPoints(low) {
-  setPointsWay(low);
+/** Most or fewest points, or that the game can win: on the list, and that's all there is to it. */
+function tappedWay(set) {
+  set();
   $('#way-new').value = '';
   closeAdd($('#way-new'));
   formTouched();
-  $('#way-list .add-tile').focus({ preventScroll: true });
+  $('#way-list > .add-row .add-tile').focus({ preventScroll: true });
 }
 /** A list's names, the first duplicate (if any), and which existing names were renamed. */
 function readList(editor) {
@@ -5966,8 +6038,8 @@ function readList(editor) {
    It's where one is that says who picks it: under Game setup once for the whole game, under Player roles every player (`each`), and under
    one role on that list whoever plays it (`for`: its name; see choicesOf). What only comes with expansions is there as well, under their
    names, and on them (see choicesFollow).
-   A way to win (`win`) is a line on that list, with the rest in its panel, like a role's: from how many players, what it means, which ones
-   there are, and its restrictions. */
+   A way to win (`win`) is a line on that list, with the rest in its panel, like a role's: which ones there are, or that you join another
+   player, and its restrictions. */
 let choiceCount = 0;
 /** was: what it was called when the form opened ('' for a new one). */
 function addSetupChoice({ label = '', options = [], several = false, for: role, each = false, pick = 1, win } = {}, boxOf = () => '', was = label) {
@@ -5980,11 +6052,7 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
   const name = (say, example) => `<input class="setup-label" value="${esc(label)}" placeholder="${example}" maxlength="30" autocomplete="off" aria-label="${say}">`;
   const remove = `<button type="button" class="icon-btn" data-action="remove-setup-choice" aria-label="Remove ${esc(label) || 'this choice'}">✕</button>`;
   const head = win
-    ? `<div class="way-sets">
-      <label class="way-from"><span>From</span><input type="number" class="way-players" min="1" max="30" value="${esc(win.players ?? '')}" placeholder="2" inputmode="numeric" aria-label="From how many players"><span>players</span></label>
-      <label class="setup-several"><input type="checkbox" class="way-points" ${win.noPoints ? 'checked' : ''}><span>They give up their points for it</span></label>
-      <label class="setup-several"><input type="checkbox" class="way-shares" ${win.shares ? 'checked' : ''}><span>They win along with someone else</span></label>
-    </div>`
+    ? ''
     : forRole
       ? `<div class="setup-head choice-who"><select class="choice-for" aria-label="Who picks it"></select></div>
     <div class="setup-head choice-pick"><span>picks</span><input type="number" min="1" max="20" value="${Number(pick) || 1}" inputmode="numeric" aria-label="How many">${name('What they pick', `What? E.g. ${each ? 'Player mat' : 'Character'}`)}${remove}</div>`
@@ -5996,6 +6064,7 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
       <li class="add-row">
         <button type="button" class="add-tile" data-action="add-open">+ Add an option</button>
         <div class="inline-add" hidden>
+          ${win ? '<div class="owner-options taps"><button type="button" class="owner-opt" data-action="way-joins">Joins another player</button></div>' : ''}
           <input class="setup-new list-new" placeholder="E.g. ${win ? 'Fox' : each ? 'Industrial' : forRole ? 'Thief' : 'Autumn'}" maxlength="60" autocomplete="off" aria-label="New option">
           <button type="button" class="btn small" data-action="add-to-list">Add</button>
         </div>
@@ -6006,6 +6075,7 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
     div.dataset.row = wayRow(div);
     div.innerHTML = `<div class="row-line">${name('Way to win', '')}${remove}</div>${rowPanelHTML(wayRow(div), false, inside)}`;
     placeRow($('#way-list'), div);
+    if (win.shares) setJoins(div);
   } else {
     div.innerHTML = inside;
     $(forRole ? '#role-picks' : '#setup-list').append(div);
@@ -6080,7 +6150,8 @@ function marksFollow(lines) {
   for (const li of document.querySelectorAll('#game-form .has-panel')) {
     const row = rowIdOf(li);
     const limits = linesOf(row, lines).length;
-    const there = [...(li.win ? waySays(li) : []), ...cards.filter((div) => div.querySelector('.choice-for').value === row).map(picksText), ...(limits ? [plural(limits, 'restriction')] : [])];
+    const options = li.win ? optionsOf(li).filter(nameInRow).length : 0;
+    const there = [...(li.win && joinsRow(li) ? ['joins another player'] : []), ...(options ? [plural(options, 'option')] : []), ...cards.filter((div) => div.querySelector('.choice-for').value === row).map(picksText), ...(limits ? [plural(limits, 'restriction')] : [])];
     let mark = li.querySelector(':scope > .row-line > .row-has');
     if (!there.length) {
       mark?.remove();
@@ -6096,12 +6167,6 @@ function marksFollow(lines) {
     mark.setAttribute('aria-expanded', !li.querySelector('.row-panel').hidden);
   }
 }
-/** What's set on a way to win: "from 3 players, without their points, 5 options". */
-function waySays(li) {
-  const { players, noPoints, shares } = readWay(li);
-  const n = optionsOf(li).filter(nameInRow).length;
-  return [players && `from ${plural(players, 'player')}`, noPoints && 'without their points', shares && 'along with someone', n && plural(n, 'option')].filter(Boolean);
-}
 /** What a card has a player pick: "picks 1 of 12 characters". */
 function picksText(div) {
   const what = oneOf(div.querySelector('.setup-label').value.trim());
@@ -6112,27 +6177,23 @@ function picksText(div) {
 /** The restrictions on one thing (its row), with which of the two it is (at): what something else requires isn't. */
 const linesOf = (row, lines) =>
   lines.map((line) => ({ ...line, at: line.two.findIndex((x) => x && x.row === row) })).filter(({ at, kind }) => at === 0 || (at > 0 && RELATIONS[kind].both));
-/** Is there something else this could go with, or not? */
-const canRestrict = (one, rows) => rows.some((x) => x.name && canMeet(one, x));
-/** The restrictions in the panels that are open (and on a deck), and whether there's one to add. Nothing there, and nothing to add or set:
- * no panel. */
-function panelLinesFollow(rows, lines) {
+/** The restrictions in the panels that are open (and on a deck). */
+function panelLinesFollow(lines) {
   for (const el of document.querySelectorAll('#game-form .panel-lines')) {
     const { of } = el.dataset;
     const panel = el.closest('.row-panel');
     const there = panel?.hidden ? [] : linesOf(of, lines);
     const html = there.map(({ div, kind, at }) => `<div class="restriction">${restrictionHTML(kind, div.dataset.choice, at ? ENDS.toReversed() : ENDS, false)}</div>`).join('');
-    if (panel && !panel.hidden) {
-      const one = rows.find((x) => x.row === of);
-      const link = panel.querySelector('[data-action="row-restriction"]');
-      link.hidden = !one || !canRestrict(one, rows);
-      panel.hidden = link.hidden && !html && !panel.querySelector('[data-action="role-pick"], :scope > .way-sets');
+    if ((el.dataset.shown ?? '') !== html) {
+      const all = () => [...el.querySelectorAll('select, input, button')];
+      const at = all().indexOf(document.activeElement);
+      el.innerHTML = el.dataset.shown = html;
+      all()[at]?.focus();
     }
-    if ((el.dataset.shown ?? '') === html) continue;
-    const all = () => [...el.querySelectorAll('select, button')];
-    const at = all().indexOf(document.activeElement);
-    el.innerHTML = el.dataset.shown = html;
-    all()[at]?.focus();
+    for (const x of el.querySelectorAll('.restriction-players')) {
+      const { value } = choiceField(x.dataset.choice, 'players');
+      if (x.value !== value) x.value = value;
+    }
   }
 }
 /** The options of the choices on a list, the same way; of: which choice's, choice: its card, is: what they are ("map"), single: just one of
@@ -6147,29 +6208,38 @@ const optionRows = (list) =>
   });
 
 /* Restrictions: each a line that reads as one, something | how it goes with | something else: "Knaves of the Deepwood | excludes |
-   Vagabond", "Frog | requires | Lilypad Diaspora". Either can be anything there is in a game. They're under what they're about
+   Vagabond", "Frog | requires | Lilypad Diaspora"; or from how many players it is: "Dominance | from | 3 players". Either can be anything
+   there is in a game. They're under what they're about
    (panelLinesFollow): both of two that exclude each other, and just the one that requires something. Each of those lines stands for the
    one in #restriction-list, which is never shown: those are the ones that count. */
 const roleWord = () => ($('#role-label').value.trim() || 'Faction').toLowerCase();
 const WHO_PICKS = { rows: roleRows, ask: () => 'Who picks it?', first: '<option value="each">Every player</option>' };
 const ENDS = ['this', 'that'];
-/** Everything a restriction can be about: the roles, what's in the setup (maps, hirelings, decks), the ways to win, and what goes with a role. */
-const entityRows = () => [...roleRows().map((x) => ({ ...x, of: '', is: '' })), ...['#setup-list', '#way-list', '#roles-section'].flatMap(optionRows)];
+/** Everything a restriction can be about: points, the roles, what's in the setup (maps, hirelings, decks), the other ways to win, and what
+ * goes with a role. */
+const entityRows = () => [...pointsEntity(), ...roleRows().map((x) => ({ ...x, of: '', is: '' })), ...['#setup-list', '#way-list', '#roles-section'].flatMap(optionRows)];
+function pointsEntity() {
+  const name = pointsRow()?.querySelector('input').value;
+  return name ? [{ row: POINTS_ROW, name, box: '', of: name, is: '' }] : [];
+}
 /** Is there anything to say about these two? Not when it's one or the other already (two maps), or one is part of the other. */
 const canMeet = (a, b) => a.row !== b.row && !(a.choice && a.choice === b.choice && (a.single || a.whole || b.whole));
-/** The three lists. ends: which of the two comes first. whole: with that one; under what it's about that's clear. */
+/** The three lists, or a number of players for the last. ends: which of the two comes first. whole: all there is, as it counts; under what
+ * it's about that's clear. */
 function restrictionHTML(kind, choice, ends = ENDS, whole = true) {
   const list = (what, field, say, options = '') => `<select class="restriction-${what}" data-choice="${choice}" data-choice-field="${field}" aria-label="${say}">${options}</select>`;
   const relations = Object.entries(RELATIONS).map(([key, { say }]) => `<option value="${key}" ${key === kind ? 'selected' : ''}>${say}</option>`).join('');
-  return `${whole ? list('this', ends[0], 'Which one') : ''}${list('kind', 'kind', 'How they go together', relations)}${list('that', ends[1], 'Which other one')}<button type="button" class="icon-btn" data-action="remove-restriction" data-choice="${choice}" aria-label="Remove this restriction">✕</button>`;
+  const players = `<label class="restriction-from"><input type="number" class="restriction-players" data-choice="${choice}" data-choice-field="players" min="2" max="30" inputmode="numeric" aria-label="From how many players"><span>players</span></label>`;
+  return `${whole ? list('this', ends[0], 'Which one') : ''}${list('kind', 'kind', 'How they go together', relations)}${whole || kind !== 'from' ? list('that', ends[1], 'Which other one') : ''}${whole || kind === 'from' ? players : ''}<button type="button" class="icon-btn" data-action="remove-restriction" data-choice="${choice}" aria-label="Remove this restriction">✕</button>`;
 }
-/** Another line. two: the rows it's about, as far as that's known. */
-function addRestriction(kind, two = []) {
+/** Another line. two: the rows it's about, as far as that's known; players: from how many, for that kind. */
+function addRestriction(kind, two = [], players = '') {
   const div = document.createElement('div');
   div.className = 'restriction';
   div.dataset.choice = String(++choiceCount);
   div.innerHTML = restrictionHTML(kind, div.dataset.choice);
   ENDS.forEach((end, i) => chooseRow(div.querySelector(`.restriction-${end}`), two[i] ?? ''));
+  div.querySelector('.restriction-players').value = players;
   $('#restriction-list').append(div);
   return div;
 }
@@ -6178,24 +6248,28 @@ function chooseRow(select, row) {
   select.innerHTML = `<option value="${esc(row)}"></option>`;
   select.dataset.shown = '';
 }
-/** The lines there are, as { div, kind, two: [the row, or undefined, twice] }. */
+/** The lines there are, as { div, kind, two: [the row, or undefined, twice], players: from how many, 0 when that isn't filled in }. */
 const restrictionLines = (rows = entityRows()) =>
-  [...document.querySelectorAll('#restriction-list .restriction')].map((div) => ({
-    div,
-    kind: div.querySelector('.restriction-kind').value,
-    two: ENDS.map((end) => rows.find((x) => x.row === div.querySelector(`.restriction-${end}`).value)),
-  }));
+  [...document.querySelectorAll('#restriction-list .restriction')].map((div) => {
+    const players = Number(div.querySelector('.restriction-players').value);
+    return {
+      div,
+      kind: div.querySelector('.restriction-kind').value,
+      two: ENDS.map((end) => rows.find((x) => x.row === div.querySelector(`.restriction-${end}`).value)),
+      players: players > 0 ? Math.min(30, Math.max(2, Math.round(players))) : 0,
+    };
+  });
 /** Those of a game that's opened: from its names to their rows. (One about something that isn't there any more goes.) */
 function loadRestrictions(game) {
   const rows = entityRows();
-  for (const { kind, options, of } of restrictionsOf(game)) {
+  for (const { kind, options, of, from } of restrictionsOf(game)) {
     const two = options.map((name, i) => rows.find((x) => x.name === name && x.of === of[i])?.row);
-    if (two.every(Boolean)) addRestriction(kind, two);
+    if (two.every(Boolean)) addRestriction(kind, two, from);
   }
 }
 /** What can be set on a choice (or in a restriction), and where it is on its card; on an expansion, and under a role, there's one of each
  * that stands for it (data-choice). */
-const CHOICE_FIELDS = { label: '.setup-label', several: '.setup-several input', for: '.choice-for', pick: '.choice-pick input[type="number"]', this: '.restriction-this', kind: '.restriction-kind', that: '.restriction-that' };
+const CHOICE_FIELDS = { label: '.setup-label', several: '.setup-several input', for: '.choice-for', pick: '.choice-pick input[type="number"]', this: '.restriction-this', kind: '.restriction-kind', that: '.restriction-that', players: '.restriction-players' };
 const choiceField = (id, field) => document.querySelector(`#game-form :is(.setup-choice, .restriction)[data-choice="${id}"] ${CHOICE_FIELDS[field]}`);
 /** A list to choose one from, filled in again: on its card, and on the expansion or under the role that shows it. offer: which ones, by that expansion ('': the
  * card). Under what they come with, on an expansion its own first; what isn't a role says what it is, unless the heading does: "Forest
@@ -6228,10 +6302,11 @@ function restrictionsFollow() {
   const list = { rows: () => rows, ask: () => 'Which one?' };
   for (const { div, two } of restrictionLines(rows)) if (two.some((x, i) => !x && div.querySelector(`.restriction-${ENDS[i]}`).value)) div.remove(); // one of the two is gone
   const lines = restrictionLines(rows);
-  panelLinesFollow(rows, lines);
+  panelLinesFollow(lines);
   marksFollow(lines);
-  for (const { div, two } of lines) {
+  for (const { div, kind, two } of lines) {
     ENDS.forEach((end, i) => {
+      if (i && kind === 'from') return; // a number, there
       const other = two[1 - i];
       // On an expansion one of the two is its own: with something else in one list, the other only has those.
       fillList(div, end, list, (x, box) => x.name && (!other || (canMeet(x, other) && (!box || [x.box, other.box].some((key) => inBox(key, box))))));
@@ -6276,7 +6351,7 @@ function readSetup() {
       if (!label) problem ||= 'Give each way to win a name, like “Dominance”.';
       else if (duplicate) problem ||= `“${duplicate}” is listed twice under ${label}.`;
       else if (choices.some((c) => sameName(c.label, label))) problem ||= `There are two called “${label}”: give one of them another name.`;
-      else choices.push({ label, options: names, win: readWay(div) });
+      else choices.push({ label, options: names, win: joinsRow(div) ? { shares: true } : {} });
     } else if (!label) problem ||= role ? `Say what the ${role} picks, like “Character”.` : who ? `Say what ${each ? 'every player picks, like “Player mat”' : 'there is to pick, like “Character”'}.` : 'Give each game setup choice a name, like “Map”.';
     else if (who && !role && !each) problem ||= `Say who picks “${label}”, or remove it.`;
     else if (!names.length) problem ||= `Add at least one option for “${label}”.`;
@@ -6294,35 +6369,24 @@ function readSetup() {
     if (problem && !where) [where, atRow] = [div.closest('.plus-section, .form-part'), div.closest('.has-panel')?.dataset.row];
   }
   const typed = against() === 'all' ? $('#way-new').value.trim() : ''; // a way to win, with "Add" not tapped yet
-  if (typed && ![...choices.map((c) => c.label), ...POINTS_WAYS].some((x) => sameName(x, typed))) choices.push({ label: typed, options: [], win: {} });
+  if (typed && ![...choices.map((c) => c.label), ...POINTS_WAYS, GAME_WINS].some((x) => sameName(x, typed))) choices.push({ label: typed, options: [], win: {} });
   const said = new Set(); // which restrictions there are already
-  for (const { kind, two } of restrictionLines()) {
+  for (const { kind, two, players } of restrictionLines()) {
     const [a, b] = two.map((x) => x?.name);
     if (a === '' || b === '' || (!a && !b)) continue; // about something that isn't there any more, or nothing yet
-    if (!a || !b) {
+    if (!a || !(kind === 'from' ? players : b)) {
       const one = two.find(Boolean); // what it's under
       if (!problem) [where, atRow] = [rowOf(one.row).closest('.plus-section, .form-part'), one.row];
       problem ||= `Finish “${restrictionText(kind, [a ?? '…', b ?? '…'])}”, or remove it.`;
       continue;
     }
-    const rows = two.map((x) => x.row);
-    const { label, both } = RELATIONS[kind];
-    const key = [kind, ...(both ? rows.sort() : rows)].join();
-    const of = two.map((x) => x.of);
-    if (!said.has(key)) choices.push({ label, options: [a, b], [kind]: true, ...(of.some(Boolean) && { of }) });
+    const there = two.filter(Boolean);
+    const rows = there.map((x) => x.row);
+    const key = [kind, ...(RELATIONS[kind].both ? rows.sort() : rows), ...(kind === 'from' ? [players] : [])].join();
+    if (!said.has(key)) choices.push(restrictionEntry(kind, there.map((x) => x.name), there.map((x) => x.of), kind === 'from' ? players : true));
     said.add(key);
   }
   return { choices, renamedLabels, renamedOptions, problem, where, atRow };
-}
-
-/** A way to win as it's set in its panel (see choicesOf). */
-function readWay(div) {
-  const players = Math.round(Number(div.querySelector('.way-players').value)) || 0;
-  return {
-    ...(players > 1 && { players }),
-    ...(div.querySelector('.way-points').checked && { noPoints: true }),
-    ...(div.querySelector('.way-shares').checked && { shares: true }),
-  };
 }
 
 /* ---------- Expansions in the form ----------
@@ -6522,7 +6586,7 @@ function renderBoxes() {
     const adds = (links) => (links ? `<p class="box-adds"><span class="exp-label">Adds</span> ${links}</p>` : '');
     if (isDeck(b)) {
       const deck = things.find((x) => x.box === b.id);
-      return `${rows || '<p class="muted small">You can pick it as the deck when you record a game.</p>'}${deck ? `<div class="panel-lines" data-of="${deck.row}"></div>${adds(canRestrict(deck, things) ? restrictLinkHTML(deck.row) : '')}` : ''}`;
+      return `${rows || '<p class="muted small">You can pick it as the deck when you record a game.</p>'}${deck ? `<div class="panel-lines" data-of="${deck.row}"></div>${adds(restrictLinkHTML(deck.row))}` : ''}`;
     }
     const more = lists.filter((l) => canAdd(l) && !isHere(l) && !l.alone); // what it has none of yet
     const links = more.map((l) => `<button type="button" class="link-btn" data-action="box-new" data-kind="${esc(l.kind)}">+ ${esc(l.one)}</button>`);
@@ -6731,9 +6795,9 @@ function passOn(t) {
   if (field === 'several') real.checked = t.checked;
   else if (field === 'kind') {
     // It's meant as it reads here, also under the second of the two: this one, how, and the other. It stays like that.
-    const other = t.parentElement.querySelector('.restriction-that');
-    other.dataset.choiceField = 'that';
-    [t.closest('.panel-lines').dataset.of, other.value].forEach((row, i) => chooseRow(line.querySelector(`.restriction-${ENDS[i]}`), row));
+    const other = t.parentElement.querySelector('.restriction-that'); // (none: from how many players)
+    if (other) other.dataset.choiceField = 'that';
+    [t.closest('.panel-lines').dataset.of, t.value === 'from' ? '' : other?.value ?? ''].forEach((row, i) => chooseRow(line.querySelector(`.restriction-${ENDS[i]}`), row));
     real.value = t.value;
   } else if (real.matches('select')) chooseRow(real, t.value); // (rolesFollow fills in the rest)
   else if (field !== 'label' || t.value.trim()) real.value = t.value; // (it keeps a name)
@@ -6911,7 +6975,6 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.against.value = isCoopGame(game) ? 'game' : inTeams(game) ? 'teams' : 'all';
   form.elements.noted.value = game?.winnerOnly === true ? 'winner' : 'places';
-  form.elements.canLose.checked = game?.canLose === true;
   form.elements.noTurns.checked = game?.noTurns === true;
   loadList(editorFor('team'), sidesOf(game) ?? []);
   formTeamSize = game?.teamSize;
@@ -6933,6 +6996,7 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   $('#setup-list').innerHTML = $('#role-picks').innerHTML = $('#restriction-list').innerHTML = '';
   loadList(editorFor('way'), []);
   setPointsWay(game?.scoresPoints === true ? game.lowWins === true : null);
+  setNobodyWay(game?.canLose === true);
   for (const c of choicesOf(game)) {
     if (!isRestriction(c)) addSetupChoice(c, (o) => idsOf(optionBoxes(game, c.label, o)));
   }
@@ -7039,7 +7103,7 @@ function leaveGameForm(to = formFrom.hash) {
 /** What a detail of a game is called, by its column. */
 const FACT_NAMES = {
   name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
-  coop: 'Cooperative', team_size: 'In teams', sides: 'Team names', winner_only: 'Just who won is noted', can_lose: 'Nobody may win', no_turns: 'No turn order', scores_points: 'Scores points', low_wins: 'Fewest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
+  coop: 'Cooperative', team_size: 'In teams', sides: 'Team names', winner_only: 'Just who won is noted', can_lose: 'The game can beat you all', no_turns: 'No turn order', scores_points: 'Scores points', low_wins: 'Fewest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
   role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', boxes: 'Expansions', notes: 'Notes',
 };
 /** What changes in a game's expansions: "add Homeland (Lilypad Diaspora, Marsh)", "Underworld: remove Lake". */
@@ -7070,9 +7134,8 @@ function boxChangesHTML(from, to) {
   if (both(from, to).join() !== both(to, from).join()) lines.push('in another order');
   return lines.join('; ') || 'a small change';
 }
-/** A way to win in words, after its options: "; to win, from 3 players, without points". (for, not: see restrictionsOf.) */
-const wayText = ({ options, win }) =>
-  `${options?.length ? '; ' : ''}${['to win', win.for && `only ${win.for}`, win.not && `not ${win.not}`, win.players && `from ${plural(win.players, 'player')}`, win.noPoints && 'without points', win.shares && 'along with someone'].filter(Boolean).join(', ')}`;
+/** A way to win in words, after its options: "; to win". */
+const wayText = ({ options, win }) => `${options?.length ? '; ' : ''}to win${win.shares ? ', joins another player' : ''}`;
 /** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
 function changeListHTML(changes, was) {
   const text = (col, v) => {
@@ -7080,7 +7143,7 @@ function changeListHTML(changes, was) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
     if (col === 'play_time') return `${v} min`;
     if (col === 'sides') return v.join(' vs ');
-    if (col === 'setup') return v.map((c) => isRestriction(c) ? restrictionText(relationOf(c), c.options) : `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''}${byPlayer(c) ? `; ${c.for ?? 'every player'} picks ${c.pick}` : ''}${c.win ? wayText(c) : ''})`).join('; ');
+    if (col === 'setup') return choicesOf({ setup: v, scoresPoints: true }).map((c) => isRestriction(c) ? restrictionText(relationOf(c), c.options, c.from) : `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''}${byPlayer(c) ? `; ${c.for ?? 'every player'} picks ${c.pick}` : ''}${c.win ? wayText(c) : ''})`).join('; ');
     return Array.isArray(v) ? v.join(', ') : String(v);
   };
   const row = (col) => {
@@ -7120,7 +7183,9 @@ function updateVoteNote() {
  * all of it goes to a vote, what was missing too. */
 function forVote(game, fields) {
   if (!dbRows() || mayChange(game) || isCardGame(game)) return null;
-  const split = splitFacts({ ...game, boxes: boxesOf(game) }, fields);
+  const against = (setup) => splitFacts({ ...game, boxes: boxesOf(game), setup }, fields);
+  let split = against(choicesOf(game)); // as it's read: how it used to be kept is no change,
+  if (split.keep.includes('setup') || 'setup' in split.missing) split = against(game.setup); // but that goes along with one
   return formMode === 'propose' ? { ...split, missing: {}, changes: { ...split.missing, ...split.changes } } : split;
 }
 
@@ -7320,7 +7385,7 @@ function readGameForm() {
     teamSize: against() === 'teams' ? formTeamSize ?? (teams.names.length ? undefined : 2) : undefined, // (see inTeams)
     sides: against() === 'teams' && teams.names.length ? teams.names : undefined,
     winnerOnly: f.noted.value === 'winner' ? true : undefined,
-    canLose: f.canLose.checked ? true : undefined,
+    canLose: nobodyRow() ? true : undefined,
     noTurns: f.noTurns.checked ? true : undefined,
     scoresPoints: pointsRow() ? true : undefined,
     lowWins: pointsRow() && 'low' in pointsRow().dataset ? true : undefined,
@@ -7402,6 +7467,7 @@ async function saveGameForm() {
   // others know too stays as it is: what's different is this player's own version.
   let ownVersion = false;
   const split = editing && !cards ? forVote(editing, fields) : null;
+  if (split && !split.keep.includes('setup') && !('setup' in split.missing)) fields.setup = editing.setup; // (no change: as it was kept)
   // An expansion whose new name is still to be voted on: on your copy it's what it was.
   const ownedNames = expansions.owned.map((b) => (split?.keep.includes('boxes') && b.was) || b.name);
   if (dbRows()) {
@@ -9610,10 +9676,23 @@ document.addEventListener('click', async (e) => {
       addSetupChoice().querySelector('.setup-label').focus();
       break;
     case 'way-points':
-      winOnPoints('low' in el.dataset);
+      tappedWay(() => setPointsWay('low' in el.dataset));
       break;
     case 'remove-points':
       setPointsWay(null);
+      break;
+    case 'way-nobody':
+      tappedWay(() => setNobodyWay(true));
+      break;
+    case 'remove-nobody':
+      setNobodyWay(false);
+      break;
+    case 'way-joins':
+      setJoins(el.closest('.way-choice'));
+      closeAdd(el.closest('.inline-add').querySelector('.list-new'));
+      break;
+    case 'remove-joins':
+      el.closest('.joins-row').remove();
       break;
     case 'add-each-choice':
       addSetupChoice({ each: true }).querySelector('.setup-label').focus();
@@ -9639,9 +9718,12 @@ document.addEventListener('click', async (e) => {
     }
     case 'row-restriction': {
       const onBox = Boolean(el.closest('#box-list'));
-      const { choice } = addRestriction('apart', [el.dataset.of]).dataset;
+      const rows = entityRows();
+      const one = rows.find((x) => x.row === el.dataset.of);
+      if (!one) break; // (it has no name yet)
+      const { choice } = addRestriction(rows.some((x) => x.name && canMeet(one, x)) ? 'apart' : 'from', [one.row]).dataset; // (nothing else there: only how many players is left to say)
       renderBoxes();
-      [...document.querySelectorAll(`#game-form .panel-lines [data-choice="${choice}"][data-choice-field="that"]`)].find((x) => Boolean(x.closest('#box-list')) === onBox).focus();
+      [...document.querySelectorAll(`#game-form .panel-lines [data-choice="${choice}"]:is([data-choice-field="that"], [data-choice-field="players"])`)].find((x) => Boolean(x.closest('#box-list')) === onBox).focus();
       break;
     }
     case 'remove-restriction':
