@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { startServer, launch, openPage, answer, go, newGame, openCopy, overflow, saveCopy, toast, recordGame } from '../helpers/site.mjs';
+import { answer, boxesThere, gamePage, go, haveBox, launch, newGame, openCopy, openPage, overflow, recordGame, saveCopy, startServer, toast, toList } from '../helpers/site.mjs';
 import { FIXTURE } from '../helpers/database.mjs';
 import { computeStandings } from '../../js/scoring.js';
 
@@ -108,17 +108,18 @@ test('recording a game updates the leaderboard and History', async () => {
 
 test('the library: copies, families and card games', async () => {
   const page = await open();
+  page.setDefaultTimeout(5000);
   await go(page, '#library');
-  const card = (name) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: name }) });
-  assert.match(await card('Azul').locator('.owners').innerText(), /Co-owned by Ada & Ben/);
-  assert.equal(await card('Wingspan').locator('.copies-label').textContent(), '2 copies');
-  assert.equal(await card('Wingspan').locator('.game-board').count(), 0, 'not played yet: no leaderboard');
-  assert.equal(await card('Azul').locator('.game-board').count(), 1, 'played: its leaderboard');
-  assert.deepEqual(await card('Wingspan').locator('.copy-list li > span:last-child').allTextContents(), ['Dev', 'Ada'], 'a line for each copy, faces by names');
-  // A family is one card, with a sub-card for each of its games.
-  const family = page.locator('.fam-card', { has: page.locator('.fam-name', { hasText: 'Bohnanza' }) });
-  assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne']);
-  // Everyone's copies, on their own page: who has it, and who shares one.
+  const entry = (name) => page.locator('.lib-entry', { has: page.locator('.lib-name', { hasText: name }) });
+  const names = () => page.locator('.lib-card .lib-name').allTextContents();
+  const azul = await gamePage(page, 'g-azul');
+  assert.match(await azul.locator('.owners').innerText(), /Co-owned by Ada & Ben/);
+  assert.equal(await azul.locator('.game-board').count(), 1, 'played: its leaderboard');
+  const wing = await gamePage(page, 'g-wing');
+  assert.equal(await wing.locator('.copies-label').textContent(), '2 copies');
+  assert.equal(await wing.locator('.game-board').count(), 0, 'not played yet: no leaderboard');
+  assert.deepEqual(await wing.locator('.copy-list li > span:last-child').allTextContents(), ['Dev', 'Ada'], 'a line for each copy, faces by names');
+  // Everyone's copies, on their own page: who has it, and who shares one. Which expansions there are is on the game's.
   await openCopy(page, 'g-wing');
   assert.equal(await page.locator('#copy-title').textContent(), 'Copies of Wingspan');
   await page.locator('#owner-options label', { hasText: 'Ben' }).click();
@@ -126,8 +127,20 @@ test('the library: copies, families and card games', async () => {
   await page.fill('#copy-form [name="notes"]', 'With the birds');
   await saveCopy(page);
   assert.equal(await toast(page), 'Wingspan updated.');
-  assert.deepEqual((await card('Wingspan').locator('.copy-list li > span:last-child').allTextContents()).sort(), ['Ada & Ben', 'Dev']);
-  assert.match(await card('Wingspan').innerText(), /With the birds/);
+  assert.deepEqual((await wing.locator('.copy-list li > span:last-child').allTextContents()).sort(), ['Ada & Ben', 'Dev']);
+  assert.match(await wing.innerText(), /With the birds/);
+  await page.click('.lib-boxes .add-tile');
+  await page.keyboard.type('Oceania');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#toast.show:has-text("Oceania is in the library now.")');
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Oceania'] });
+  await haveBox(page, 'g-wing', 'Oceania', false);
+  assert.equal(await toast(page), 'Oceania is off the library.');
+  assert.deepEqual(await boxesThere(page), { Expansions: ['+ Oceania'] }, 'the game still has it');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Wingspan');
+  // A family is one card, called after it once it has more than one game here.
+  await toList(page);
+  assert.match(await entry('Al Cabohne').innerText(), /1–2 players · ~60 min/);
   await page.click('[data-action="add-game"]');
   await newGame(page, 'Ladybohn');
   assert.equal(await page.locator('#family-section').getAttribute('open'), null, 'the family starts folded');
@@ -135,25 +148,26 @@ test('the library: copies, families and card games', async () => {
   await page.fill('#game-form [name="family"]', 'bohnanza'); // joins Bohnanza, whatever the capitals
   assert.equal(await page.locator('#family-section .sum-count').textContent(), ' · bohnanza', 'its heading says what’s in it');
   await page.click('#game-form button[type="submit"]');
-  await page.click('#copy-cancel');
-  await page.waitForSelector('#copy-page', { state: 'hidden' });
-  assert.equal(await page.locator('.fam-card').count(), 1, 'still one card for the family');
-  assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne', 'Ladybohn']);
-  assert.match(await family.locator('.fam-head').innerText(), /Family\s+2 games\s+1 play/);
-  assert.equal(await family.locator('.lib-sub .fav-btn, .lib-sub [data-action="edit-game"]').count() > 0, true, 'each game keeps its own buttons');
-  // A–Z: under the family's name (B), not its first game's (A); searching for one game shows just that one in its family.
+  await page.waitForSelector('.lib-page');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Bohnanza');
+  assert.deepEqual(await names(), ['Al Cabohne', 'Ladybohn']);
+  assert.equal(await page.locator('.lib-card [data-action="edit-game"]').count(), 2, 'each game keeps its own buttons');
+  await toList(page);
+  assert.match(await entry('Bohnanza').innerText(), /2 games/);
+  // A–Z: under the family's name (B), not its first game's (A); looking for one game in it says it's in there.
   await page.selectOption('#lib-sort', 'name');
-  const order = async () => page.locator('#lib-grid > article').evaluateAll((els) => els.map((el) => el.querySelector('.fam-name, .lib-name').textContent));
-  assert.deepEqual(await order(), ['Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
+  assert.deepEqual(await names(), ['Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
   await page.fill('#lib-search', 'lady');
   await page.locator('#lib-search').dispatchEvent('input');
-  assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Ladybohn']);
+  assert.deepEqual(await names(), ['Bohnanza']);
+  assert.match(await entry('Bohnanza').innerText(), /Bohnanza\s+Ladybohn/);
   assert.equal(await overflow(page), 0);
   await page.locator('input[name="lib-kind"][value="cards"]').check({ force: true });
   await page.waitForTimeout(200);
   await page.fill('#lib-search', '');
   await page.locator('#lib-search').dispatchEvent('input');
-  assert.match(await card('Amerikaner').innerText(), /2 decks/);
+  assert.match(await entry('Amerikaner').innerText(), /2 decks/);
+  assert.deepEqual(page.errors, []);
 });
 
 test('Game night: what fits who’s coming, and Play this', async () => {
@@ -181,7 +195,7 @@ test('Game night: what fits who’s coming, and Play this', async () => {
 test('winners and losers: on the card; with places instead, an old game can be given them', async () => {
   const page = await open();
   await go(page, '#library');
-  const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Skibbo' }) });
+  const card = await gamePage(page, 'g-skib');
   assert.match(await card.innerText(), /Winners and losers/);
   await card.locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');

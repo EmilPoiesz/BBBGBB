@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { addPlayer as putIn, answer, countFor, playing, takeOut, whoPlayed, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { addPlayer as putIn, answer, countFor, gamePage, go, openPage, overflow, playing, recordGame, takeOut, toast, whoPlayed } from '../helpers/site.mjs';
 
 test('a tournament’s page: its games, players and what you may do; old Leaderboard and History links open it', async () => {
   const page = await as(ada, '?db=test#home');
@@ -141,7 +141,7 @@ test('buttons follow the rules: a member edits only their own games and players 
   await go(admin, '#player/p-ben');
   assert.deepEqual(await actions(admin), ['Unlink login', 'Remove friend']);
   await go(admin, '#library');
-  await admin.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-copy"]').click();
+  await (await gamePage(admin, 'g-azul')).locator('[data-action="edit-copy"]').click();
   const benChip = admin.locator('#own-copy label.owner-opt', { hasText: 'Ben' }).locator('input');
   assert.equal(await benChip.isChecked(), true);
   assert.equal(await benChip.isDisabled(), true, 'Ben looks after his own library');
@@ -228,7 +228,7 @@ test('a new game: which game, then who played (or someone new), then how it ende
 /** The form of one of your games. */
 async function editGame(page, id) {
   await go(page, '#mylibrary');
-  await page.locator(`.lib-card[data-accent="${id}"] [data-action="edit-game"]`).click();
+  await (await gamePage(page, id)).locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
 }
 const saveGame = async (page) => {
@@ -355,9 +355,8 @@ test('recording missions: from one number to another; the next one is filled in,
 test('scenario groups nobody has played: Remove group (groups with recorded games stay)', async () => {
   await db.as(ada.id, `insert into public.scenario_groups (id, game_id, name, players) values ('c-empty', 'g-bomb', 'Old', '{p-ada,p-cleo}')`);
   await db.as(ada.id, `insert into public.scenario_groups (id, game_id, name, players, done) values ('c-ticked', 'g-bomb', 'Kids', '{p-ben,p-cleo}', '{4}')`);
-  const page = await as(ada, '?db=test#library/p-eli');
-  await page.waitForSelector('.lib-card');
-  const bomb = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Bomb Busters' }) });
+  const page = await as(ada, '?db=test#library/p-eli/g-bomb');
+  const bomb = await gamePage(page, 'g-bomb');
   const box = (name) => bomb.locator('.sc-campaign-box', { hasText: name });
   assert.equal(await box('Crew').locator('[data-action="remove-group"]').count(), 0, 'Crew has a recorded game');
   assert.equal(await box('Old').locator('[data-action="remove-group"]').count(), 1);

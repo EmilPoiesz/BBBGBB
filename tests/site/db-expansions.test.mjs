@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { db, ada, ben, as, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
-import { addPlayer, countFor, fillNew, go, newGame, openCopy, overflow, playing, saveCopy, setupAsked, setupPick, setupSaid, skipSetup, takeOut, toast, whoPlayed } from '../helpers/site.mjs';
+import { addPlayer, boxesThere, countFor, fillNew, go, haveBox, newGame, openCopy, overflow, playing, saveCopy, setupAsked, setupPick, setupSaid, skipSetup, takeOut, toast, whoPlayed } from '../helpers/site.mjs';
 
 const BOXES = [
   { id: 'xr', name: 'Riverfolk', roles: ['Riverfolk Company', 'Lizard Cult'], players: 6 },
@@ -29,7 +29,7 @@ const game = async (id = 'g-root') => (await db.query('select * from public.game
 const pictures = async (id) =>
   Object.fromEntries((await db.query('select p.what, p.image from public.copy_pictures p join public.copies c on c.id = p.copy_id where c.game_id = $1 order by p.what', [id])).rows.map((r) => [r.what, r.image]));
 const flat = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
-const card = (page, name = 'Root') => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) });
+const card = (page) => page.locator('.lib-page .lib-card'); // on its page in the library: #mylibrary/g-root
 const box = (page, name) => page.locator('.box-item', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const open = async (page, name) => {
   await box(page, name).locator('> summary').click();
@@ -81,7 +81,7 @@ beforeEach(async () => (page = null));
 
 test('editing a game: each expansion with what it adds, one open at a time; which are in your box, and their pictures, are on your copy', async () => {
   await root([{ id: 'xr', name: 'Riverfolk' }, { id: 'xu', name: 'Underworld' }], { ada: ['Riverfolk', 'Underworld'] });
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   assert.deepEqual(await page.locator('.box-item summary small').allInnerTexts(), Array(2).fill('Tap for what it adds'));
@@ -129,12 +129,11 @@ test('editing a game: each expansion with what it adds, one open at a time; whic
   ]);
   assert.equal(saved.roles.at(-1), 'Corvid Conspiracy');
   // The card: the ones in her box, and for how many it is with them.
-  assert.deepEqual(await card(page).locator('.box-row li > span:last-child').allInnerTexts(), ['Riverfolk', 'Underworld']);
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Riverfolk', 'Underworld', '+ Homeland'] });
   assert.equal(await card(page).locator('.chip').first().innerText(), '2–6 players');
-  // Her copy: Homeland too now, and a picture of the Riverfolk box.
+  // She has Homeland too now; and on her copy, a picture of the Riverfolk box.
+  await haveBox(page, 'g-root', 'Homeland');
   await openCopy(page, 'g-root');
-  assert.deepEqual(await page.locator('#own-box-options input').evaluateAll((els) => els.map((el) => el.checked)), [true, true, false]);
-  await page.locator('#own-box-options .owner-opt', { hasText: 'Homeland' }).click();
   await page.click('#copy-pictures summary');
   await picture(page, 'Riverfolk').click();
   await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
@@ -143,8 +142,8 @@ test('editing a game: each expansion with what it adds, one open at a time; whic
   await saveCopy(page);
   assert.match((await pictures('g-root'))['box:xr'], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
   assert.deepEqual(await game(), saved, 'nothing about the game itself');
-  assert.deepEqual(await card(page).locator('.box-row li > span:last-child').allInnerTexts(), ['Riverfolk', 'Underworld', 'Homeland']);
-  assert.equal(await card(page).locator('.box-row .box-img').count(), 1);
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Riverfolk', 'Underworld', 'Homeland'] });
+  assert.equal(await card(page).locator('.tile .box-img').count(), 1);
   // And on the game's own page it's only shown.
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
@@ -157,7 +156,7 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   await root(BOXES, { ada: ['Riverfolk', 'Underworld', 'Homeland'] });
   await db.value(ben.id, `select public.own_game('g-root')`); // not the admin: others have a say in what he changes
   await db.query(`update public.copies set expansions = '{Riverfolk,Homeland}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ben')`);
-  page = await as(ben, '?db=test#mylibrary');
+  page = await as(ben, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   const letGo = () => page.waitForFunction(() => !document.querySelector('.dragging')); // the list is drawn again just after
@@ -194,10 +193,10 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' });
-  await page.waitForFunction(() => document.querySelector('.lib-card .box-row li')?.innerText.includes('Homeland'));
+  await page.waitForFunction(() => document.querySelector('.lib-boxes .tile')?.innerText.includes('Homeland'));
   assert.deepEqual((await game()).boxes, [BOXES[2], BOXES[0], BOXES[1]]);
   assert.equal((await db.query('select count(*)::int n from public.game_changes')).rows[0].n, 0);
-  assert.deepEqual(await card(page).locator('.box-row li > span:last-child').allInnerTexts(), ['Homeland', 'Riverfolk']);
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Homeland', 'Riverfolk', '+ Underworld'] });
   // The same when a game is recorded.
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
@@ -212,8 +211,8 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   const deck = { id: 'xe', name: 'Exiles & Partisans' };
   const all = [...BOXES, deck, { id: 'x1', name: 'Riverfolk Hirelings' }, { id: 'x2', name: 'Marauder Hirelings' }];
   await root(all, { ada: all.map((b) => b.name) });
-  page = await as(ada, '?db=test#mylibrary');
-  assert.deepEqual(await card(page).locator('.exp-line > .exp-label').allTextContents(), ['Expansions']);
+  page = await as(ada, '?db=test#mylibrary/g-root');
+  assert.deepEqual(Object.keys(await boxesThere(page)), ['Expansions']);
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   /** The list as it reads: { heading: [names] }. */
@@ -256,10 +255,7 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes, [...BOXES, { ...all[4], type: 'Hirelings' }, { ...all[5], type: 'Hirelings' }, { ...deck, type: 'Decks', setup: { Deck: ['Exiles & Partisans'] } }]);
-  assert.deepEqual(await card(page).locator('.exp-line').evaluateAll((els) => els.map((el) => [el.querySelector('.exp-label').textContent, el.querySelectorAll('li').length])), [['Expansions', 3], ['Hirelings', 2], ['Decks', 1]]);
-  await openCopy(page, 'g-root');
-  assert.deepEqual(await page.locator('#own-box-options .type-label').allTextContents(), ['Main', 'Hirelings', 'Decks'], 'the same on her copy');
-  await page.click('#copy-page [data-action="close-form"]');
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Riverfolk', 'Underworld', 'Homeland'], Hirelings: ['Riverfolk', 'Marauder'], Decks: ['Exiles & Partisans'] });
   assert.equal(await overflow(page), 0);
   // Recording: the hirelings to tick, under their heading; the deck is one to pick, and then says it all.
   await go(page, '#record');
@@ -291,7 +287,7 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
 
 test('a deck is added once: under Decks it’s an option of Deck too, renamed and taken off along with it', async () => {
   await root(BOXES, { ada: ['Riverfolk'] });
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   const edit = async () => {
     await card(page).locator('[data-action="edit-game"]').click();
     await page.click('#exp-section > summary');
@@ -365,7 +361,7 @@ test('an expansion adds what the game itself has no choice of; taken off, what i
   await db.query(`update public.games set role_label = null, roles = '{}', setup = '[]', boxes = '[{"id":"xs","name":"Seafarers"}]' where id = 'g-root'`);
   await db.query('update public.copies set expansions = null');
   await db.value(ada.id, `select public.own_game('g-root')`);
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await open(page, 'Seafarers');
@@ -394,7 +390,7 @@ test('an expansion adds what the game itself has no choice of; taken off, what i
   assert.deepEqual(await offered(page.locator('[data-role="player-role"]').first()), ['Sailors']);
   assert.deepEqual(await setupAsked(page), ['Island', 'Pirate', 'Desert']);
   // Off the list, with what it added.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await open(page, 'Seafarers');
@@ -417,7 +413,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   );
   await db.query(`update public.games set setup = setup || '[{"label":"Landmarks","options":["Ferry","Tower","Black Market","Lost City"],"several":true}]' where id = 'g-root'`);
   // The hirelings are added on their expansion, and so is that there's more than one.
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   assert.equal(await flat(box(page, 'Underworld').locator('summary small')), 'New: 1 faction, 1 map, 2 landmarks');
@@ -464,7 +460,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   const saved = await last();
   assert.deepEqual([saved.setup, saved.expansions], [{ Hirelings: ['Flame Bearers', 'Popular Bnad'] }, ['Marauder Hirelings']], 'no landmarks: nothing about them');
   // The spelling corrected on the expansion: the recorded game follows.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await open(page, 'Marauder Hirelings');
@@ -569,7 +565,7 @@ const lastPlay = async () => {
 
 test('a choice for one faction: in a panel under that one on the list; an expansion adds to it, and it follows the faction', async () => {
   await root([{ id: 'xv', name: 'Vagabond Pack', type: 'Extras' }, { id: 'xh', name: 'Homeland', roles: ['Lilypad Diaspora'] }], { ada: ['Vagabond Pack'] });
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#roles-section > summary');
   const choice = page.locator('.role-choice');
@@ -687,7 +683,7 @@ test('the Vagabond’s character and the Knaves’ three captains: picked below 
   assert.deepEqual((await lastPlay()).roles[0], ['p-ada', 'Vagabond', ['Thief']]);
   assert.deepEqual((await lastPlay()).expansions, ['Homeland']);
   // Another name for a captain: also in the recorded game, but the Vagabond's Thief is another list.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await open(page, 'Homeland');
@@ -712,10 +708,10 @@ test('the Vagabond’s character and the Knaves’ three captains: picked below 
 test('a choice for every player, in a game nothing like Root: added, recorded with or without a faction’s own, and counted', async () => {
   await root([], { ada: [] });
   await db.query(`update public.games set name = 'Scythe', role_label = null, roles = '{}', setup = '[]' where id = 'g-root'`);
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   const edit = async () => {
-    await card(page, 'Scythe').locator('[data-action="edit-game"]').click();
+    await card(page).locator('[data-action="edit-game"]').click();
     for (const s of ['#roles-section', '#exp-section']) await page.click(`${s} > summary`);
   };
   const save = async () => {
@@ -781,9 +777,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   ]);
 
   // Recording: asked in everyone's row, below their faction and what goes with that.
-  await openCopy(page, 'g-root');
-  await page.locator('#own-box-options .owner-opt', { hasText: 'Invaders' }).click();
-  await saveCopy(page);
+  await haveBox(page, 'g-root', 'Invaders');
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
   await onlyAdaAndBen(page);
@@ -825,7 +819,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   assert.deepEqual(await table('faction'), ['Rusviet 1 1', 'Crimea 1 0', 'Red 1 0']);
   assert.deepEqual(await table('player mat'), ['Industrial 1 1', 'Militant 1 0']);
   // Another name for a mat: in the games before too.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await edit();
   await page.locator('#role-picks > .setup-choice').first().locator('li[data-row] > .row-line > input').first().fill('Industry');
   await save();
@@ -857,7 +851,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
 
 test('pictures of factions and characters: on your copy, to find, upload or paste one; in front of the names on the game’s page; one goes with the name', async () => {
   await vagabonds(['Homeland']);
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await openCopy(page, 'g-root');
   assert.equal(await page.locator('#pictures-what').textContent(), 'of expansions, factions, characters & captains');
@@ -876,9 +870,17 @@ test('pictures of factions and characters: on your copy, to find, upload or past
   for (const name of ['Eyrie', 'Thief', 'Ronin']) await upload(name);
   assert.equal(await page.locator('#pictures-count').textContent(), ' · 3');
   // Without Homeland there's nothing of it to have a picture of, but for what there's a picture of already.
-  await page.locator('#own-box-options .owner-opt', { hasText: 'Homeland' }).click();
+  const again = async () => {
+    await openCopy(page, 'g-root');
+    await page.click('#copy-pictures summary');
+  };
+  await saveCopy(page);
+  await haveBox(page, 'g-root', 'Homeland', false);
+  await again();
   assert.deepEqual(await tiles(), [['Factions', ['Eyrie', 'Vagabond']], ['Characters', ['Thief', 'Tinker']], ['Captains', ['Ronin']]]);
-  await page.locator('#own-box-options .owner-opt', { hasText: 'Homeland' }).click();
+  await page.click('#copy-cancel');
+  await haveBox(page, 'g-root', 'Homeland');
+  await again();
   assert.deepEqual(await tiles(), all);
   // Without one again.
   await picture(page, 'Ronin').click();
@@ -1269,7 +1271,7 @@ test('games recorded before: the expansions their factions and map say, not ever
 test('a game someone else has too: adding an expansion is saved, changing one goes to a vote that says what changes', async () => {
   await root(BOXES.slice(0, 2), { ada: ['Riverfolk'] });
   await db.value(ben.id, `select public.own_game('g-root')`);
-  page = await as(ben, '?db=test#mylibrary');
+  page = await as(ben, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await fillNew(page.locator('#exp-new'), 'Homeland');
@@ -1304,9 +1306,7 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes.map((b) => b.name), ['Riverfolk', 'Underworld', 'Homeland']);
   // A new name: a vote, and until then his copy has it under the old one.
-  await openCopy(page, 'g-root');
-  for (const name of ['Riverfolk', 'Homeland']) await page.locator('#own-box-options .owner-opt', { hasText: name }).click();
-  await saveCopy(page);
+  for (const name of ['Riverfolk', 'Homeland']) await haveBox(page, 'g-root', name);
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
   await open(page, 'Riverfolk');
@@ -1358,7 +1358,7 @@ const accent = (page) => card(page).evaluate((el) => el.style.getPropertyValue('
 test('finding a picture: only free photos, with who made them; it’s on your card, in its colour, and others keep the initials and set colour', async () => {
   await root(BOXES, { ada: ['Riverfolk'] });
   await db.value(ben.id, `select public.own_game('g-root')`);
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   const setColour = await accent(page);
   assert.equal(await card(page).locator('.lib-thumb').innerText(), 'Ro');
   const asked = await finder(page);
@@ -1412,17 +1412,17 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   await saveCopy(page);
   assert.equal((await game()).image, null);
   assert.deepEqual(Object.keys(await pictures('g-root')), ['box:xr', 'game', 'name:Marquise de Cat']);
-  await page.waitForFunction((was) => ![...document.querySelectorAll('.lib-card')].some((el) => el.style.getPropertyValue('--accent') === was && el.innerText.includes('Root')), setColour);
+  await page.waitForFunction((was) => document.querySelector('.lib-page .lib-card').style.getPropertyValue('--accent') !== was, setColour);
   const [r, g, b] = (await accent(page)).match(/\w\w/g).map((x) => parseInt(x, 16));
   assert.ok(r > 170 && g < 70 && b < 80, `red, like her photo: ${r} ${g} ${b}`);
   assert.equal(await card(page).locator('.lib-thumb img').count(), 1);
   assert.deepEqual(page.errors, []);
   // Ben has Root too: its initials, on the set colour; and when recording, the factions by name.
-  page = await as(ben, '?db=test#mylibrary');
+  page = await as(ben, '?db=test#mylibrary/g-root');
   assert.equal(await card(page).locator('.lib-thumb').innerText(), 'Ro');
   assert.equal(await accent(page), setColour);
   assert.equal((await page.content()).includes('data:image/jpeg'), false);
-  await page.goto(page.url().replace('#mylibrary', '#record'));
+  await page.goto(page.url().replace('#mylibrary/g-root', '#record'));
   await page.selectOption('#record-game', 'g-root');
   assert.equal(await page.locator('#place-grid .role-slot').first().locator('select').count(), 1);
   assert.equal(await page.locator('#place-grid .tile').count(), 0);
@@ -1434,7 +1434,7 @@ test('a game that isn’t yours has nowhere to put a picture; and no photos to r
   await adminVotesToo();
   await db.value(ben.id, `select public.own_game('g-root')`);
   await db.value(ada.id, `select public.leave_copy('g-root')`);
-  page = await as(ada, '?db=test#library');
+  page = await as(ada, '?db=test#library/everyone/g-root');
   // She looks after Cleo's copy, who hasn't joined: what's in the box, without pictures. And on the game's page, nothing to show.
   await openCopy(page, 'g-root');
   assert.equal(await page.locator('#copy-title').textContent(), 'Cleo’s copy of Root');
@@ -1446,7 +1446,7 @@ test('a game that isn’t yours has nowhere to put a picture; and no photos to r
   assert.equal(await page.locator('.row-pic').count(), 0);
   assert.deepEqual(page.errors, []);
   await db.value(ada.id, `select public.own_game('g-root')`);
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await finder(page, { photos: false });
   await openCopy(page, 'g-root');
   await page.click('#image-preview');
@@ -1460,7 +1460,7 @@ test('a new name that goes to a vote: your picture is there before and after', a
   await db.value(ben.id, `select public.own_game('g-root')`);
   const image = `data:image/png;base64,${PNG.toString('base64')}`;
   await givePictures(ada, 'g-root', { 'name:Eyrie': image, 'box:xr': image });
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await edit(page);
   await page.click('#roles-section > summary');
   await page.locator('#role-list input[data-original="Eyrie"]').fill('Eyrie Dynasties');
@@ -1474,7 +1474,7 @@ test('a new name that goes to a vote: your picture is there before and after', a
   assert.equal(JSON.stringify(changes).includes('base64'), false, 'nobody is shown it');
   // Ben agrees: she still has both pictures, under the new names.
   assert.equal(await db.value(ben.id, 'select public.vote_change($1, true)', [id]), 'live');
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   await edit(page);
   await page.click('#roles-section > summary');
   await page.click('#exp-section > summary');
@@ -1489,23 +1489,24 @@ test('a new game with a photo of your own, and taking it off again', async () =>
   await page.waitForSelector('#game-page:not([hidden])');
   await newGame(page, 'Everdell');
   await page.click('#game-save');
-  await page.waitForSelector('#copy-page:not([hidden])');
+  await page.waitForSelector('.lib-page');
+  const { id, image } = (await db.query(`select id, image from public.games where name = 'Everdell'`)).rows[0];
+  assert.deepEqual([page.url().replace(/.*#/, '#'), await page.locator('h1:visible').innerText()], [`#mylibrary/${id}`, 'Everdell'], 'on to its page in her library');
+  await openCopy(page, id);
   await page.click('#image-preview');
   await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
   await page.waitForSelector('#image-preview img');
   await saveCopy(page);
-  const { id, image } = (await db.query(`select id, image from public.games where name = 'Everdell'`)).rows[0];
   assert.equal(image, null);
   assert.match((await pictures(id)).game, /^data:image\/jpeg;base64,/);
-  const everdell = page.locator('.lib-card', { hasText: 'Everdell' });
-  assert.equal(await everdell.locator('.lib-thumb img').count(), 1);
+  assert.equal(await card(page).locator('.lib-thumb img').count(), 1);
   await openCopy(page, id);
   await page.click('#image-preview');
   await page.click('[data-action="clear-image"]');
   assert.deepEqual([await page.locator('#picture-options').isVisible(), await page.locator('#image-preview').innerText()], [false, 'Add a picture']);
   await saveCopy(page);
   assert.deepEqual(await pictures(id), {});
-  assert.equal(await everdell.locator('.lib-thumb img').count(), 0);
+  assert.equal(await card(page).locator('.lib-thumb img').count(), 0);
   assert.deepEqual(page.errors, []);
 });
 
@@ -1535,7 +1536,7 @@ const saveRoot = async () => {
 
 test('choices that only come with expansions are on the game’s own lists, under their names, and on the expansions', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   // The game itself: its own map, and the relics, with nothing of its own. What an expansion's faction picks is under that one.
@@ -1621,7 +1622,7 @@ test('choices that only come with expansions are on the game’s own lists, unde
 
 test('a problem with a choice of an expansion’s opens the section it’s in', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   await open(page, 'Frontier');
@@ -1638,7 +1639,7 @@ test('a problem with a choice of an expansion’s opens the section it’s in', 
 
 test('adding to a list: a button in the first free place, and a field there once it’s tapped', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   const list = page.locator('#role-list');
@@ -1671,7 +1672,7 @@ test('adding to a list: a button in the first free place, and a field there once
 
 test('adding to what an expansion brings, on the game’s own list or on the expansion: it’s on both', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   await open(page, 'Frontier');
@@ -1738,7 +1739,7 @@ test('adding to what an expansion brings, on the game’s own list or on the exp
 
 test('something that comes with more than one expansion: under both names, on both, offered with either, and counted for the one that was there', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   // Added on the other one, or under its name on the list: it's not there twice, it comes with both.
@@ -1811,7 +1812,7 @@ test('something that comes with more than one expansion: under both names, on bo
   await page.waitForSelector('#toast.show:has-text("Saved!")');
   assert.deepEqual((await lastPlay()).expansions, ['Depths']);
   // With one of the two gone from the game, what came with both is the other's.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await editRoot();
   await open(page, 'Frontier');
   await box(page, 'Frontier').locator('[data-action="box-remove"]').click();
@@ -1822,7 +1823,7 @@ test('something that comes with more than one expansion: under both names, on bo
 
 test('what goes with a faction is under the one you tap or add: choices of its own, and its restrictions', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   await open(page, 'Frontier');
@@ -1901,7 +1902,7 @@ test('what goes with a faction is under the one you tap or add: choices of its o
 
 test('every faction’s line is as high as the others, whatever goes with it: that opens below the line, all across the list', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await page.setViewportSize({ width: 1280, height: 700 });
   await card(page).locator('[data-action="edit-game"]').click(); // (its sections are open on a wide screen)
@@ -1956,7 +1957,7 @@ test('every faction’s line is as high as the others, whatever goes with it: th
 
 test('what an expansion brings is on the game’s own lists too, under its name; changed or taken off there, it is on the expansion', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await editRoot();
   const roles = async () => (await own(page)).Roles;
@@ -2002,7 +2003,7 @@ test('what an expansion brings is on the game’s own lists too, under its name;
 
 test('two factions that can’t be in the same game: the game’s own or an expansion’s; saving a game asks when both were there', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   page.answer = false;
   await editRoot();
@@ -2066,7 +2067,7 @@ test('two factions that can’t be in the same game: the game’s own or an expa
   await page.waitForSelector('#toast.show:has-text("Saved!")');
   assert.equal(page.dialogs.length, 1);
   // Gone with its faction.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await editRoot();
   await open(page, 'Depths');
   await removeAdded(page, 'Depths', 'Divers');
@@ -2079,7 +2080,7 @@ test('two factions that can’t be in the same game: the game’s own or an expa
 
 test('and one that requires another: a relic with a map and another relic, what a faction picks with a faction', async () => {
   await relics();
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   page.answer = false;
   await editRoot();
@@ -2127,7 +2128,7 @@ test('and one that requires another: a relic with a map and another relic, what 
 test('whatever you pick can be what doesn’t go together: a relic and its faction, a relic and a map', async () => {
   await relics();
   await db.query(`update public.games set boxes = jsonb_set(boxes, '{0,setup,Map}', '["Dunes"]'), setup = jsonb_set(setup, '{0,options}', '["Autumn","Dunes"]') where id = 'g-root'`);
-  page = await as(ada, '?db=test#mylibrary');
+  page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   page.answer = false;
   const namesIn = (list) => list.locator('option').allTextContents();
@@ -2184,7 +2185,7 @@ test('whatever you pick can be what doesn’t go together: a relic and its facti
   await page.waitForSelector('#toast.show:has-text("Saved!")');
   assert.deepEqual(page.dialogs.slice(1), ['Pearl is in play and Autumn is in play, but those can’t be in the same game.\n\nSave it anyway?']);
   // By other names it's still them; and gone with one of the two.
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await editRoot();
   await open(page, 'Depths');
   await box(page, 'Depths').locator('[data-choice-field="label"]').fill('Treasures');

@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-01.9">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-01.10">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-01.9",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.9",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.9",
-        "./js/config.js": "./js/config.js?v=2027-01-01.9",
-        "./js/db.js": "./js/db.js?v=2027-01-01.9",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.9"
+        "./js/store.js": "./js/store.js?v=2027-01-01.10",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.10",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.10",
+        "./js/config.js": "./js/config.js?v=2027-01-01.10",
+        "./js/db.js": "./js/db.js?v=2027-01-01.10",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.10"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-01.9"></script>
+  <script type="module" src="js/app.js?v=2027-01-01.10"></script>
 </head>
 <body>
   <header class="site-header">
@@ -236,7 +236,6 @@
       <div>
         <a class="back-link" id="copy-back" href="#home"></a>
         <h1 id="copy-title" tabindex="-1">My copy</h1>
-        <p class="page-note muted" id="copy-note" hidden></p>
       </div>
     </div>
     <form id="copy-form" class="paged-form" novalidate aria-labelledby="copy-title">
@@ -276,21 +275,10 @@
           </div>
         </div>
       </section>
-      <section class="card form-part" id="own-boxes">
-        <h2 id="own-boxes-title">Expansions I have</h2>
-        <div class="owner-options" id="own-box-options"></div>
-        <div class="add-row">
-          <button type="button" class="add-tile" data-action="add-open">+ Add an expansion</button>
-          <div class="inline-add" hidden>
-            <input id="own-box-new" class="list-new" placeholder="E.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
-            <button type="button" class="btn small" data-action="own-box-add">Add</button>
-          </div>
-        </div>
-      </section>
       <section class="card form-part own-pic" id="copy-pictures">
         <details class="plus-section whole-card">
           <summary><span class="plus" aria-hidden="true"></span><h2>Pictures <em id="pictures-what"></em><span class="sum-count" id="pictures-count"></span></h2></summary>
-          <div class="plus-body" id="picture-tiles"></div>
+          <div class="plus-body tap-tiles" id="picture-tiles"></div>
         </details>
       </section>
       <section class="card form-part" id="own-copy">

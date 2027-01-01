@@ -2,7 +2,7 @@
 // in teams, and games that can beat everyone. (Shared setup: helpers/site-db.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addPlayer, answer, countFor, fillNew, go, overflow, skipSetup, takeOut, wonOn } from '../helpers/site.mjs';
+import { addPlayer, answer, countFor, fillNew, gamePage, go, overflow, skipSetup, takeOut, wonOn } from '../helpers/site.mjs';
 import { db, ada, as } from '../helpers/site-db.mjs';
 
 const row = (page, name) => page.locator('#place-grid .place-row', { hasText: name });
@@ -33,7 +33,7 @@ const latest = async () => {
 /** Change how a game is played and won, in its form. (Wingspan is Ada's and Dev's; Dev hasn't joined, so it's hers to change.) */
 async function rules(page, game, fill) {
   await go(page, '#mylibrary');
-  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) }).locator('[data-action="edit-game"]').click();
+  await (await gamePage(page, { Azul: 'g-azul', Wingspan: 'g-wing' }[game])).locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
   await fill(page.locator('#game-form'));
   await page.click('#game-save');
@@ -47,8 +47,8 @@ test('points: said once on the game; then everyone has a box for theirs, and the
   const page = await as(ada, '?db=test#home');
   await record(page, 'Azul', ['Ben', 'Cleo']);
   assert.equal(await page.locator('.points-in').count(), 0, 'the game doesn’t say so');
-  await go(page, '#mylibrary');
-  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Azul' }) }).locator('[data-action="edit-game"]').click();
+  await go(page, '#mylibrary/g-azul');
+  await page.click('[data-action="edit-game"]');
   const ways = () => page.locator('#way-list > li:not(.add-row) input').evaluateAll((els) => els.map((el) => el.value));
   await wonOn(page, 'Fewest points');
   assert.deepEqual([await ways(), await page.locator('#way-taps').isVisible()], [['Fewest points'], false], 'on the list, like any other way to win');

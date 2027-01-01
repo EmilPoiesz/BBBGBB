@@ -2,7 +2,7 @@
 // (#copy/<id>). Where they go back to, what happens to what you typed, and what they look like with more room. (Shared setup: helpers/site-db.mjs.)
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { go, newGame, openCopy, overflow, saveCopy, toast, whoPlayed } from '../helpers/site.mjs';
+import { boxesThere, fillNew, go, haveBox, newGame, openCopy, overflow, saveCopy, toast, whoPlayed } from '../helpers/site.mjs';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
 
 /** Root is Ada's, with something under most headings. */
@@ -29,37 +29,37 @@ async function open(path) {
   return page;
 }
 
-test('How it’s played opens a page with its own address; Cancel, Back and saving take you back to where you were in the list', async () => {
-  const page = await open('?db=test#mylibrary');
+test('How it’s played opens a page with its own address; Cancel, Back and saving take you back to where you were', async () => {
+  const page = await open('?db=test#mylibrary/g-root');
   await page.setViewportSize({ width: 390, height: 500 });
   await editButton(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const y = await page.evaluate(() => scrollY);
-  assert.ok(y > 50, 'somewhere down the list');
+  assert.ok(y > 50, 'somewhere down its page in the library');
   await editButton(page).click();
   assert.deepEqual(await shown(page), ['#game/g-root', true, false], 'instead of the library, not on top of it');
   assert.equal(await page.evaluate(() => scrollY), 0, 'from the top');
   assert.equal(await title(page), 'Root');
   assert.equal(await page.title(), 'Root · BBBGBB');
   assert.equal(await page.locator('#game-note').textContent(), 'How it’s played, the same for everyone who has it. My copy ›');
-  assert.equal(await page.locator('#game-back').textContent(), '‹ My games library');
+  assert.equal(await page.locator('#game-back').textContent(), '‹ Root');
   assert.equal(await overflow(page), 0);
   const saveInView = () => page.locator('#game-save').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight);
   assert.equal(await saveInView(), true, 'saving is at hand without scrolling');
 
   await page.click('#game-page [data-action="close-form"]');
-  assert.deepEqual(await shown(page), ['#mylibrary', false, true]);
+  assert.deepEqual(await shown(page), ['#mylibrary/g-root', false, true]);
   assert.equal(await page.evaluate(() => scrollY), y);
   // Back in the browser: the same, and not into the form again after it's been closed.
   await editButton(page).click();
   await page.goBack();
   await formGone(page);
-  assert.deepEqual([(await shown(page))[0], await page.evaluate(() => scrollY)], ['#mylibrary', y]);
+  assert.deepEqual([(await shown(page))[0], await page.evaluate(() => scrollY)], ['#mylibrary/g-root', y]);
   await editButton(page).click();
   await page.fill('#game-form [name="playTime"]', '95'); // it had none
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
-  assert.deepEqual([(await shown(page))[0], await page.evaluate(() => scrollY)], ['#mylibrary', y]);
-  assert.match(await page.locator('.lib-card', { has: editButton(page) }).innerText(), /~95 min/);
+  assert.deepEqual([(await shown(page))[0], await page.evaluate(() => scrollY)], ['#mylibrary/g-root', y]);
+  assert.match(await page.locator('.lib-card').innerText(), /~95 min/);
   await page.goBack();
   await page.waitForTimeout(200);
   assert.equal(await page.locator('#game-page').isVisible(), false);
@@ -67,14 +67,14 @@ test('How it’s played opens a page with its own address; Cancel, Back and savi
 });
 
 test('leaving with something typed asks first; what’s only been looked at doesn’t', async () => {
-  const page = await open('?db=test#mylibrary');
+  const page = await open('?db=test#mylibrary/g-root');
   await editButton(page).click();
   for (const id of ['roles', 'setup', 'exp', 'family']) await page.click(`#${id}-section > summary`);
   await page.click('.brand');
   await formGone(page);
   assert.deepEqual([await page.evaluate(() => location.hash), page.dialogs], ['#home', []], 'headings opened, nothing changed');
 
-  await go(page, '#mylibrary');
+  await go(page, '#mylibrary/g-root');
   await openCopy(page, 'g-root');
   await page.click('#copy-pictures summary');
   await page.click('#image-preview');
@@ -84,7 +84,7 @@ test('leaving with something typed asks first; what’s only been looked at does
 
   for (const [view, open, field] of [['game', () => editButton(page).click(), maxPlayers], ['copy', () => openCopy(page, 'g-root'), notes]]) {
     page.dialogs.length = 0;
-    await go(page, '#mylibrary');
+    await go(page, '#mylibrary/g-root');
     await open();
     const was = await page.inputValue(field);
     await page.fill(field, '5');
@@ -102,7 +102,7 @@ test('leaving with something typed asks first; what’s only been looked at does
     await page.click(`#${view}-back`);
     await page.waitForSelector(`#${view}-page`, { state: 'hidden' });
     assert.equal(page.dialogs.length, 3);
-    assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
+    assert.equal(await page.evaluate(() => location.hash), '#mylibrary/g-root');
     await open();
     assert.equal(await page.inputValue(field), was, 'gone');
     await page.click(`#${view}-page [data-action="close-form"]`); // Cancel says so itself: no question
@@ -155,7 +155,7 @@ test('their addresses work by themselves: reloaded, for a game you don’t have,
 
 test('someone else saving something meanwhile leaves the form alone; it shows once you’re done', async () => {
   const page = await open('?db=test#mylibrary');
-  await editButton(page).click();
+  await go(page, '#game/g-root');
   await page.fill(maxPlayers, '6');
   await page.locator('#game-title').focus(); // no longer in a field
   await db.query(`update public.games set name = 'Azul (new)' where id = 'g-azul'`);
@@ -195,7 +195,7 @@ test('adding a game while you record one: back to the form with the new game pic
 });
 
 test('a card for each part, one below the other; with room for it what’s filled in is open; on a phone the headings say what’s there; nothing about who has it', async () => {
-  const page = await open('?db=test#mylibrary');
+  const page = await open('?db=test#mylibrary/g-root');
   const openOnes = () => page.locator('.plus-section[open]').evaluateAll((els) => els.map((el) => el.id.replace('-section', '')));
   await editButton(page).click();
   assert.deepEqual(await openOnes(), []);
@@ -216,7 +216,7 @@ test('a card for each part, one below the other; with room for it what’s fille
   assert.deepEqual([page.dialogs, page.errors], [[], []]);
 });
 
-test('adding one starts with which game: one that’s here goes in your library, and then you say what you have of it', async () => {
+test('adding one starts with which game: one that’s here goes in your library, and you’re on its page there, to say what you have of it', async () => {
   await db.query(`update public.games set boxes = '[{"id":"xe","name":"European Expansion"},{"id":"xo","name":"Oceania"}]' where id = 'g-wing'`);
   await notAdas('g-wing');
   const page = await open('?db=test#mylibrary');
@@ -233,18 +233,18 @@ test('adding one starts with which game: one that’s here goes in your library,
   assert.equal(await page.locator('#game-found [data-action="new-game"]').textContent(), '+ None of these: add a new game called “wing”');
   assert.equal(await overflow(page), 0);
   await row.locator('button').click();
-  await page.waitForSelector('#copy-page:not([hidden])');
+  await page.waitForSelector('.lib-page');
   assert.equal(await toast(page), 'Wingspan is in your library now.');
-  assert.deepEqual([await title(page), await page.locator('#copy-note').textContent()], ['My copy of Wingspan', 'It’s in your library now. Fill in what you like: you can always do that later.']);
-  assert.equal(await page.locator('#copy-cancel').textContent(), 'Not now');
-  assert.equal(await page.locator('#copy-remove').isVisible(), false, 'it only just got there');
-  await page.locator('#own-box-options label', { hasText: 'Oceania' }).click();
+  assert.deepEqual([await page.evaluate(() => location.hash), await title(page), await page.title()], ['#mylibrary/g-wing', 'Wingspan', 'Wingspan · BBBGBB']);
+  assert.deepEqual(await boxesThere(page), { Expansions: ['+ European Expansion', '+ Oceania'] });
+  await haveBox(page, 'g-wing', 'Oceania');
+  assert.equal(await toast(page), 'Oceania is in your library now.');
+  await openCopy(page, 'g-wing');
   await page.fill(notes, 'Birds');
   await saveCopy(page);
-  assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
-  const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Wingspan' }) });
-  assert.match(await card.innerText(), /Oceania[\s\S]*Birds/);
-  assert.doesNotMatch(await card.innerText(), /European/);
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary/g-wing');
+  assert.match(await page.locator('.lib-card').innerText(), /Birds/);
+  assert.deepEqual(await boxesThere(page), { Expansions: ['+ European Expansion', 'Oceania'] }, 'her notes leave the expansions alone');
   await page.goBack();
   await page.waitForTimeout(200);
   assert.equal(await page.locator('#game-page, #copy-page').evaluateAll((els) => els.some((el) => !el.hidden)), false, 'Back doesn’t add it again');
@@ -262,7 +262,7 @@ test('adding one starts with which game: one that’s here goes in your library,
   assert.deepEqual([page.dialogs, page.errors], [[], []]);
 });
 
-test('a game that isn’t here yet: how it’s played first, then your copy, an expansion on both', async () => {
+test('a game that isn’t here yet: how it’s played first, then its page in your library; an expansion added there is the game’s and yours', async () => {
   const page = await open('?db=test#mylibrary');
   await page.waitForSelector('[data-action="add-game"]');
   await page.click('[data-action="add-game"]');
@@ -273,16 +273,21 @@ test('a game that isn’t here yet: how it’s played first, then your copy, an 
   assert.equal(await page.locator('#game-found').isVisible(), false);
   await page.fill(maxPlayers, '4');
   await page.click('#game-save');
-  await page.waitForSelector('#copy-page:not([hidden])');
+  await page.waitForSelector('.lib-page');
   assert.equal(await toast(page), 'Nova Luna added to the library.');
-  assert.equal(await title(page), 'My copy of Nova Luna');
-  await page.click('#own-boxes [data-action="add-open"]');
-  await page.fill('#own-box-new', 'Moon Phases');
-  await saveCopy(page); // typed and not added yet: counts too
+  assert.equal(await title(page), 'Nova Luna');
+  const field = page.locator('.lib-boxes .list-new');
+  await page.click('.lib-boxes .add-tile');
+  assert.equal(await field.evaluate((el) => el === document.activeElement), true, 'straight to typing it');
+  await page.locator('h1:visible').click();
+  await field.waitFor({ state: 'hidden' }); // nothing typed: a button again
+  await fillNew(field, 'Moon Phases');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#toast.show:has-text("Moon Phases is in your library now.")');
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Moon Phases'] });
   const { rows } = await db.query(`select g.boxes, c.expansions from public.games g join public.copies c on c.game_id = g.id where g.name = 'Nova Luna'`);
   assert.deepEqual([rows.length, rows[0].boxes.map((b) => b.name), rows[0].expansions], [1, ['Moon Phases'], ['Moon Phases']]);
-  const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Nova Luna' }) });
-  assert.deepEqual(await card.locator('.lib-actions > *').allTextContents(), ['My copy', 'How it’s played']);
+  assert.deepEqual(await page.locator('.lib-actions > *').allTextContents(), ['My copy', 'How it’s played']);
   assert.deepEqual([page.dialogs, page.errors], [[], []]);
 });
 
@@ -291,8 +296,8 @@ test('your copy changes nothing about the game, and the game’s page nothing ab
   const game = async () => (await db.query(`select * from public.games where id = 'g-root'`)).rows[0];
   const copies = async () => (await db.query(`select c.id, c.expansions, c.notes, c.color, (select string_agg(person_id, ',' order by person_id) from public.copy_owners o where o.copy_id = c.id) who from public.copies c where game_id = 'g-root' order by c.id`)).rows;
   const [wasGame, wasCopies] = [await game(), await copies()];
+  await haveBox(page, 'g-root', 'Homeland');
   await openCopy(page, 'g-root');
-  await page.locator('#own-box-options label', { hasText: 'Homeland' }).click();
   await page.fill(notes, 'The otter is missing');
   await saveCopy(page);
   assert.deepEqual(await game(), wasGame, 'not even by what’s only noted on Cleo’s copy');

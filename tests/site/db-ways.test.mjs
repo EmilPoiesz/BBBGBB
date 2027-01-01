@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fillNew, go, overflow, playing, setupPick, skipSetup, wonOn } from '../helpers/site.mjs';
+import { fillNew, gamePage, go, overflow, playing, setupPick, skipSetup, wonOn } from '../helpers/site.mjs';
 import { REPO } from '../helpers/database.mjs';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
 
@@ -262,8 +262,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   const page = await open('?db=test#mylibrary');
   const box = (name) => page.locator('.box-item', { has: page.locator('strong', { hasText: name }) });
   const edit = async () => {
-    await go(page, '#mylibrary');
-    await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+    await (await gamePage(page, 'g-root')).locator('[data-action="edit-game"]').click();
     await page.waitForSelector('#game-page:not([hidden])');
     await page.click('#exp-section > summary');
   };
@@ -325,8 +324,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
 test('any game: a way to win is added in its dialog, asked when it’s recorded, and a new name goes for the games before', async () => {
   const page = await open('?db=test#mylibrary');
   const edit = async (game) => {
-    await go(page, '#mylibrary');
-    await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) }).locator('[data-action="edit-game"]').click();
+    await (await gamePage(page, { Azul: 'g-azul', Wingspan: 'g-wing', Root: 'g-root' }[game])).locator('[data-action="edit-game"]').click();
     await page.waitForSelector('#game-page:not([hidden])');
   };
   const saved = async () => {
@@ -446,8 +444,7 @@ test('any game: an option of a way to win that needs a faction is set in the app
   await db.query(`update public.copies set expansions = '{Tides,Pacts}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
   const page = await open('?db=test#mylibrary');
   const edit = async () => {
-    await go(page, '#mylibrary');
-    await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+    await (await gamePage(page, 'g-root')).locator('[data-action="edit-game"]').click();
     await page.waitForSelector('#game-page:not([hidden])');
     await page.click('#exp-section > summary');
   };
@@ -567,8 +564,7 @@ test('any game: who can go for a way to win is a restriction on it, with one fac
   };
   assert.deepEqual(await offered(), { none: ['Siege', 'Alliance', 'Escape'], Bears: ['Siege', 'Alliance', 'Escape'], Wolves: ['Siege', 'Escape'], Otters: ['Siege', 'Escape'], Foxes: ['Siege'] });
   // In the form it's a restriction like any other. Two more: Siege for neither of two, an Alliance for either.
-  await go(page, '#mylibrary');
-  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+  await (await gamePage(page, 'g-root')).locator('[data-action="edit-game"]').click();
   assert.deepEqual([await restrictions(await wayPanel(page, 0)), await restrictions(await wayPanel(page, 1)), await restrictions(await wayPanel(page, 2))], [['excludes Most points'], ['requires Bears'], ['excludes Foxes']]);
   await restrict(await wayPanel(page, 0), 'excludes', 'Wolves');
   await page.click('#roles-section > summary');
@@ -608,7 +604,7 @@ test('a restriction on a way to win itself: with something in the setup, and wha
     { label: 'Alliance', options: [], win: { shares: true } },
   ])]);
   const page = await open('?db=test#mylibrary');
-  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+  await (await gamePage(page, 'g-root')).locator('[data-action="edit-game"]').click();
   await page.click('#setup-section > summary');
   await restrict(await wayPanel(page, 0), 'excludes', 'Truce (treaty)');
   const war = await goTo(page.locator('#setup-section'), 'Open war');
@@ -648,8 +644,7 @@ test('a restriction on a way to win itself: with something in the setup, and wha
 
 /** The form of Root, as it's set here to be a game nothing like it. */
 async function editRoot(page) {
-  await go(page, '#mylibrary');
-  await page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Root' }) }).locator('[data-action="edit-game"]').click();
+  await (await gamePage(page, 'g-root')).locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
 }
 async function saveRoot(page) {

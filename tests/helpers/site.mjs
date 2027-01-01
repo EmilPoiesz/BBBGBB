@@ -132,9 +132,36 @@ export async function newGame(page, name) {
   await page.fill('#game-form [name="name"]', name);
   await page.click('#game-found [data-action="new-game"]');
 }
-/** Your copy of a game (or that of whoever's library you're in), from its card. */
+/** A game on its page in the library: its card there. Goes to it first when that's not where you are: in the library you're in, else yours. */
+export async function gamePage(page, game) {
+  const card = page.locator(`.lib-page .lib-card[data-accent="${game}"]`);
+  if (!(await card.count())) {
+    const at = await page.evaluate(() => (location.hash.startsWith('#library') ? `#library/${location.hash.split('/')[1] ?? 'everyone'}` : '#mylibrary'));
+    await go(page, `${at}/${game}`);
+    await card.waitFor();
+  }
+  return card;
+}
+/** From there back to the list it's from. */
+export async function toList(page) {
+  await page.click('#view .back-link');
+  await page.waitForSelector('#lib-grid .lib-card');
+}
+/** There: an expansion is in the box now (have: false: not any more). */
+export async function haveBox(page, game, name, have = true) {
+  const card = await gamePage(page, game);
+  const tile = (there) => card.locator(`.lib-boxes .tile[aria-label="${name}${there ? '' : ', not in the library'}"]`);
+  await tile(!have).click();
+  await card.locator(`[data-action="${have ? 'box-have' : 'box-gone'}"]`).click();
+  await tile(have).waitFor();
+}
+/** The expansions there, by their heading: { Expansions: ['Riverfolk', '+ Homeland'] }; + for one that's not in the box. */
+export const boxesThere = (page) =>
+  page.locator('.lib-boxes .tiles').evaluateAll((all) =>
+    Object.fromEntries(all.map((el) => [el.previousElementSibling.textContent, [...el.querySelectorAll('.tile')].map((x) => `${x.matches('.none') ? '+ ' : ''}${x.lastElementChild.textContent}`)])));
+/** Your copy of a game (or that of whoever's library you're in), from its page. */
 export async function openCopy(page, game) {
-  await page.click(`[data-action="edit-copy"][data-id="${game}"]`);
+  await (await gamePage(page, game)).locator('[data-action="edit-copy"]').click();
   await page.waitForSelector('#copy-page:not([hidden])');
 }
 export async function saveCopy(page) {

@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { fillNew, go, openCopy, overflow, playing, saveCopy, setupSaid, toast, wonOn } from '../helpers/site.mjs';
+import { boxesThere, fillNew, gamePage, go, openCopy, overflow, playing, saveCopy, setupSaid, toast, toList, wonOn } from '../helpers/site.mjs';
 
 // Zoe joined on her own, is friends with Ben, and added Hive. Ben has it too, a box of his own.
 let zoe, z;
@@ -19,9 +19,11 @@ beforeEach(async () => {
 });
 const hive = async () => (await db.query(`select * from public.games where id = 'g-hive'`)).rows[0];
 const copyOf = async (person) => (await db.query(`select c.notes, c.expansions, c.color from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-hive' and o.person_id = $1`, [person])).rows[0];
-const card = (page, name = 'Hive') => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: new RegExp(`^${name}$`) }) });
+const IDS = { Hive: 'g-hive', 'Pairs Game': 'g-pairs', President: 'g-pres', Amerikaner: 'g-cards' };
+/** A game on its page in the library you're in. */
+const card = (page, name = 'Hive') => gamePage(page, IDS[name]);
 const edit = async (page, name = 'Hive') => {
-  await card(page, name).locator('[data-action="edit-game"]').click();
+  await (await card(page, name)).locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
 };
 const saveDialog = async (page) => {
@@ -39,7 +41,7 @@ const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 
 test('your copy: its notes, expansions and colour are yours, and nobody else’s library changes with them', async () => {
   const page = await as(ben, '?db=test#mylibrary');
-  await card(page).waitFor();
+  await card(page);
   await edit(page);
   assert.notEqual(await page.evaluate(() => document.activeElement?.name), 'name', 'no keyboard popping up');
   assert.deepEqual(await topOf(page), ['Hive', 'The game', 'Name'], 'no text above the fields');
@@ -48,24 +50,26 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   await openCopy(page, 'g-hive');
   assert.match(await text(page.locator('#own-copy')), /^Shared with [\s\S]*Also: Zoe’s copy$/);
   await page.fill('#copy-form [name="notes"]', 'One ant is missing');
-  await fillNew(page.locator('#own-box-new'), 'Mosquito');
   await page.click('#color-options label[title="#1f9e89"]');
   await saveCopy(page);
   assert.equal(await toast(page), 'Your copy of Hive is saved.');
+  await fillNew(page.locator('.lib-boxes .list-new'), 'Mosquito');
+  await page.click('[data-action="box-new-have"]');
+  await page.waitForSelector('#toast.show:has-text("Mosquito is in your library now.")');
   assert.deepEqual((await hive()).boxes.map((b) => b.name), ['Mosquito'], 'one more expansion of Hive: for everyone, and nothing to ask anyone');
   assert.equal(Number((await db.query('select count(*) n from public.game_changes')).rows[0].n), 0);
   assert.deepEqual(await copyOf('p-ben'), { notes: 'One ant is missing', expansions: ['Mosquito'], color: '#1f9e89' });
   assert.deepEqual(await copyOf(z), { notes: null, expansions: null, color: null });
-  assert.match(await text(card(page)), /Expansions Mo Mosquito One ant is missing/i);
+  assert.match(await text(await card(page)), /One ant is missing My copy How it’s played Expansions Mo Mosquito \+ Add an expansion/i);
 
   // In Zoe's library: her copy, without his notes. She sees his in his library.
   const hers = await as(zoe, '?db=test#mylibrary');
-  await card(hers).waitFor();
-  assert.doesNotMatch(await text(card(hers)), /Mosquito|ant is missing/);
+  await card(hers);
+  assert.doesNotMatch(await text(await card(hers)), /ant is missing/);
+  assert.deepEqual(await boxesThere(hers), { Expansions: ['+ Mosquito'] }, 'there is one now, but it isn’t in her box');
   await go(hers, '#library/p-ben');
-  await card(hers).waitFor();
-  assert.match(await text(card(hers)), /Mosquito One ant is missing/);
-  assert.equal(await card(hers).locator('[data-action="edit-copy"]').count(), 0, 'his copy is his');
+  assert.match(await text(await card(hers)), /One ant is missing[\s\S]*Mosquito/);
+  assert.equal(await (await card(hers)).locator('[data-action="edit-copy"]').count(), 0, 'his copy is his');
 
   // Taking it off your library says what goes with it.
   await openCopy(page, 'g-hive');
@@ -87,7 +91,7 @@ const change = async (who, changes, note = null) => db.value(who.id, `select pub
 
 test('what the game is: what’s missing is saved, the rest goes to a vote; yes makes it live for everyone', async () => {
   const page = await as(ben, '?db=test#mylibrary');
-  await card(page).waitFor();
+  await card(page);
   await edit(page);
   await page.fill('#game-form [name="playTime"]', '20');
   assert.equal(await page.locator('#vote-note').isVisible(), false, 'missing: just saved');
@@ -291,7 +295,7 @@ test('a change is shown like a diff: only what comes and goes, under what it’s
 test('only yours: no votes, you just change it', async () => {
   await db.value(zoe.id, `select public.leave_copy('g-hive')`);
   const page = await as(ben, '?db=test#mylibrary');
-  await card(page).waitFor();
+  await card(page);
   await edit(page);
   await page.fill('#game-form [name="maxPlayers"]', '4');
   await page.waitForTimeout(50);
@@ -304,7 +308,7 @@ test('only yours: no votes, you just change it', async () => {
 
 test('a friend’s game you don’t have: suggest changes to what it is, not to their copy; one you have too, you edit', async () => {
   const page = await as(zoe, '?db=test#library/p-ben');
-  await card(page, 'Pairs Game').waitFor();
+  await card(page, 'Pairs Game');
   await edit(page, 'Pairs Game');
   assert.deepEqual(await topOf(page), ['Pairs Game', 'The game', 'Name']);
   assert.equal(await page.locator('#game-note').textContent(), 'You don’t have it yourself: what you change goes to a vote among those who do.');
@@ -319,7 +323,7 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
 
   // The admin, while testing: no vote.
   const admin = await as(ada, '?db=test#library/p-ben');
-  await card(admin, 'Pairs Game').waitFor();
+  await card(admin, 'Pairs Game');
   await edit(admin, 'Pairs Game');
   await admin.fill('#game-form [name="maxPlayers"]', '10');
   assert.equal(await admin.locator('#vote-note').isVisible() && /Goes to a vote/.test(await text(admin.locator('#vote-note'))), false);
@@ -340,14 +344,11 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await db.as(ben.id, `insert into public.games (id, name, kind, decks, max_players, notes) values ('g-pres', 'President', 'cards', 1, 6, 'Twos are high')`);
   await db.query(`insert into public.plays (id, group_id, game_id, date) values ('r-pres', 'grp-bbbgbb', 'g-pres', '2026-12-24')`);
   await db.query(`insert into public.results (play_id, person_id, rank) values ('r-pres', 'p-ben', 1), ('r-pres', $1, 2)`, [z]);
-  const cards = async (page) => {
-    await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
-    await card(page, 'President').waitFor();
-  };
+  const cards = (page) => card(page, 'President');
   const page = await as(zoe, '?db=test#mylibrary');
   await cards(page);
-  assert.match(await text(card(page, 'President')), /Also known by Ben .*Twos are high/);
-  assert.equal(await card(page, 'President').locator('[data-action="remove-game"]').count(), 0, 'she has played it: she knows it');
+  assert.match(await text(await card(page, 'President')), /Also known by Ben .*Twos are high/);
+  assert.equal(await (await card(page, 'President')).locator('[data-action="remove-game"]').count(), 0, 'she has played it: she knows it');
   await edit(page, 'President');
   assert.deepEqual(await topOf(page), ['President', 'The game', 'Name'], 'no text above the fields');
   assert.equal(await page.locator('#vote-note').isVisible(), false);
@@ -365,10 +366,10 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   const row = (await db.query(`select * from public.games where id = 'g-pres'`)).rows[0];
   assert.deepEqual([row.notes, row.max_players, row.decks, row.low_wins, row.extra], ['Twos are high', 6, 1, false, {}], 'the game itself: as Ben added it');
   assert.equal(Number((await db.query('select count(*) n from public.game_changes')).rows[0].n), 0);
-  const hers = await text(card(page, 'President'));
+  const hers = await text(await card(page, 'President'));
   assert.match(hers, /up to 7 players 2 decks/);
   assert.doesNotMatch(hers, /Twos are high/);
-  assert.equal(await card(page, 'President').evaluate((el) => el.style.getPropertyValue('--accent')), '#1f9e89');
+  assert.equal(await (await card(page, 'President')).evaluate((el) => el.style.getPropertyValue('--accent')), '#1f9e89');
   // It's how she records it, and how it still is next time.
   await page.reload();
   await cards(page);
@@ -379,11 +380,11 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   // Ben sees his own in his library, and hers in hers.
   const his = await as(ben, '?db=test#mylibrary');
   await cards(his);
-  assert.match(await text(card(his, 'President')), /up to 6 players 1 deck Z Also known by Zoe Twos are high/);
+  assert.match(await text(await card(his, 'President')), /up to 6 players 1 deck Z Also known by Zoe Twos are high/);
   await go(his, `#library/${z}`);
-  await card(his, 'President').waitFor();
-  assert.match(await text(card(his, 'President')), /7 players 2 decks/);
-  assert.equal(await card(his, 'President').locator('.lib-actions').count(), 0, 'nothing to suggest: it’s how she plays it');
+  await card(his, 'President');
+  assert.match(await text(await card(his, 'President')), /7 players 2 decks/);
+  assert.equal(await (await card(his, 'President')).locator('.lib-actions').count(), 0, 'nothing to suggest: it’s how she plays it');
 
   // Back to how it was added: no version of her own any more.
   await page.fill('#game-form [name="notes"]', 'Twos are high');
@@ -409,15 +410,18 @@ test('a card game someone already added: “I know it” puts it in your games, 
   await page.click('#game-found [data-action="own-game"]');
   await page.waitForSelector('#toast.show:has-text("Amerikaner is in your library now.")');
   await page.reload();
-  await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
-  await card(page, 'Amerikaner').waitFor();
+  await page.waitForSelector('.lib-page');
+  await toList(page);
+  assert.deepEqual(await page.locator('.lib-entry .lib-name').allTextContents(), ['Amerikaner'], 'back to the card games');
   await page.click('[data-action="add-game"]');
   await page.fill('#game-form [name="name"]', 'amer');
   assert.match(await text(page.locator('#game-found')), /You know it/);
   await page.click('#game-page [data-action="close-form"]');
-  await card(page, 'Amerikaner').locator('[data-action="remove-game"]').click();
+  await (await card(page, 'Amerikaner')).locator('[data-action="remove-game"]').click();
   await page.waitForSelector('#toast.show:has-text("Amerikaner is off your library.")');
-  assert.equal(await card(page, 'Amerikaner').count(), 0);
+  await page.waitForSelector('#lib-grid');
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary', 'its page is gone: the list');
+  assert.equal(await page.locator('.lib-card').count(), 0);
   assert.equal(Number((await db.query(`select count(*) n from public.games where id = 'g-cards'`)).rows[0].n), 1, 'it stays for others');
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
@@ -456,7 +460,7 @@ test('renaming a role renames it in the recorded games that are yours to change;
   await db.as(ben.id, `insert into public.plays (id, group_id, game_id, date) values ('r-bens', 'grp-bbbgbb', 'g-hive', '2026-12-28')`);
   await db.as(ben.id, `insert into public.results (play_id, person_id, rank, role) values ('r-bens', $1, 1, 'Ant'), ('r-bens', 'p-ben', 2, 'Queen')`, [z]);
   const page = await as(zoe, '?db=test#mylibrary');
-  await card(page).waitFor();
+  await card(page);
   await edit(page);
   await page.click('#roles-section summary');
   await page.locator('#role-list input').nth(1).fill('Soldier Ant');

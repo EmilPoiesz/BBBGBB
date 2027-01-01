@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as } from '../helpers/site-db.mjs';
-import { openPage, go, overflow } from '../helpers/site.mjs';
+import { gamePage, go, openPage, overflow } from '../helpers/site.mjs';
 
 const flat = (t) => t.replace(/\s+/g, ' ').trim();
 const tiles = async (page) => (await page.locator('.stat').allInnerTexts()).map(flat);
@@ -97,14 +97,14 @@ test('a game’s own statistics: from the list and from your library, back where
   await page.click('[data-action="cancel-edit"]');
   await page.waitForSelector('.st-game');
   assert.equal(await page.evaluate(() => location.hash), '#stats/g-azul');
-  // From its card in the library: back to the library.
-  await go(page, '#mylibrary');
-  await page.locator('.lib-card', { hasText: 'Azul' }).locator('a', { hasText: 'My stats' }).click();
+  // From its page in the library: back to that.
+  await go(page, '#mylibrary/g-azul');
+  await page.locator('.lib-card a', { hasText: 'My stats' }).click();
   await page.waitForSelector('.st-game');
-  assert.equal(await page.locator('.back-link:visible').textContent(), '‹ My games library');
+  assert.equal(await page.locator('.back-link:visible').textContent(), '‹ Azul');
   await page.click('.back-link');
-  await page.waitForSelector('.lib-card');
-  assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
+  await page.waitForSelector('.lib-page');
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary/g-azul');
   // From a game you played, wherever it's listed: My stats, in the corner across from Edit and Delete, and back to where you were.
   assert.equal(await page.locator('.pf-to-stats').count(), 0);
   for (const [at, list, label, buttons] of [
@@ -165,25 +165,27 @@ test('a co-op game and its best score; many people: the five you play with most,
 });
 
 test('a game in your library: My copy, How it’s played, and My stats once you’ve played it; no switch', async () => {
-  await db.query(`update public.games set family = 'Tiles' where id in ('g-azul', 'g-wing')`); // the narrowest cards: inside a family's
-  const page = await as(ada, '?db=test#mylibrary');
+  await db.query(`update public.games set family = 'Tiles' where id in ('g-azul', 'g-wing')`); // both on one page
+  const page = await as(ada, '?db=test#mylibrary/g-azul');
   await page.waitForSelector('.lib-card');
   const card = (game) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) });
   const buttons = (game) => card(game).locator('.lib-actions > *').allTextContents();
   assert.deepEqual(await buttons('Azul'), ['My copy', 'How it’s played', 'My stats']);
   assert.deepEqual(await buttons('Wingspan'), ['My copy', 'How it’s played'], 'not played yet');
   assert.equal(await page.locator('#lib-stats, .pf-switch, .game-board, .role-stats').count(), 0, 'the rest is on the game’s page');
-  await page.setViewportSize({ width: 360, height: 700 });
-  const tops = await card('Azul').locator('.lib-actions > *').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
-  assert.equal(new Set(tops).size, 1, 'on one line');
-  assert.equal(await overflow(page), 0);
+  for (const width of [345, 360, 390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const tops = await card('Azul').locator('.lib-actions > *').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+    assert.equal(new Set(tops).size, 1, `on one line, ${width} wide`);
+    assert.equal(await overflow(page), 0);
+  }
   await card('Azul').locator('.lib-actions a').click();
   await page.waitForSelector('.st-game');
   assert.equal(await page.evaluate(() => location.hash), '#stats/g-azul');
   // A friend's library is as it was: the two of you, head to head.
-  await go(page, '#library/p-ben');
+  await go(page, '#library/p-ben/g-azul');
   assert.equal(await page.locator('.lib-actions a').count(), 0);
-  assert.equal(await card('Azul').locator('.h2h').count(), 1);
+  assert.equal(await page.locator('.lib-card .h2h').count(), 1);
   assert.deepEqual(page.errors, []);
 });
 
@@ -216,7 +218,7 @@ test('Team games: won together and won against each other are counted apart, on 
   assert.equal(await page.getByText('By number of players').count(), 0, 'always with four: nothing to compare');
   assert.equal(await overflow(page), 0);
   await go(page, '#library/p-ben');
-  const box = page.locator('.lib-card', { hasText: 'Pairs Game' }).locator('.h2h');
+  const box = (await gamePage(page, 'g-pairs')).locator('.h2h');
   await box.waitFor();
   const rows = await box.locator('li').evaluateAll((lis) => lis.map((li) => [...li.querySelectorAll('.gb-name, .gb-num')].map((x) => x.textContent.trim()).join(' ')));
   assert.deepEqual(rows, ['You 1 1', 'Ben 0 0', 'As a team 2 –']);
@@ -225,5 +227,5 @@ test('Team games: won together and won against each other are counted apart, on 
   assert.ok(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), '“As a team” isn’t cut off on a phone');
   assert.equal(await overflow(page), 0);
   assert.deepEqual(page.errors, []);
-  if (process.env.SHOT) await page.locator('.lib-card', { hasText: 'Pairs Game' }).screenshot({ path: process.env.SHOT });
+  if (process.env.SHOT) await page.locator('.lib-card').screenshot({ path: process.env.SHOT });
 });
