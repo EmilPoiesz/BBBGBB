@@ -1055,7 +1055,7 @@ test('recording without a deck expansion at the table: the standard deck, nothin
   assert.deepEqual(page.errors, []);
 });
 
-test('the turn order when recording: drag the players’ rows, or use the arrow keys; only noted once you did; not in a game without one', async () => {
+test('the turn order when recording: drag the players’ rows, or use the arrow keys; only noted once you did', async () => {
   page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
   const rows = page.locator('#place-grid .place-row');
@@ -1121,21 +1121,10 @@ test('the turn order when recording: drag the players’ rows, or use the arrow 
   await save();
   assert.deepEqual((await saved()).map((r) => r[1]), [null, null, null]);
   await edit();
+  await page.click('[data-action="turns-open"]'); // it isn't noted for this game any more
   await page.click('[data-action="turns-right"]');
   await save();
   assert.deepEqual(await saved(), [['p-ada', 1], ['p-ben', 2], ['p-cleo', 3]]);
-
-  // A game without a turn order: nothing to drag; one that had it noted keeps it.
-  await db.query(`update public.games set no_turns = true where id = 'g-azul'`);
-  await page.reload();
-  await go(page, '#mygames');
-  await edit();
-  assert.equal(await page.locator('.row-grip').count(), 3);
-  await page.click('[data-action="cancel-edit"]');
-  await go(page, '#record');
-  await page.selectOption('#record-game', { label: 'Azul' });
-  assert.equal(await page.locator('.row-grip').count(), 0);
-  assert.equal(await note(), '');
   assert.deepEqual(page.errors, []);
 });
 

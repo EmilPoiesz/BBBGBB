@@ -1787,7 +1787,7 @@ function renderGameStats(root, gameId, games) {
       ${sideStatsHTML(games, myPerson())}
       ${roleStatsHTML(lib, games)}
       ${aimStatsHTML(games)}
-      ${lib.noTurns ? '' : turnStatsHTML(games)}
+      ${turnStatsHTML(games, lib)}
       ${setupStatsHTML(games)}
     </div>
     ${statsSectionHTML('Games', `<ol class="pf-games">${shown.map((g) => myGameHTML(g, myPerson(), { named: false })).join('')}</ol>${games.length > shown.length ? showAllHTML('games', games.length) : ''}`)}
@@ -2469,6 +2469,7 @@ function newDraft(previous) {
     picks: {}, // playerId → what they picked for that role, a list of names (the Vagabond's character)
     aims: {}, // playerId → what they played for instead of points: { way, picks, with }, way '' while that's still to pick
     turnOrder: [], // the players' rows in the order they took their turns, once someone put them in order; [] = not noted
+    turnsOpen: null, // is that asked: true once it's tapped, false when it needn't be noted; null = as in the last game of it
     scores: {}, // in a game that scores points: playerId (or in a team game the team) → the points typed; the places follow
     picked: {}, // the same games: playerId (or team) → place picked by hand, whatever the points say
     winnersPicked: false, // the same for games where only the winner is noted: who won was picked by hand
@@ -2614,10 +2615,12 @@ function draftInTeams() {
 }
 /** How many teams there can be: two at least, and fewer than there are players (or nobody is in one with anyone). */
 const mostTeams = () => Math.min(TEAMS.length, Math.max(2, draftPlaying().length - 1, draft.teamCount ?? 0));
+/** The last game of this one that was recorded (and that fits). */
+const lastOf = (gameId, fits = () => true) => state.data.games.filter((g) => g.gameId === gameId && fits(g)).reduce((a, b) => (a && a.date > b.date ? a : b), null);
 /** How many there are, when they have no names: as picked, else as many as in the last one of this game, else two. */
 function draftTeamCount() {
   if (draft.teamCount) return Math.max(2, draft.teamCount);
-  const last = state.data.games.filter((g) => g.gameId === draft.gameId && teamsIn(g)).reduce((a, b) => (a && a.date > b.date ? a : b), null);
+  const last = lastOf(draft.gameId, teamsIn);
   return Math.min(last ? teamsIn(last).length : 2, mostTeams());
 }
 /** The teams the players who played can be in: by their names, or A, B, C… */
@@ -3453,9 +3456,12 @@ function renderCoopResult() {
 
 /* Turn order: the rows of the players, dragged into the order they took their turns. Only noted once someone did (or said
    it's right as it is), so an order nobody looked at is never recorded. */
-/** Does the game in the form have one? Not when it says it hasn't, or you're all against the game. (An edited one that had it noted keeps it.) */
-const draftHasTurns = () =>
-  Boolean(draft.gameId) && !draftIsCoop() && (gameById(draft.gameId)?.noTurns !== true || Boolean(state.editingRecord?.hadTurns && draft.gameId === state.editingRecord.gameId));
+/** Do you note it for this game? As in the last one: it means nothing when everyone plays at once, and nobody has to say so. */
+const notesTurns = (gameId) => Boolean(lastOf(gameId)?.results.some((r) => r.turn));
+/** Can there be one? Not when you're all against the game. */
+const draftCanHaveTurns = () => Boolean(draft.gameId) && !draftIsCoop() && draftPlaying().length > 1;
+/** Is it asked for in the form? Once it's tapped, or there already, or when you note it for this game; else it's a tap away. */
+const draftHasTurns = () => draftCanHaveTurns() && (draft.turnsOpen ?? (draft.turnOrder.length > 0 || notesTurns(draft.gameId)));
 /** The players' rows: in turn order once that's noted (whoever came later at the end), else as they are. */
 function draftRows() {
   const players = draftPlaying();
@@ -3475,8 +3481,8 @@ function renderTurns() {
     dot.title = turn ? `Went ${ordinal(turn)}` : '';
   }
   if ($('#place-grid').classList.contains('sorting')) return; // not while dragging: another line of text would move the rows
-  $('#turn-note').innerHTML = !draftHasTurns() || draftPlaying().length < 2
-    ? ''
+  $('#turn-note').innerHTML = !draftHasTurns()
+    ? draftCanHaveTurns() ? '<button type="button" class="link-btn" data-action="turns-open">+ Add turn order</button>' : ''
     : turns.length
       ? `In turn order: <strong>${esc(playerName(turns[0]))}</strong> went first. <button type="button" class="link-btn" data-action="turns-clear">Don’t note it</button>`
       : 'Turn order? Drag the players. <button type="button" class="link-btn" data-action="turns-right">Already right</button>';
@@ -3509,9 +3515,11 @@ function bindTurnOrder(grid) {
   $('#turn-note').addEventListener('click', (e) => {
     const { action } = e.target.closest('[data-action]')?.dataset ?? {};
     if (action === 'turns-right') inOrder();
-    if (action !== 'turns-clear') return;
+    if (!['turns-open', 'turns-clear'].includes(action)) return;
+    draft.turnsOpen = action === 'turns-open';
     draft.turnOrder = [];
     renderPlaceGrid();
+    $('#turn-note button').focus({ preventScroll: true });
   });
 }
 /** What to drag something by. */
@@ -4103,7 +4111,6 @@ function editResult(id) {
     teams: game.results.some((r) => r.team && teamName(r.team) !== r.team),
     sides: recordedSides(game),
     nobodyWon: Boolean(game.nobodyWon),
-    hadTurns: game.results.some((r) => r.turn),
     hadPoints: Boolean(game.wonBy || game.coop?.score != null || game.results.some((r) => r.score != null)),
     winnerOnly: Boolean(game.winnerOnly),
     gameId: game.gameId,
@@ -5046,7 +5053,8 @@ function aimStatsHTML(games) {
 
 /** Per setup choice (e.g. map): how often each option was played and who wins most on it. */
 /** For games recorded with turn order: how each turn position does. Is going first an advantage? */
-function turnStatsHTML(games) {
+function turnStatsHTML(games, lib) {
+  if (lib.noTurns && !notesTurns(lib.id)) return ''; // (from when a game said it has none)
   const stats = new Map();
   for (const record of versus(games)) {
     for (const r of record.results) {
@@ -5251,7 +5259,7 @@ function gameCardHTML(g, s, { sub = false } = {}) {
       ${ownBoxesHTML(g)}
       ${personalOf(g).notes ? `<p class="lib-notes">${esc(personalOf(g).notes)}</p>` : ''}
       ${scenarioBoxHTML(g)}
-      ${inMyLibrary() ? '' : gameBoardHTML(s, g) + sideStatsHTML(s.games) + roleStatsHTML(g, s.games) + (g.noTurns ? '' : turnStatsHTML(s.games)) + setupStatsHTML(s.games)}
+      ${inMyLibrary() ? '' : gameBoardHTML(s, g) + sideStatsHTML(s.games) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games, g) + setupStatsHTML(s.games)}
       ${gameActionsHTML(g, s.games)}
     </div>
   </article>`;
@@ -5484,6 +5492,7 @@ function updateSectionCounts() {
    win like the others: a line on that list, with its restrictions. So is that nobody may win: then it's the game that does. The others are
    setup choices marked with `win` (see addSetupChoice). */
 let formTeamSize; // what was saved for that when the form opened: it stays as it is
+let formNoTurns; // the same: from when a game said it has no turn order (see notesTurns)
 const against = () => $('#game-form').elements.against.value; // 'all' (everyone for themselves), 'teams' or 'game'
 const pointsRow = () => $('#way-list .points-row');
 const nobodyRow = () => $('#way-list .nobody-row');
@@ -6991,9 +7000,9 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.against.value = isCoopGame(game) ? 'game' : inTeams(game) ? 'teams' : 'all';
   form.elements.ends.value = game?.winnerOnly === true ? 'winner' : 'places';
-  form.elements.noTurns.checked = game?.noTurns === true;
   loadList(editorFor('team'), sidesOf(game) ?? []);
   formTeamSize = game?.teamSize;
+  formNoTurns = game?.noTurns;
   formColor = own.color ?? '';
   form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
@@ -7513,7 +7522,7 @@ function readGameForm() {
     sides: against() === 'teams' && teams.names.length ? teams.names : undefined,
     winnerOnly: f.ends.value === 'winner' ? true : undefined,
     canLose: nobodyRow() ? true : undefined,
-    noTurns: f.noTurns.checked ? true : undefined,
+    noTurns: formNoTurns,
     scoresPoints: pointsRow() ? true : undefined,
     lowWins: pointsRow() && 'low' in pointsRow().dataset ? true : undefined,
     color: formColor || undefined, // picked; none: the box's own

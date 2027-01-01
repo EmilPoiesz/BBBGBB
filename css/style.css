@@ -926,9 +926,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 :is(.plus-section, .ask) .link-btn { justify-self: start; }
 :is(.plus-section, .ask) .exp-list { margin: 0; gap: .3rem; }
 .plus-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.tick { display: flex; align-items: flex-start; gap: .5rem; min-height: 1.6rem; font-size: .9rem; font-weight: 700; cursor: pointer; }
-.tick em { font-style: normal; font-weight: 400; font-size: .82rem; color: var(--muted); }
-.tick input { flex: none; min-height: 0; margin: .15rem 0 0; }
 .role-stats summary { cursor: pointer; font-weight: 700; font-size: .88rem; color: var(--blue); width: fit-content; }
 .role-stats .mini { margin-top: .5rem; }
 .mini .sub td { padding-top: .2rem; padding-bottom: .2rem; font-size: .82rem; color: var(--muted); }

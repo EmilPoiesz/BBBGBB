@@ -367,7 +367,6 @@ test('how it’s played and won: only what applies is there; the rest stays as i
     assert.equal(await page.locator('#way-list > .add-row').isVisible(), false, 'a team wins on points, or as it does');
     await answer(page, 'Together against the game');
     assert.deepEqual([await asked(), await chosen()], [['Who plays against whom'], ['Together against the game']]);
-    assert.equal(await page.locator('[name="noTurns"]').isVisible(), false);
     await answer(page, 'Everyone for themselves');
   });
   assert.deepEqual(await how(), before, 'looked at, and back: the same');
@@ -482,17 +481,44 @@ test('a recorded team game shows its teams: who against whom, and opened a block
   assert.deepEqual(page.errors, []);
 });
 
-test('no turn order: ticked on the game, it isn’t asked for, and My statistics has no table of it', async () => {
+test('turn order is a tap away when you record a game, and there when you noted it the last time; the game itself doesn’t say', async () => {
   const page = await as(ada, '?db=test#home');
-  await go(page, '#stats/g-azul');
-  assert.equal(await page.locator('.role-stats', { hasText: 'By turn order' }).count(), 1);
-  await rules(page, 'Azul', (r) => r.locator('[name="noTurns"]').check());
-  assert.deepEqual((await db.query('select id from public.games where no_turns')).rows, [{ id: 'g-azul' }]);
-  await go(page, '#stats/g-azul');
-  assert.equal(await page.locator('.role-stats', { hasText: 'By turn order' }).count(), 0);
-  await record(page, 'Azul', ['Ben']);
-  assert.equal(await page.locator('.row-grip').count(), 0);
-  await page.selectOption('#record-game', { label: 'Wingspan' });
-  assert.equal(await page.locator('.row-grip').count(), 2);
+  const add = page.locator('[data-action="turns-open"]');
+  const grips = page.locator('.row-grip');
+  await record(page, 'Wingspan', ['Ben', 'Cleo']);
+  assert.deepEqual([await add.textContent(), await grips.count()], ['+ Add turn order', 0]);
+  await add.click();
+  assert.deepEqual([await add.count(), await grips.count(), await page.evaluate(() => document.activeElement.dataset.action)], [0, 3, 'turns-right']);
+  await page.keyboard.press('Enter');
+  assert.match(await page.locator('#turn-note').innerText(), /^In turn order: Ada went first\./);
+  await page.click('[data-action="turns-clear"]');
+  assert.deepEqual([await add.count(), await grips.count()], [1, 0], 'not after all');
+  await add.click();
+  await page.click('[data-action="turns-right"]');
+  assert.equal(await overflow(page), 0);
+  for (const [name, place] of [['Ada', 1], ['Ben', 2], ['Cleo', 3]]) await tapPlace(page, name, place);
+  await save(page);
+  // The next one: it's there. Left alone, it isn't noted, and then it isn't there the time after.
+  for (const open of [true, false]) {
+    await record(page, 'Wingspan', []);
+    assert.deepEqual([await add.count(), await grips.count()], open ? [0, 3] : [1, 0]);
+    for (const [name, place] of [['Ada', 1], ['Ben', 2], ['Cleo', 3]]) await tapPlace(page, name, place);
+    await save(page);
+    assert.equal((await db.query(`select count(turn)::int n from public.results where play_id = $1`, [(await latest()).id])).rows[0].n, 0);
+  }
+  // Alone against the game, or all together: there is none.
+  await record(page, 'Bomb Busters', []);
+  assert.equal(await page.locator('#turn-note').innerText(), '');
+  // A game that said it has none, from when that was a box to tick: that stays as it is, and its table isn't there.
+  const table = page.locator('.role-stats', { hasText: 'By turn order' });
+  await go(page, '#stats/g-wing');
+  assert.equal(await table.count(), 1);
+  await db.query(`update public.games set no_turns = true where id = 'g-wing'`);
+  await page.reload();
+  await rules(page, 'Wingspan', (r) => r.locator('[name="playTime"]').fill('80'));
+  assert.deepEqual((await db.query(`select id, play_time from public.games where no_turns`)).rows, [{ id: 'g-wing', play_time: 80 }]);
+  await go(page, '#stats/g-wing');
+  await page.waitForSelector('.stats');
+  assert.equal(await table.count(), 0);
   assert.deepEqual(page.errors, []);
 });
