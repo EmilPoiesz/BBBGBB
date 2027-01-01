@@ -860,7 +860,7 @@ test('your copy’s page: its picture shows whole, at its own shape; a wide one 
 });
 
 test('editing a game: its lists are kept, folded, each heading saying what’s in it; a problem opens its section', async () => {
-  await db.query(`update public.copies set expansions = '{Riverfolk,Underworld}' where game_id = 'g-wing' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.giveBoxes('p-ada', 'g-wing', ['Riverfolk', 'Underworld']);
   await db.query(`update public.games set family = 'Woodland', roles = '{Marquise de Cat,Eyrie,Woodland Alliance}', role_label = 'Faction',
     setup = '[{"label":"Map","options":["Autumn","Winter"]}]'::jsonb where id = 'g-wing'`);
   const page = await as(ada, '?db=test#mylibrary');

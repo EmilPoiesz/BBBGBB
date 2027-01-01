@@ -731,7 +731,8 @@ body:has(> :is(#game-page, #copy-page):not([hidden])) .toast { bottom: 5rem; } /
 #copy-form[data-pictures="none"] .copy-about { grid-column: 1 / -1; }
 #own-copy-who { display: grid; gap: .55rem; }
 #own-copy-who p { margin: 0; }
-#copy-remove { align-self: flex-start; }
+.copy-gone { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; }
+.same-boxes { justify-self: start; margin-top: .5rem; }
 /* Tapping it opens what you can do with it: a small pencil in its corner says so, or the + when there's none */
 .image-preview {
   position: relative;
@@ -1042,6 +1043,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .lib-boxes .tile.none .pic { border: 2px dashed var(--line-soft); background: none; }
 .lib-boxes .tile.none[aria-expanded="true"] { color: inherit; }
 .lib-boxes .tile.none[aria-expanded="true"] .pic { border-color: var(--ink); color: inherit; }
+/* A game that isn't in the library itself (an expansion for it is, or another one of its family): in grey, to add. */
+.not-had > .lib-band, .not-had .lib-head > .lib-thumb { filter: grayscale(1); opacity: .5; }
+.not-had .lib-name { color: var(--muted); }
 .box-panel { display: grid; gap: .45rem; }
 .box-panel p { margin: 0; }
 @media (max-width: 500px) { .lib-boxes .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

@@ -18,7 +18,10 @@ beforeEach(async () => {
   await db.value(zoe.id, `select public.answer_friend('p-ben', true)`);
 });
 const hive = async () => (await db.query(`select * from public.games where id = 'g-hive'`)).rows[0];
-const copyOf = async (person) => (await db.query(`select c.notes, c.expansions, c.color from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-hive' and o.person_id = $1`, [person])).rows[0];
+const copyOf = async (person) => ({
+  ...(await db.query(`select c.notes, c.color from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-hive' and c.box is null and o.person_id = $1`, [person])).rows[0],
+  expansions: await db.boxesOf(person, 'g-hive'),
+});
 const IDS = { Hive: 'g-hive', 'Pairs Game': 'g-pairs', President: 'g-pres', Amerikaner: 'g-cards' };
 /** A game on its page in the library you're in. */
 const card = (page, name = 'Hive') => gamePage(page, IDS[name]);
@@ -59,7 +62,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   assert.deepEqual((await hive()).boxes.map((b) => b.name), ['Mosquito'], 'one more expansion of Hive: for everyone, and nothing to ask anyone');
   assert.equal(Number((await db.query('select count(*) n from public.game_changes')).rows[0].n), 0);
   assert.deepEqual(await copyOf('p-ben'), { notes: 'One ant is missing', expansions: ['Mosquito'], color: '#1f9e89' });
-  assert.deepEqual(await copyOf(z), { notes: null, expansions: null, color: null });
+  assert.deepEqual(await copyOf(z), { notes: null, expansions: [], color: null });
   assert.match(await text(await card(page)), /One ant is missing My copy How it’s played Expansions Mo Mosquito \+ Add an expansion/i);
 
   // In Zoe's library: her copy, without his notes. She sees his in his library.
@@ -75,7 +78,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   await openCopy(page, 'g-hive');
   await page.click('#copy-remove');
   await page.waitForTimeout(400);
-  assert.equal(page.dialogs.at(-1), 'Remove Hive from your library? Your notes & expansions for it go too.');
+  assert.equal(page.dialogs.at(-1), 'Remove Hive and Mosquito from your library? Your notes for them go too.');
   assert.deepEqual([await overflow(page), await overflow(hers), ...page.errors, ...hers.errors], [0, 0]);
 });
 
@@ -427,8 +430,8 @@ test('a card game someone already added: “I know it” puts it in your games, 
 });
 
 test('Record a game: expansions that add nothing to pick start unticked; someone else’s can be put on the table, and editing keeps what was recorded', async () => {
-  await db.query(`update public.copies c set expansions = '{Mosquito}' from public.copy_owners o where o.copy_id = c.id and c.game_id = 'g-hive' and o.person_id = 'p-ben'`);
-  await db.query(`update public.copies c set expansions = '{Mosquito,Ladybug}' from public.copy_owners o where o.copy_id = c.id and c.game_id = 'g-hive' and o.person_id = $1`, [z]);
+  await db.giveBoxes('p-ben', 'g-hive', ['Mosquito']);
+  await db.giveBoxes(z, 'g-hive', ['Mosquito', 'Ladybug']);
   const page = await as(ben, '?db=test#record');
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-form [name="gameId"]', 'g-hive');

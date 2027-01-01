@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import * as db from './db.js';
-import { changesFor, copyDetailOf, documentFromRows, houseRulesOf, pictureChanges, pictureKeys, picturesOf, picturesOnGame, splitFacts, withHouseRules } from './dbshape.js';
+import { changesFor, copyDetailOf, documentFromRows, houseRulesOf, idForName, pictureChanges, pictureKeys, picturesOf, picturesOnGame, splitFacts, withHouseRules } from './dbshape.js';
 import { findPictures, downloadPicture } from './pictures.js';
 import { computeStandings, standingsWithMovement, sortGames, ordinal, placesProblem, resultsFromPlaces, placesFromPoints, pickedPlaces, RANKINGS } from './scoring.js';
 
@@ -82,7 +82,7 @@ function myCircle() {
   const ids = new Set();
   for (const g of state.data.games) if (gamePlayers(g).includes(me)) gamePlayers(g).forEach((id) => ids.add(id));
   for (const t of state.data.tournaments) if (t.players.includes(me)) t.players.forEach((id) => ids.add(id));
-  for (const g of state.data.library) for (const copy of copiesOf(g)) if (copy.includes(me)) copy.forEach((id) => ids.add(id));
+  for (const g of state.data.library) for (const copy of [...copiesOf(g), ...(g.boxCopies ?? []).map((c) => c.owners)]) if (copy.includes(me)) copy.forEach((id) => ids.add(id));
   circleCache = { data: state.data, ids };
   return ids;
 }
@@ -111,11 +111,11 @@ function canManagePerson(pid) {
   if (!canEdit()) return false;
   return !dbRows() || pid === myPerson() || (!isClaimed(pid) && sharesGroup(pid));
 }
-/** A game's details: if you look after one of its owners (or nobody owns it). A card game: anyone, their own version. */
+/** A game's details: if you look after someone who has it, or an expansion for it (or nobody does). A card game: anyone, their own version. */
 function canEditGame(game) {
   if (!canEdit()) return false;
   if (isCardGame(game)) return true;
-  const owners = ownersOf(game);
+  const owners = holdersOf(game);
   return !dbRows() || !owners.length || owners.some(canManagePerson);
 }
 /** What a game is (its name, players, roles…) is the same for everyone who has it. May you change what's there, just like
@@ -267,6 +267,8 @@ function gameColor(id) {
 /** style and data-accent for something in a game's colour; the box colour fills in when it's worked out. */
 const accentOf = (id) => `style="--accent:${gameColor(id)}" data-accent="${esc(id)}"`;
 const ownersOf = (game) => (game.owners ?? []).filter(playerById);
+/** Who has something of a game: the game itself, or an expansion for it. It's in their library then. */
+const holdersOf = (game) => [...new Set([...ownersOf(game), ...(game.boxCopies ?? []).flatMap((c) => c.owners)])].filter(playerById);
 // A game family: games that go together, like a second edition, the next one in a series, or a spin-off (Ladybohn and Al Cabohne with Bohnanza).
 // Each is its own game with its own standings; the family just ties them together. The game it's called after needn't say it's in it.
 const familyOf = (game) => game?.family?.trim() ?? '';
@@ -274,9 +276,10 @@ const familyKey = (game) => (familyOf(game) || game.name).trim().toLowerCase();
 const families = () => [...new Set(state.data.library.map(familyOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 /**
  * A game's copies, each listing the owners who share it. Owners in one of the game's `sharedCopies` (a couple, say)
- * own that copy together; every other owner has a copy of their own.
+ * own that copy together; every other owner has a copy of their own. box: those of one of its expansions (its id).
  */
-function copiesOf(game) {
+function copiesOf(game, box = null) {
+  if (box) return (game?.boxCopies ?? []).filter((c) => c.box === box).map((c) => c.owners.filter(playerById)).filter((c) => c.length);
   const owners = ownersOf(game);
   const shared = game?.sharedCopies ?? [];
   const copies = [];
@@ -287,19 +290,21 @@ function copiesOf(game) {
   }
   return copies;
 }
-/** Who owns a game, on its card: "Co-owned by Ada & Ben", or with more copies a line for each, its owners' faces by their
- * names. A copy of someone who has joined that you're not on: Ask to share (or that you've asked). */
-function ownersHTML(copies, game = null) {
+/** The same people with the same copies, in whatever order? */
+const sameCopies = (a, b) => JSON.stringify(a.map((c) => [...c].sort()).sort()) === JSON.stringify(b.map((c) => [...c].sort()).sort());
+/** Who owns a game, on its card, or an expansion (box): "Co-owned by Ada & Ben", or with more copies a line for each, its owners' faces by
+ * their names. A copy of someone who has joined that you're not on: Ask to share (or that you've asked). */
+function ownersHTML(copies, game = null, box = null) {
   const faces = (copy) => `<span class="avatar-stack">${copy.map((id) => avatar(id, 'sm')).join('')}</span>`;
   const names = (copy) => esc(joinNames(copy.map(playerName)));
   const ask = (copy) => {
     const me = myPerson();
     const owner = copy.find((id) => isClaimed(id) && id !== me);
     if (!game || !me || copy.includes(me) || !owner || copy.some((id) => canManagePerson(id))) return '';
-    const asked = requestsOf('out').some((r) => r.kind === 'share' && r.game === game.id && r.person === owner);
+    const asked = requestsOf('out').some((r) => r.kind === 'share' && r.game === game.id && (r.box ?? null) === box && r.person === owner);
     return asked
       ? ' <span class="muted small">· asked to share</span>'
-      : ` <button type="button" class="link-btn ask-share" data-action="ask-share" data-id="${esc(game.id)}" data-owner="${esc(owner)}">Ask to share</button>`;
+      : ` <button type="button" class="link-btn ask-share" data-action="ask-share" data-id="${esc(game.id)}"${box ? ` data-box="${esc(box)}"` : ''} data-owner="${esc(owner)}">Ask to share</button>`;
   };
   if (copies.length === 1) {
     return `<div class="owners">${faces(copies[0])}<span>${copies[0].length > 1 ? 'Co-owned' : 'Owned'} by ${names(copies[0])}${ask(copies[0])}</span></div>`;
@@ -307,7 +312,8 @@ function ownersHTML(copies, game = null) {
   return `<div class="owners owners-copies"><span class="copies-label">${copies.length} copies</span>
     <ul class="copy-list">${copies.map((copy) => `<li>${faces(copy)}<span>${names(copy)}${ask(copy)}</span></li>`).join('')}</ul></div>`;
 }
-/** Requests about games (from the database): [{ id, kind: 'share'|'change', game, game_name, note, direction, person, name }]. */
+/** Requests about games (from the database): [{ id, kind: 'share'|'change', game, box, game_name, note, direction, person, name }]. box: when
+ * it's about an expansion; game_name says it all ("Homeland (Root)", "Root and its 3 expansions"). */
 const requestsOf = (direction) => (dbRows()?.requests ?? []).filter((r) => !direction || r.direction === direction);
 /** Keep a game's shared copies in step with its owners: only current owners, and only copies two or more share. */
 function tidySharedCopies(game) {
@@ -341,29 +347,38 @@ function knownByHTML(game) {
   )}</span></div>`;
 }
 const boardGames = () => state.data.library.filter((g) => !isCardGame(g));
-/** What's personal about a game: its notes, expansions and colour. In the shared database they're each copy's own: those
- * of the library on screen, else yours; for a game you don't have, the first copy's that says something. The data file
- * keeps them on the game, and so do card games (with someone's house rules, see asPlayedBy). */
+/** What's personal about a game: its notes and colour. In the shared database they're each copy's own: those of the library
+ * on screen, else yours; for a game you don't have, the first copy's that says something. The data file keeps them (and
+ * which expansions there are) on the game, and so do card games (with someone's house rules, see asPlayedBy). */
 function personalOf(game, person = shelfOwner()) {
   if (isCardGame(game)) return asPlayedBy(game, person);
   if (!game || !dbRows()) return game ?? {};
   const copy = copiesOf(game).find((c) => c.includes(person));
   return (copy ? copyDetailOf(game, copy) : game.copyDetails?.[0]) ?? {};
 }
+/** What's noted on someone's copy of a game, or of one of its expansions (box): { owners, notes, color }. */
+const copyOf = (game, person, box = null) =>
+  (box ? (game.boxCopies ?? []).find((c) => c.box === box && c.owners.includes(person)) : copyDetailOf(game, copiesOf(game).find((c) => c.includes(person)) ?? [])) ?? {};
 /** Whose games you're looking at: the library on screen's, else yours. */
 const shelfOwner = () => (['library', 'mylibrary', ...Object.keys(FORMS)].includes(state.view) && state.libOwner) || myPerson();
-const expansionsOf = (game) => personalOf(game).expansions ?? [];
+/** The expansions someone has for a game (names), with or without the game itself: each is a copy of its own. In everyone's library, for a
+ * game you have nothing of: the ones anyone has. */
+function expansionsOf(game, person = shelfOwner()) {
+  if (!dbRows()) return game?.expansions ?? [];
+  const holders = holdersOf(game);
+  const whose = state.libOwner || holders.includes(person) ? [person] : holders;
+  return boxesOf(game).filter((b) => copiesOf(game, b.id).some((copy) => copy.some((id) => whose.includes(id)))).map((b) => b.name);
+}
 const rolesOf = (game) => game?.roles ?? [];
 /* Expansions. A game knows them, the same for everyone who has it (`boxes`: [{ id, name, type, roles, setup, players }], and your
    own picture of it: image, credit), with what each adds: roles and setup options by name, and for how many players it is then. What's in no
-   expansion comes with the game itself. Which ones you own is on your copy (expansionsOf), by name. */
-/** A game's expansions. One that's only noted on a copy (or in an old data file) is there too, as just a name. */
+   expansion comes with the game itself. Each one someone has is a copy of its own (`boxCopies`: [{ box, owners, notes }]), whether or not
+   they have the game (copiesOf with its id, expansionsOf). */
+/** A game's expansions. One that's only noted in an old data file is there too, as just a name. */
 function boxesOf(game) {
   if (!game || isCardGame(game)) return [];
   const boxes = [...(game.boxes ?? [])];
-  for (const name of [...(game.expansions ?? []), ...(game.copyDetails ?? []).flatMap((d) => d.expansions ?? [])]) {
-    if (!boxes.some((b) => sameName(b.name, name))) boxes.push({ id: `n${[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7).toString(36)}`, name });
-  }
+  for (const name of game.expansions ?? []) if (!boxes.some((b) => sameName(b.name, name))) boxes.push({ id: idForName(name), name });
   return boxes;
 }
 /** Expansions by type ("Decks", "Hirelings"; '' for the main ones), as [[type, expansions]], in the order of the list. */
@@ -1190,7 +1205,7 @@ function profileGameHTML(game, personId, { named = true } = {}) {
 function renderProfile(root) {
   const me = playerById(myPerson());
   const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
-  const library = boardGames().filter((g) => ownersOf(g).includes(me.id)).sort(favoritesFirst());
+  const library = boardGames().filter((g) => holdersOf(g).includes(me.id)).sort(favoritesFirst());
   const tournaments = competitionsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
@@ -1359,7 +1374,7 @@ function renderFriend(root) {
   }
   const together = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(them.id) && gamePlayers(g).includes(me))).reverse();
   const { mine, theirs } = headToHead(together, them.id, me);
-  const library = boardGames().filter((g) => ownersOf(g).includes(them.id)).sort(favoritesFirst(undefined, them.id));
+  const library = boardGames().filter((g) => holdersOf(g).includes(them.id)).sort(favoritesFirst(undefined, them.id));
   const shared = competitionsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
   const running = shared.filter((t) => t.open);
   const completed = shared.filter((t) => !t.open);
@@ -1704,7 +1719,7 @@ function statsGamesHTML(games) {
   return `<li class="st-labels" aria-hidden="true"><div class="st-row"><span>Game</span><span class="st-n">Played</span><span class="st-n">Won</span></div></li>${rows
     .map((r) => {
       const lib = gameById(r.id);
-      const about = [isCoopGame(lib) ? 'Co-op' : '', isCardGame(lib) ? 'Card game' : ownersOf(lib ?? {}).includes(me) ? '' : 'Not in your library'].filter(Boolean).join(' · ');
+      const about = [isCoopGame(lib) ? 'Co-op' : '', isCardGame(lib) ? 'Card game' : holdersOf(lib ?? {}).includes(me) ? '' : 'Not in your library'].filter(Boolean).join(' · ');
       return `<li ${accentOf(r.id)}><a class="st-row" href="#stats/${encodeURIComponent(r.id)}">
         <span class="lib-thumb st-tile" aria-hidden="true">${lib ? gameThumbHTML(lib) : thumbFallback(r.name)}</span>
         <span class="st-name"><strong>${esc(r.name)}</strong><span class="st-bar" style="width:${(100 * r.played) / most}%" aria-hidden="true"><i style="width:${(100 * r.won) / r.played}%"></i></span>${
@@ -1778,7 +1793,7 @@ function renderGameStats(root, gameId, games) {
   const kinds = [t.vs, t.coop, t.solo].filter((x) => x.played).length;
   const missions = games.filter(isScenarioSession);
   const done = new Set(missions.flatMap((g) => (g.coop.won ? scenarioList(g) : scenarioList(g).slice(0, -1)))); // lost: all but the last
-  const chips = [playerRange(lib), isCoopGame(lib) ? 'Co-op' : '', isCardGame(lib) ? 'Card game' : ownersOf(lib).includes(myPerson()) ? 'In your library' : 'Not in your library'].filter(Boolean);
+  const chips = [playerRange(lib), isCoopGame(lib) ? 'Co-op' : '', isCardGame(lib) ? 'Card game' : holdersOf(lib).includes(myPerson()) ? 'In your library' : 'Not in your library'].filter(Boolean);
   const shown = state.statsAll.has('games') ? games : games.slice(0, STATS_ROWS);
   root.innerHTML = `
     ${backLink}
@@ -3615,7 +3630,7 @@ function draftBoxes() {
   const table = [myPerson(), ...draftPlaying().map((p) => p.id)];
   const has = (b) => {
     if (!dbRows()) return boxNamed(game.expansions ?? [], b);
-    return (game.copyDetails ?? []).some((d) => d.owners.some((id) => table.includes(id)) && boxNamed(d.expansions ?? [], b));
+    return copiesOf(game, b.id).some((copy) => copy.some((id) => table.includes(id)));
   };
   const results = draftPlaying().map((p) => ({ role: draft.roles[p.id], picks: draft.picks[p.id] }));
   const gone = draft.expansions.filter((name) => !boxesOf(game).some((b) => sameName(b.name, name))).map((name) => ({ name })); // noted on an older game
@@ -4691,7 +4706,7 @@ function renderLibrary(root, { owner = null } = {}) {
   const mine = own && own === myPerson();
   const cards = (own ? state.myKind : state.libKind) === 'cards';
   const sort = own ? state.mySort : state.libSort;
-  const nBoard = own ? boardGames().filter((g) => ownersOf(g).includes(own)).length : boardGames().length;
+  const nBoard = own ? boardGames().filter((g) => holdersOf(g).includes(own)).length : boardGames().length;
   const nCards = own ? cardGamesOf(own).length : state.data.library.length - nBoard;
   // Back to the page the library belongs to: yours, or the friend's (which needs you signed in).
   const back = mine
@@ -5243,19 +5258,21 @@ function renderLibraryGrid() {
 
 /* ---------- The library's cards ----------
    A card is a game, or a family of them, and opens a page of its own (renderLibraryPage). */
-/** The games in the library on screen: everyone's, or one person's: the board games they own, or the card games they know. */
+/** The games in the library on screen: everyone's, or one person's: the board games they have something of, or the card games they know. */
 function gamesInLibrary(cards) {
   const own = state.libOwner;
-  return own && cards ? cardGamesOf(own) : state.data.library.filter((g) => isCardGame(g) === cards && (!own || ownersOf(g).includes(own))).map((g) => asPlayedBy(g));
+  return own && cards ? cardGamesOf(own) : state.data.library.filter((g) => isCardGame(g) === cards && (!own || holdersOf(g).includes(own))).map((g) => asPlayedBy(g));
 }
-/** Games as cards: [{ key, name, games }], a family's games together: first the one it's called after, then A–Z. One game goes by its own name. */
+/** What a card with these games is called: a family by its name, as the game it's called after writes it; one game by its own. */
+const entryName = (key, games) => (games.length === 1 ? games[0].name : games.find((g) => g.name.trim().toLowerCase() === key)?.name ?? familyOf(games.find(familyOf)));
+/** Games as cards: [{ key, name, games }], a family's games together: first the one it's called after, then A–Z. */
 function libraryEntries(games) {
   const entries = new Map();
   for (const g of games) entries.set(familyKey(g), [...(entries.get(familyKey(g)) ?? []), g]);
   return [...entries].map(([key, list]) => {
     const first = (g) => g.name.trim().toLowerCase() === key;
     const games = list.sort((a, b) => first(b) - first(a) || byName(a, b));
-    return { key, games, name: games.length === 1 || first(games[0]) ? games[0].name : familyOf(games[0]) };
+    return { key, games, name: entryName(key, games) };
   });
 }
 let pageSeen = null; // the page that was open last: { id: the game's in its address, key: its family's }
@@ -5267,18 +5284,23 @@ function libraryEntry(id) {
   const entries = libraryEntries(gamesInLibrary(isCardGame(game)));
   return entries.find((e) => e.games.some((g) => g.id === id)) ?? entries.find((e) => e.key === key) ?? null;
 }
+/** Is the game itself in the library on screen, or only an expansion for it? */
+const hadHere = (g) => !state.libOwner || isCardGame(g) || ownersOf(g).includes(state.libOwner);
 /** One card in the list: the picture, the name, and a line about it; all of them as high. found: what you were looking for, when it's in there. */
 function entryHTML(e, found = []) {
   const g = e.games.find((x) => x.image) ?? e.games[0]; // whose picture and colour
   const [one, more] = [e.games[0], e.games.length > 1];
-  const boxes = e.games.reduce((n, x) => n + boxesOf(x).filter((b) => boxNamed(expansionsOf(x), b)).length, 0);
+  const boxes = e.games.flatMap((x) => expansionsOf(x));
+  const had = e.games.filter(hadHere).length;
   const line = found.length
     ? found
-    : [
-        more ? plural(e.games.length, 'game') : playerRange(one, expansionsOf(one)),
-        boxes ? plural(boxes, 'expansion') : !more && one.playTime ? `~${one.playTime} min` : '',
-        !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
-      ].filter(Boolean);
+    : !had
+      ? [`Only ${boxes.length === 1 ? boxes[0] : plural(boxes.length, 'expansion')}`]
+      : [
+          more ? plural(had, 'game') : playerRange(one, boxes),
+          boxes.length ? plural(boxes.length, 'expansion') : !more && one.playTime ? `~${one.playTime} min` : '',
+          !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
+        ].filter(Boolean);
   const loved = e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson()));
   const thumb = isCardGame(g) || g.image ? gameThumbHTML(g) : thumbFallback(e.name);
   return `<a class="card lib-card lib-entry" href="${libraryHash(state.libOwner, one.id)}" ${accentOf(g.id)}>
@@ -5292,25 +5314,33 @@ function entryHTML(e, found = []) {
   </a>`;
 }
 
-/** A card's page: each of its games, with the expansions there are for it. */
+/** The rest of a family: the games that go with these, that aren't in this library (that you know of: someone you play with has them). */
+function restOfFamily(entry) {
+  const here = new Set(entry.games.map((g) => g.id));
+  return boardGames().filter((g) => familyKey(g) === entry.key && !here.has(g.id)).sort(byName);
+}
+/** A card's page: each of its games, with the expansions there are for it; in your library (or that of a player you look after) also the
+ * others there are, in grey. */
 function renderLibraryPage(root, entry) {
   const own = state.libOwner;
   const stats = libraryStats();
   const cards = isCardGame(entry.games[0]);
   pageSeen = { id: state.libGame, key: entry.key };
   state[own ? 'myKind' : 'libKind'] = cards ? 'cards' : 'board'; // the half of the library you go back to
-  document.title = `${entry.name} · BBBGBB`;
   const more = canEdit() && !cards && (!own || canManagePerson(own));
+  const games = [...entry.games, ...(own && more ? restOfFamily(entry) : [])];
+  const name = entryName(entry.key, games);
+  document.title = `${name} · BBBGBB`;
   root.innerHTML = `
     <div class="view-head">
       <div>
         <a class="back-link" href="${libraryHash()}">‹ ${esc(libraryTitle())}</a>
-        <h1>${esc(entry.name)}</h1>
+        <h1>${esc(name)}</h1>
       </div>
     </div>
     <div class="lib-page">
-      ${entry.games.map((g) => gameCardHTML(g, stats.get(g.id), { alone: entry.games.length === 1 })).join('')}
-      ${more ? `<button type="button" class="add-tile needs-edit" data-action="add-relative" data-family="${esc(familyOf(entry.games[0]) || entry.games[0].name)}">+ Add a game that goes with ${esc(entry.name)}</button>` : ''}
+      ${games.map((g) => gameCardHTML(g, stats.get(g.id), { alone: games.length === 1 })).join('')}
+      ${more ? `<button type="button" class="add-tile needs-edit" data-action="add-relative" data-family="${esc(familyOf(entry.games[0]) || entry.games[0].name)}">+ Add a game that goes with ${esc(name)}</button>` : ''}
     </div>`;
   keepPanelsOpen(root);
 }
@@ -5322,32 +5352,44 @@ function gameThumbHTML(g) {
   return `<img class="lib-img" src="${esc(pictureSrc(g.image))}" alt="" data-name="${esc(g.name)}" data-key="${esc(pictureKey(g))}" loading="lazy"${g.imageCredit ? ` title="${esc(g.imageCredit)}"` : ''}>`;
 }
 
-/** Whose box a game's expansions are about, and what's in it: the library on screen's. may: for you to say. */
+/** Whose expansions a game's page is about: the library on screen's; in everyone's yours, if you have something of it, else all there are.
+ * may: for you to say which. names: the ones they have. */
 function boxHere(g) {
-  const may = !theirLibrary() && hasCopyPage(g);
-  const owner = may ? copyOwner(g) : null;
-  return { owner, may, names: (owner ? copyDetailOf(g, copiesOf(g).find((c) => c.includes(owner)) ?? [])?.expansions : expansionsOf(g)) ?? [] };
+  const holders = holdersOf(g);
+  const owner = !dbRows() ? null : state.libOwner ?? [myPerson(), ...holders].find((p) => holders.includes(p) && canManagePerson(p)) ?? null;
+  const may = canEdit() && (!dbRows() || Boolean(owner && canManagePerson(owner)));
+  return { owner, may, names: expansionsOf(g, owner ?? undefined) };
 }
+/** "I have it", or about the player whose library this is: "Cleo has it". */
+const iHaveIt = (person) => (person && person !== myPerson() ? `${esc(playerName(person))} has it` : 'I have it');
 /** "2 factions, 1 map · up to 6 players": what an expansion adds. */
 function boxBringsText(g, b) {
   const counts = [[b.roles?.length ?? 0, roleLabelOf(g).toLowerCase()], ...Object.entries(b.setup ?? {}).map(([label, options]) => [options.filter((o) => !sameName(o, b.name)).length, oneOf(label)])];
   return [counts.filter(([n]) => n).map(([n, what]) => plural(n, what)).join(', '), b.players ? `up to ${plural(b.players, 'player')}` : ''].filter(Boolean).join(' · ');
 }
-/** The expansions there are for a game, by type: the ones in the box in colour, and when it's for you to say, the others to tap and add. What
- * one brings, and what you can do with it, is right under the one you tap. */
+/** The expansions there are for a game, by type: the ones they have in colour, and when it's for you to say, the others to tap and add. What
+ * one brings, who has it (when that's not the same as for the game), and what you can do with it, is right under the one you tap. */
 function expansionsHTML(g) {
   if (isCardGame(g)) return '';
-  const { may, names } = boxHere(g);
+  const { owner, may, names } = boxHere(g);
   const open = state.libBox?.game === g.id ? state.libBox.box : null;
-  const panel = (b, have) => `<div class="box-panel" id="box-panel">
+  const panel = (b, have) => {
+    const copies = copiesOf(g, b.id);
+    const notes = have && owner ? copyOf(g, owner, b.id)?.notes : '';
+    const at = `data-id="${esc(g.id)}" data-box="${esc(b.id)}"`;
+    return `<div class="box-panel" id="box-panel">
       <p><strong>${esc(b.name)}</strong></p>
       <p class="muted small">${esc(boxBringsText(g, b) || 'What it adds isn’t filled in yet.')}</p>
+      ${copies.length && !sameCopies(copies, copiesOf(g)) ? ownersHTML(copies, g, b.id) : ''}
+      ${notes ? `<p class="lib-notes">${esc(notes)}</p>` : ''}
       <div class="btn-row tight needs-edit">
-        ${may && !have ? `<button type="button" class="btn small primary" data-action="box-have" data-id="${esc(g.id)}" data-box="${esc(b.id)}">${state.libOwner && state.libOwner !== myPerson() ? `${esc(playerName(state.libOwner))} has it` : 'I have it'}</button>` : ''}
-        ${mayOpenGame(g) ? `<button type="button" class="btn small ghost" data-action="box-adds" data-id="${esc(g.id)}" data-box="${esc(b.id)}">What it adds</button>` : ''}
-        ${may && have ? `<button type="button" class="btn small ghost danger" data-action="box-gone" data-id="${esc(g.id)}" data-box="${esc(b.id)}">Remove</button>` : ''}
+        ${may && !have ? `<button type="button" class="btn small primary" data-action="box-have" ${at}>${iHaveIt(owner)}</button>` : ''}
+        ${may && have && owner ? `<button type="button" class="btn small ghost" data-action="edit-copy" ${at}>${esc(copyTitle(owner))}</button>` : ''}
+        ${mayOpenGame(g) ? `<button type="button" class="btn small ghost" data-action="box-adds" ${at}>What it adds</button>` : ''}
+        ${may && have && !owner ? `<button type="button" class="btn small ghost danger" data-action="box-gone" ${at}>Remove</button>` : ''}
       </div>
     </div>`;
+  };
   const tile = (b) => {
     const have = boxNamed(names, b);
     return `<button type="button" class="tile${have ? '' : ' none'}" style="--accent:${boxColor(b)}" data-action="box-tile" data-id="${esc(g.id)}" data-box="${esc(b.id)}" aria-expanded="${open === b.id}" aria-label="${esc(b.name)}${have ? '' : ', not in the library'}">${
@@ -5355,7 +5397,7 @@ function expansionsHTML(g) {
     }<span>${esc(nameUnderType(b))}</span></button>${open === b.id ? panel(b, have) : ''}`;
   };
   const groups = boxGroups(boxesOf(g).filter((b) => may || boxNamed(names, b)));
-  const add = may
+  const add = may && (hadHere(g) || names.length)
     ? `<div class="add-row needs-edit">
         <button type="button" class="add-tile" data-action="add-open">+ Add an expansion</button>
         <div class="inline-add" hidden>
@@ -5368,29 +5410,53 @@ function expansionsHTML(g) {
     ? `<div class="lib-boxes tap-tiles">${groups.map(([type, list]) => `<p class="exp-label">${esc(type || 'Expansions')}</p><div class="tiles">${list.map(tile).join('')}</div>`).join('')}${add}</div>`
     : '';
 }
-/** An expansion is in the box now, or not any more. One that isn't on the game's list yet goes on it, for everyone. */
-async function haveBox(id, box, have) {
-  const game = sharedGame(id);
-  const { owner } = boxHere(game);
-  const saved = await persist(`${have ? 'Add' : 'Remove'} ${box.name} ${have ? 'to' : 'from'} ${owner ? `${playerName(owner)}’s` : 'the'} library`, (data) => {
-    const g = data.library.find((x) => x.id === id);
-    if (have && !g.boxes?.some((b) => b.id === box.id)) g.boxes = [...(g.boxes ?? []), box];
-    const now = (names = []) => [...names.filter((n) => !sameName(n, box.name)), ...(have ? [box.name] : [])];
-    if (!owner) {
-      g.expansions = now(g.expansions);
-      if (!g.expansions.length) delete g.expansions;
-    } else {
-      const copy = copiesOf(g).find((c) => c.includes(owner));
-      const was = copyDetailOf(g, copy);
-      g.copyDetails = [...(g.copyDetails ?? []).filter((d) => d !== was), { ...was, owners: copy, expansions: now(was?.expansions) }];
-    }
-  });
-  if (!saved) return;
-  state.libBox = null;
+/** An expansion goes in the library: a copy of its own, for whoever shares the game too (someone who has joined is asked). One that isn't on
+ * the game's list yet goes on it, for everyone. Without the database it's only noted on the game, and comes off again the same way. */
+async function haveBox(id, box, have = true) {
+  const { owner } = boxHere(sharedGame(id));
+  const listed = (g) => g.boxes?.some((b) => b.id === box.id);
   const whose = !owner ? 'the' : owner === myPerson() ? 'your' : `${playerName(owner)}’s`;
-  toast(have ? `${box.name} is in ${whose} library now.` : `${box.name} is off ${whose} library.`);
+  let asked = [];
+  if (!dbRows() || !listed(sharedGame(id))) {
+    const saved = await persist(`${have ? 'Add' : 'Remove'} ${box.name} ${have ? 'to' : 'from'} ${dbRows() ? gameName(id) : 'the library'}`, (data) => {
+      const g = data.library.find((x) => x.id === id);
+      if (have && !listed(g)) g.boxes = [...(g.boxes ?? []), box];
+      if (dbRows()) return;
+      g.expansions = [...(g.expansions ?? []).filter((n) => !sameName(n, box.name)), ...(have ? [box.name] : [])];
+      if (!g.expansions.length) delete g.expansions;
+    });
+    if (!saved) return;
+  }
+  if (dbRows()) {
+    try {
+      asked = (await db.ownGame(id, owner === myPerson() ? null : owner, box.id)).asked ?? [];
+      await refreshFromDatabase();
+    } catch (err) {
+      return toast(err.message, 'error');
+    }
+  }
+  state.libBox = null;
+  toast(have ? `${box.name} is in ${whose} library now.${asked.length ? ` Asked ${joinNames(asked)} whether you share it.` : ''}` : `${box.name} is off ${whose} library.`);
   render();
   focusBox(id, box.id);
+}
+/** A game of the family that wasn't in this library yet. */
+async function haveGame(id) {
+  const owner = state.libOwner;
+  const name = gameName(id);
+  if (dbRows()) {
+    try {
+      await db.ownGame(id, owner === myPerson() ? null : owner);
+      await refreshFromDatabase();
+    } catch (err) {
+      return toast(err.message, 'error');
+    }
+  } else if (!(await persist(`Add ${name} to ${playerName(owner)}’s library`, (data) => {
+    const g = data.library.find((x) => x.id === id);
+    g.owners = [...(g.owners ?? []), owner];
+  }))) return;
+  toast(`${name} is in ${owner === myPerson() ? 'your' : `${playerName(owner)}’s`} library now.`);
+  render();
 }
 const focusBox = (id, box) => $(`.lib-page .tile[data-id="${CSS.escape(id)}"][data-box="${CSS.escape(box)}"]`)?.focus({ preventScroll: true });
 /** One that isn't among them: typed. */
@@ -5401,11 +5467,13 @@ function haveNewBox(input) {
   haveBox(id, boxesOf(sharedGame(id)).find((b) => sameName(b.name, name)) ?? { id: store.newId('x'), name }, true);
 }
 
-/** A game on its card's page: picture, facts, owners, what you can do, expansions, standings and stats. alone: the page has its name already. */
+/** A game on its card's page: picture, facts, owners, what you can do, expansions, standings and stats. In grey when it isn't in this library
+ * (only an expansion for it is, or another game of its family). alone: the page has its name already. */
 function gameCardHTML(g, s, { alone = false } = {}) {
   const copies = copiesOf(g);
   const players = playerRange(g, boxHere(g).names);
   const card = isCardGame(g);
+  const have = hadHere(g);
   const chips = [
     players,
     g.playTime ? `~${g.playTime} min` : '',
@@ -5414,9 +5482,9 @@ function gameCardHTML(g, s, { alone = false } = {}) {
     isCoopGame(g) ? 'Co-op' : '',
     ...ruleChips(g),
   ].filter(Boolean);
-  return `<article class="card lib-card${isWidePicture(g) ? ' wide-pic' : ''}" ${accentOf(g.id)}>
+  return `<article class="card lib-card${isWidePicture(g) ? ' wide-pic' : ''}${have ? '' : ' not-had'}" ${accentOf(g.id)}>
     <div class="lib-band"></div>
-    ${heartHTML(g)}
+    ${have ? heartHTML(g) : ''}
     <div class="lib-body">
       <header class="lib-head">
         <div class="lib-thumb">${gameThumbHTML(g)}</div>
@@ -5426,11 +5494,11 @@ function gameCardHTML(g, s, { alone = false } = {}) {
           ${card ? knownByHTML(g) : copies.length ? ownersHTML(copies, g) : ''}
         </div>
       </header>
-      ${personalOf(g).notes ? `<p class="lib-notes">${esc(personalOf(g).notes)}</p>` : ''}
+      ${have && personalOf(g).notes ? `<p class="lib-notes">${esc(personalOf(g).notes)}</p>` : ''}
       ${gameActionsHTML(g, s.games)}
       ${expansionsHTML(g)}
-      ${scenarioBoxHTML(g)}
-      ${inMyLibrary() ? '' : gameBoardHTML(s, g) + sideStatsHTML(s.games) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games, g) + setupStatsHTML(s.games)}
+      ${have ? scenarioBoxHTML(g) : ''}
+      ${inMyLibrary() || (!have && !s.games.length) ? '' : gameBoardHTML(s, g) + sideStatsHTML(s.games) + roleStatsHTML(g, s.games) + turnStatsHTML(s.games, g) + setupStatsHTML(s.games)}
     </div>
   </article>`;
 }
@@ -5439,18 +5507,20 @@ function gameCardHTML(g, s, { alone = false } = {}) {
 const theirLibrary = () => state.mode === 'db' && Boolean(state.libOwner) && !canManagePerson(state.libOwner);
 /** May you open how a game is played, from the library on screen: to change it, or to suggest a change? */
 const mayOpenGame = (g) =>
-  theirLibrary() ? Boolean(myPerson()) && isClaimed(state.libOwner) && !isCardGame(g) : canEditGame(g) || (Boolean(myPerson()) && ownersOf(g).some((id) => isClaimed(id) && id !== myPerson()));
+  theirLibrary() ? Boolean(myPerson()) && isClaimed(state.libOwner) && !isCardGame(g) : canEditGame(g) || (Boolean(myPerson()) && holdersOf(g).some((id) => isClaimed(id) && id !== myPerson()));
 /** A card's buttons. How it's played is the same page for everyone: to change, or when you don't have it to suggest a change. Your copy (or
- * that of a player you look after) is another. A card game is just known: how you play it, and in the corner Remove (from that library;
+ * that of a player you look after) is another; one that isn't in this library yet goes in it: I have it. A card game is just known: how you play it, and in the corner Remove (from that library;
  * one you've played stays: you know it). In a friend's library it's how they play it, so there's nothing to do. games: the recorded ones. */
 function gameActionsHTML(g, games) {
   const cards = isCardGame(g);
-  if (!mayOpenGame(g)) return '';
+  const add = !hadHere(g) && canManagePerson(state.libOwner);
+  if (!mayOpenGame(g) && !add) return '';
   // (A board game comes off someone's library on their copy's page.)
   const removable = canEditGame(g) && (state.libOwner && dbRows() ? cards && ownersOf(g).includes(state.libOwner) && !games.length : !cards || mayChange(g));
   return `<div class="lib-actions needs-edit">
-      ${!theirLibrary() && hasCopyPage(g) ? `<button class="btn small ghost" data-action="edit-copy" data-id="${esc(g.id)}">${esc(copyTitle(copyOwner(g)))}</button>` : ''}
-      <button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">How it’s played</button>
+      ${add ? `<button class="btn small primary" data-action="have-game" data-id="${esc(g.id)}">${iHaveIt(state.libOwner)}</button>` : ''}
+      ${!theirLibrary() && hadHere(g) && hasCopyPage(g) ? `<button class="btn small ghost" data-action="edit-copy" data-id="${esc(g.id)}">${esc(copyTitle(copyOwner(g)))}</button>` : ''}
+      ${mayOpenGame(g) ? `<button class="btn small ghost" data-action="edit-game" data-id="${esc(g.id)}">How it’s played</button>` : ''}
       ${inMyLibrary() && games.length ? `<a class="btn small ghost" href="#stats/${encodeURIComponent(g.id)}">My stats</a>` : ''}
       ${removable ? `<button class="btn small ghost danger lib-remove" data-action="remove-game" data-id="${esc(g.id)}">Remove</button>` : ''}
     </div>`;
@@ -5767,11 +5837,12 @@ $('#color-options').addEventListener('input', (e) => {
   any.querySelector('.color-swatch').style.setProperty('--c', formColor);
 });
 
-/* ---------- Your pictures, on your copy's page: of its box, its expansions, and what players pick ----------
+/* ---------- Your pictures, on your copy's page: of its box, and of what players pick ----------
    What one is of is as in the database (pictureKeys): 'game', 'box:<id>' or 'name:Thief'. Each is something to tap; what you can do with
-   it then is right under it (#picture-options, which goes there). */
+   it then is right under it (#picture-options, which goes there). What an expansion brings is on that one's page. */
 let copyPictures = {}; // { 'name:Thief': { image, credit } }
 let pictureFor = null; // the one you tapped
+const isBoxPicture = (what) => what === $('#image-preview').dataset.what; // that of the box the page is about: big, at the top
 const pictureButton = (what) => $(`#copy-form [data-action="picture-options"][data-what="${CSS.escape(what)}"]`);
 /** What you can do with a picture (find, take, upload, paste or remove one): there once you tap it, until there's another. null: folded away. */
 function showPictureOptions(what) {
@@ -5790,10 +5861,10 @@ function showPictureOptions(what) {
   const button = pictureButton(what);
   const picture = copyPictures[what];
   button.setAttribute('aria-expanded', true);
-  if (what === 'game') $('#picture-home').append(options);
+  if (isBoxPicture(what)) $('#picture-home').append(options);
   else button.after(options);
   $('#image-url').value = picture && !picture.image.startsWith('data:') ? picture.image : '';
-  const copy = copiesOf(sharedGame(copyFor.id)).find((c) => c.includes(myPerson())) ?? [];
+  const copy = copiesOf(sharedGame(copyFor.id), copyFor.box).find((c) => c.includes(myPerson())) ?? [];
   const seenBy = `Only ${joinNames(['you', ...copy.filter((id) => id !== myPerson()).map(playerName)])} see it`;
   $('#image-credit').textContent = [dbRows() && seenBy, picture?.credit].filter(Boolean).join(' · ');
   $('[data-action="clear-image"]').hidden = !picture;
@@ -5803,7 +5874,7 @@ function setPicture(what, image, credit = '') {
   if (image) copyPictures[what] = { image, ...(credit && { credit }) };
   else delete copyPictures[what];
   const done = () => pictureFor === what && showPictureOptions(null);
-  if (what === 'game') {
+  if (isBoxPicture(what)) {
     drawBoxPicture(done);
     return showBoxColor();
   }
@@ -5814,10 +5885,10 @@ function setPicture(what, image, credit = '') {
   if (focused) pictureButton(what).focus({ preventScroll: true });
   countPictures();
 }
-/** The picture of the game's box, big. done: once it's there (or there's none). */
+/** The picture of the box (the game's, or the expansion's), big. done: once it's there (or there's none). */
 function drawBoxPicture(done = () => {}) {
   const box = $('#image-preview');
-  const src = copyPictures.game?.image;
+  const src = copyPictures[box.dataset.what]?.image;
   // Without white margins, if trimmed.
   box.innerHTML = src ? `<img src="${esc(pictureSrc(src))}" alt="">` : '<span class="plus"></span><span>Add a picture</span>';
   box.setAttribute('aria-label', src ? 'Change the picture' : 'Add a picture');
@@ -5830,9 +5901,10 @@ function drawBoxPicture(done = () => {}) {
     done();
   };
 }
-/** What else you can have a picture of: the expansions on this copy, the roles that come with them or the game itself, and what players pick
- * (characters, captains); and anything there's a picture of already. By what they are: [[title, [[what, name]]]]. */
+/** What else you can have a picture of: of an expansion, what it brings (factions, what players pick: characters, captains); of the game, what
+ * comes with itself, and anything else there's a picture of already without having what it comes with. By what they are: [[title, [[what, name]]]]. */
 function picturable(game) {
+  const { box } = copyFor;
   const there = new Set(); // (the Thief is a character and a captain: once)
   const names = (title, all, from) => [
     many(title),
@@ -5840,12 +5912,11 @@ function picturable(game) {
       .map((name) => [pictureKeys.name(name), name])
       .filter(([what, name]) => {
         const boxes = from(name);
-        const here = !boxes.length || boxes.some((b) => ownBoxes.has(b.id)) || what in copyPictures;
+        const here = box ? boxes.some((b) => b.id === box) : !boxes.length || (what in copyPictures && !boxes.some((b) => ownBoxes.has(b.id)));
         return here && !there.has(what) && there.add(what);
       }),
   ];
   return [
-    ['Expansions', boxesOf(game).map((b) => [pictureKeys.box(b.id), b.name, b]).filter(([what, , b]) => ownBoxes.has(b.id) || what in copyPictures)],
     names(game.roleLabel || 'Faction', rolesOf(game), (x) => roleBoxes(game, x)),
     ...playerPicks(game).map((c) => names(c.label, c.options, (x) => optionBoxes(game, c.label, x))),
   ].filter(([, list]) => list.length);
@@ -5857,7 +5928,7 @@ const pictureTileHTML = ([what, name]) => {
   }<span>${esc(name)}</span></button>`;
 };
 function renderPictureTiles() {
-  if (pictureFor && pictureFor !== 'game') showPictureOptions(null);
+  if (pictureFor && !isBoxPicture(pictureFor)) showPictureOptions(null);
   const groups = picturable(sharedGame(copyFor.id));
   $('#copy-pictures').hidden = !groups.length;
   $('#pictures-what').textContent = `of ${joinNames(groups.map(([title]) => title.toLowerCase()))}`;
@@ -5879,7 +5950,7 @@ function closePictureSearch() {
 }
 
 function openPictureSearch() {
-  const name = [gameName(copyFor.id), pictureFor !== 'game' && pictureButton(pictureFor).lastElementChild.textContent].filter(Boolean).join(' ');
+  const name = [gameName(copyFor.id), !isBoxPicture(pictureFor) ? pictureButton(pictureFor).lastElementChild.textContent : copyFor.box && $('#copy-name').textContent].filter(Boolean).join(' ');
   $('#picture-search').hidden = false;
   $('#picture-query').value = name;
   runPictureSearch(name);
@@ -6987,13 +7058,16 @@ function updateRolePlaceholder() {
 }
 
 /* ---------- Adding a game: first which one ----------
-   As its name is typed, the games already on the site: tap it and a copy goes in your library (or, a card game, you know it). None of them?
+   As its name is typed, the games already on the site, and their expansions: tap it and a copy goes in your library (or, a card game, you know
+   it). None of them?
    Then it's a new one, and the rest of the form says how it's played. */
 let gameSearchTimer = null;
 function gameFoundHTML(list, q) {
   const mine = formOwner === myPerson();
   const known = new Set(cardGamesOf(formOwner).map((g) => g.id));
-  const found = list.map((g) => {
+  const row = (pic, name, about, act) =>
+    `<li class="find-row gf-row">${pic}<span class="find-name">${esc(name)}${about ? `<span class="muted small">${esc(about)}</span>` : ''}</span><span class="find-act">${act}</span></li>`;
+  const gameRow = (g) => {
     const here = gameById(g.id);
     const cards = isCardGame(g);
     const have = known.has(g.id) || Boolean(here && (!dbRows() || ownersOf(here).includes(formOwner)));
@@ -7004,9 +7078,22 @@ function gameFoundHTML(list, q) {
       ? `<span class="muted small">${cards && dbRows() ? `${mine ? 'You know' : `${esc(playerName(formOwner))} knows`} it` : 'In the library'}</span>`
       : formMode === 'suggest'
         ? `<button type="button" class="btn small primary" data-action="suggest-found" data-id="${esc(g.id)}">Suggest it</button>`
-        : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">${cards ? (mine ? 'I know it' : 'Knows it') : mine ? 'I have it' : `${esc(playerName(formOwner))} has it`}</button>`;
-    return `<li class="find-row gf-row">${pic}<span class="find-name">${esc(g.name)}${facts ? `<span class="muted small">${esc(facts)}</span>` : ''}</span><span class="find-act">${act}</span></li>`;
-  });
+        : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}">${cards ? (mine ? 'I know it' : 'Knows it') : iHaveIt(formOwner)}</button>`;
+    return row(pic, g.name, facts, act);
+  };
+  const boxRow = (g, b) => {
+    const here = sharedGame(g.id);
+    const have = Boolean(here) && copiesOf(here, b.id).some((c) => c.includes(formOwner));
+    return row(
+      `<span class="gf-img">${esc(initials(b.name))}</span>`,
+      b.name,
+      `Expansion for ${g.name}`,
+      have ? '<span class="muted small">In the library</span>' : `<button type="button" class="btn small primary" data-action="own-game" data-id="${esc(g.id)}" data-box="${esc(b.id)}">${iHaveIt(formOwner)}</button>`
+    );
+  };
+  // An expansion is found by its own name; its game only comes along when it's called that too.
+  const named = (g) => !g.boxes?.length || g.name.toLowerCase().includes(q.toLowerCase());
+  const found = list.flatMap((g) => [...(named(g) ? [gameRow(g)] : []), ...(formMode === 'suggest' ? [] : (g.boxes ?? []).slice(0, 5).map((b) => boxRow(g, b)))]);
   return `${found.length ? `<ul class="find-results">${found.join('')}</ul>` : ''}<button type="button" class="add-tile" data-action="new-game">+ ${found.length ? 'None of these: add' : 'Add'} a new ${$('#game-form').dataset.kind === 'cards' ? 'card game' : 'game'} called “${esc(q)}”</button>`;
 }
 function searchGamesAsTyped() {
@@ -7054,12 +7141,12 @@ function addNewGame() {
   $('#game-title').focus({ preventScroll: true });
 }
 
-/** It's here: into the library you're adding to, and on to its page there (or back to the game you were recording). */
-async function ownGame(id) {
+/** It's here: into the library you're adding to, and on to its page there (or back to the game you were recording). box: one of its expansions. */
+async function ownGame(id, box = null) {
   const owner = formOwner;
-  const family = formFamily;
+  const family = box ? '' : formFamily;
   try {
-    const result = await db.ownGame(id, owner === myPerson() ? null : owner);
+    const result = await db.ownGame(id, owner === myPerson() ? null : owner, box);
     await refreshFromDatabase();
     const whose = owner === myPerson() ? 'your' : `${playerName(owner)}’s`;
     const game = sharedGame(id);
@@ -7067,7 +7154,7 @@ async function ownGame(id) {
     if (family && game && !familyOf(game) && familyKey(game) !== family.toLowerCase()) {
       await persist(`Put ${game.name} with ${family}`, (data) => void (data.library.find((g) => g.id === id).family = family));
     }
-    toast(result.already ? `${result.name} is already in ${whose} library.` : `${result.name} is in ${whose} library now.`);
+    toast(result.already ? `${result.name} is already in ${whose} library.` : `${result.name} is in ${whose} library now.${result.asked?.length ? ` Asked ${joinNames(result.asked)} whether you share it.` : ''}`);
     gameAdded(id, owner);
   } catch (err) {
     toast(err.message, 'error');
@@ -7149,7 +7236,7 @@ function fillGameForm(id = null, { kind = 'board', owner = null, suggest = false
   $('#exp-section').open = false;
   // Card games aren't suggested; and a game someone else has (or knows) stays what it is.
   $('#game-form .game-kind').hidden =
-    ['suggest', 'propose'].includes(formMode) || Boolean(game && dbRows() && (!mayChange(game) || ownersOf(game).some((p) => !canManagePerson(p))));
+    ['suggest', 'propose'].includes(formMode) || Boolean(game && dbRows() && (!mayChange(game) || holdersOf(game).some((p) => !canManagePerson(p))));
   $('#cards-note').hidden = Boolean(game); // editing one starts with its name, not an explanation
   $('#suggest-note').hidden = formMode !== 'suggest';
   $('#suggest-note').textContent =
@@ -7164,7 +7251,7 @@ function fillGameForm(id = null, { kind = 'board', owner = null, suggest = false
   (game ? $('#game-title') : form.elements.name).focus({ preventScroll: true }); // a new game starts with its name; editing one doesn't pop up the keyboard
 }
 
-/* ---------- Pages with a form: #game to add a game, #game/<id> for how one is played, #copy/<id> for your copy of it ----------
+/* ---------- Pages with a form: #game to add a game, #game/<id> for how one is played, #copy/<id> for your copy of it (or /<expansion>) ----------
    They're in index.html beside #view, and only filled in when you come to them (route): drawing the rest again leaves them alone. */
 const FORMS = {
   game: { now: gameFormNow, fill: fillGameForm },
@@ -7174,10 +7261,10 @@ let formAsked = null; // what it's for, from the button that opened it: { view, 
 let formFrom = { hash: '#home', label: 'Your page', y: 0 }; // where it goes back to, and how far down that was
 let formAtOpen = null; // what it said when it opened, to ask before that's lost; null: nothing to lose
 /** instead: in the place of the page you're on, so Back doesn't open that again. */
-function openForm(view, id, { instead = false, ...asked } = {}) {
+function openForm(view, id, { instead = false, box = null, ...asked } = {}) {
   formAsked = { view, id, ...asked };
   if (instead) formAtOpen = null;
-  history[instead ? 'replaceState' : 'pushState'](null, '', id ? `#${view}/${encodeURIComponent(id)}` : `#${view}`);
+  history[instead ? 'replaceState' : 'pushState'](null, '', `#${[view, id, box].filter(Boolean).map(encodeURIComponent).join('/')}`);
   route(); // right away, not a moment later: a phone only brings up its keyboard within the tap
 }
 const openGame = (id = null, asked) => openForm('game', id, asked);
@@ -7416,60 +7503,78 @@ function forVote(game, fields) {
 }
 
 /* ---------- Your copy of a game: a page of its own ----------
-   What's in the library is a copy: which expansions are in the box, who shares it, its picture, colour and notes. What the game is, is on its own
-   page. In the shared database it's about one copy, yours or that of a player you look after (who hasn't joined); without the
-   database (local test mode) about everyone's. */
-let copyFor = null; // the one on the page: { id: the game's, owner: whose (null without the database) }
-let ownBoxes = new Set(); // the ids of the expansions in the box (which ones is on the game's page in the library: expansionsHTML)
-/** Whose copy of a game you'd change: the one asked for, that of the library you're in, yours, or another player's you look after. */
-function copyOwner(game, asked = null) {
+   What's in the library is a copy: who shares it, its picture, colour and notes. What the game is, is on its own page. An expansion you have
+   is a copy of its own, with a page of its own (#copy/<game>/<expansion>): whether you have the game or not, and shared with whom you like.
+   In the shared database it's about one copy, yours or that of a player you look after (who hasn't joined); without the database (local test
+   mode) about everyone's, and only of games. */
+let copyFor = null; // the one on the page: { id: the game's, box: the expansion's (null: the game itself), owner: whose (null without the database) }
+let ownBoxes = new Set(); // the ids of the expansions they have
+/** Whose copy of a game (or of an expansion) you'd change: the one asked for, that of the library you're in, yours, or another player's you look after. */
+function copyOwner(game, asked = null, box = null) {
   if (!dbRows()) return null;
-  const owners = ownersOf(game);
+  const owners = box ? copiesOf(game, box).flat() : ownersOf(game);
   return [asked, state.libOwner, myPerson()].find((p) => p && owners.includes(p) && canManagePerson(p)) ?? owners.find(canManagePerson) ?? null;
 }
-const hasCopyPage = (game) => canEdit() && Boolean(game) && !isCardGame(game) && (!dbRows() || Boolean(copyOwner(game)));
+const hasCopyPage = (game, box = null) => canEdit() && Boolean(game) && !isCardGame(game) && (dbRows() ? Boolean(copyOwner(game, null, box)) : !box);
 const copyTitle = (owner) => (!owner ? 'Copies' : owner === myPerson() ? 'My copy' : `${playerName(owner)}’s copy`);
+/** The expansions someone has for a game: [{ id, name, … }]. */
+const boxesHad = (game, person) => boxesOf(game).filter((b) => copiesOf(game, b.id).some((c) => c.includes(person)));
+/** Expansions along with something: "Homeland", or "its 3 expansions". */
+const andBoxes = (boxes) => (boxes.length === 1 ? boxes[0].name : `its ${plural(boxes.length, 'expansion')}`);
 
 function fillCopy(id, { owner: asked = null } = {}) {
   const form = $('#copy-form');
   const game = sharedGame(id);
-  const owner = copyOwner(game, asked);
+  const box = state.viewSub;
+  const b = boxesOf(game).find((x) => x.id === box);
+  const name = b?.name ?? game.name;
+  const owner = copyOwner(game, asked, box);
   const mine = owner === myPerson() && Boolean(owner);
-  const copy = copiesOf(game).find((c) => c.includes(owner)) ?? [];
-  copyFor = { id, owner };
-  const own = dbRows() ? copyDetailOf(game, copy) ?? {} : game;
+  const copy = copiesOf(game, box).find((c) => c.includes(owner)) ?? [];
+  copyFor = { id, owner, box };
+  const own = dbRows() ? copyOf(game, owner, box) : game;
   form.reset();
   $('#copy-error').textContent = '';
-  $('#copy-title').textContent = `${copyTitle(owner)} of ${game.name}`;
-  $('#copy-name').textContent = game.name;
+  $('#copy-title').textContent = `${copyTitle(owner)} of ${name}`;
+  $('#copy-name').textContent = name;
   const facts = [playerRange(game), game.playTime ? `~${game.playTime} min` : ''].filter(Boolean);
-  $('#copy-facts').innerHTML = `${facts.map((x) => `${x} · `).join('')}<a class="link-btn" href="#game/${encodeURIComponent(id)}">How it’s played ›</a>`;
-  ownBoxes = new Set(boxesOf(game).filter((b) => boxNamed(own.expansions ?? [], b)).map((b) => b.id));
+  $('#copy-facts').innerHTML = b
+    ? `Expansion for <a class="link-btn" href="${libraryHash(owner, id)}">${esc(game.name)}</a> · <button type="button" class="link-btn" data-action="box-adds" data-id="${esc(id)}" data-box="${esc(box)}">What it adds ›</button>`
+    : `${facts.map((x) => `${x} · `).join('')}<a class="link-btn" href="#game/${encodeURIComponent(id)}">How it’s played ›</a>`;
+  const had = owner ? boxesHad(game, owner) : [];
+  ownBoxes = new Set(had.map((x) => x.id));
   // Pictures are on a copy of yours, and only you see them (and who shares it).
   const pictured = !dbRows() || copy.includes(myPerson());
   form.dataset.pictures = pictured ? 'own' : 'none';
   copyPictures = pictured ? structuredClone(picturesOf(game)) : {};
+  $('#image-preview').dataset.what = b ? pictureKeys.box(box) : pictureKeys.game;
   showPictureOptions(null);
   drawBoxPicture();
   $('#copy-pictures details').open = false;
   renderPictureTiles();
   formColor = own.color ?? '';
+  $('#copy-look').hidden = Boolean(b); // (an expansion is in its own colour everywhere)
   renderColorOptions('#copy-look', id);
   form.elements.notes.value = own.notes ?? '';
+  form.elements.notes.placeholder = b ? 'Missing pieces…' : 'House rules, missing pieces…';
   $('#own-copy-title').textContent = owner ? 'Shared with' : 'Who has it';
-  if (owner) renderSharing(game, copy);
+  if (owner) renderSharing(game, copy, b ? [] : had);
   else renderOwners(game);
   $('#own-copy').hidden = !$('#own-copy-who').innerHTML.trim();
   $('#copy-remove').hidden = !owner;
   $('#copy-remove').textContent = `Remove from ${mine ? 'my' : `${playerName(owner)}’s`} library`;
+  // Its expansions go along, unless they stay.
+  $('#copy-remove-boxes').hidden = Boolean(b) || !had.length;
+  $('#copy-remove-boxes span').textContent = had.length ? `And ${andBoxes(had)}` : '';
   formAtOpen = copyNow();
   $('#copy-title').focus({ preventScroll: true });
 }
-/** Who owns the same box: your players straight away; someone who has joined says yes first. Other people's own copies are theirs. */
-function renderSharing(game, copy) {
-  const { owner } = copyFor;
-  const others = copiesOf(game).filter((c) => !c.includes(owner));
-  const asked = new Set((dbRows().requests ?? []).filter((r) => r.kind === 'coown' && r.direction === 'out' && r.game === game.id).map((r) => r.person));
+/** Who owns the same box: your players straight away; someone who has joined says yes first. Other people's own copies are theirs. boxes: the
+ * expansions that can go along with a game; they do as long as they're shared with the same people. */
+function renderSharing(game, copy, boxes) {
+  const { owner, box } = copyFor;
+  const others = copiesOf(game, box).filter((c) => !c.includes(owner));
+  const asked = new Set((dbRows().requests ?? []).filter((r) => r.kind === 'coown' && r.direction === 'out' && r.game === game.id && (r.box ?? null) === box).map((r) => r.person));
   // A joined player you play with: you can add them to a copy you look after (not give them one of their own).
   const canCoOwn = (pid) => pid !== myPerson() && isClaimed(pid) && inMyLists(pid);
   const candidates = listedPlayers(copy).filter((p) => p.id !== owner && (copy.includes(p.id) || canManagePerson(p.id) || canCoOwn(p.id)));
@@ -7482,20 +7587,29 @@ function renderSharing(game, copy) {
       on || asked.has(p.id) ? 'checked' : ''
     } ${locked ? 'disabled' : ''}>${avatar(p.id, 'sm')}<span>${esc(p.name)}${twinTag(p.id)}${tag}</span></label>`;
   };
+  const sameFor = boxes.every((b) => sameCopies([copiesOf(game, b.id).find((c) => c.includes(owner))], [copy]));
   $('#own-copy-who').innerHTML = `${candidates.length ? `<div class="owner-options">${candidates.map(tick).join('')}</div>` : ''}
+    ${candidates.length && boxes.length ? `<label class="owner-opt small same-boxes"><input type="checkbox" name="same-boxes" ${sameFor ? 'checked' : ''}><span>The same for ${esc(andBoxes(boxes))}</span></label>` : ''}
     ${candidates.some((p) => !canManagePerson(p.id) && !copy.includes(p.id)) ? '<p class="muted small">Someone who has joined gets asked first; it’s in their library once they say yes.</p>' : ''}
     ${others.length ? `<p class="muted small">Also: ${esc(others.map((c) => `${joinNames(c.map(playerName))}’s copy`).join(' · '))}</p>` : ''}`;
 }
-/** What the form's copy comes to: the game's copies (others' untouched), and who to ask to confirm they co-own it. */
+/** What the form's copy comes to: the copies of the game (others' untouched), or of the expansion it's about, and who to ask to confirm they
+ * co-own it. boxCopies: those of the expansions, when it goes for them as well. */
 function sharingPlan(game) {
-  const { owner } = copyFor;
-  const copies = copiesOf(game);
+  const { owner, box } = copyFor;
+  const copies = copiesOf(game, box);
   const before = copies.find((c) => c.includes(owner)) ?? [];
   const ticked = [...document.querySelectorAll('#own-copy input[name="coowners"]:checked:not(:disabled)')].map((el) => el.value);
-  const joinedOn = before.filter((id) => id !== owner && !canManagePerson(id)); // only they take themselves off
-  const mine = [owner, ...ticked.filter((id) => canManagePerson(id)), ...joinedOn];
+  const theirs = ticked.filter((id) => canManagePerson(id));
+  const sharedBy = (copy) => [owner, ...theirs, ...copy.filter((id) => id !== owner && !canManagePerson(id))]; // who has joined only takes themselves off
+  const mine = sharedBy(before);
   const all = [...copies.filter((c) => c !== before), mine];
-  return { mine, owners: [...new Set(all.flat())], sharedCopies: all.filter((c) => c.length > 1), invite: ticked.filter((id) => !canManagePerson(id)) };
+  const along = Boolean($('#own-copy input[name="same-boxes"]')?.checked);
+  const has = (who, c) => (game.boxCopies ?? []).some((x) => x !== c && x.box === c.box && x.owners.includes(who)); // one of their own already
+  const boxCopies = (game.boxCopies ?? []).map((c) =>
+    (box ? c.box === box : along) && c.owners.includes(owner) ? { ...c, owners: sharedBy(c.owners).filter((id) => id === owner || c.owners.includes(id) || !has(id, c)) } : c
+  );
+  return { mine, owners: [...new Set(all.flat())], sharedCopies: all.filter((c) => c.length > 1), boxCopies, along, invite: ticked.filter((id) => !canManagePerson(id)) };
 }
 
 /* Without the database: everyone who has it, and which of them share a copy. Owners with the same key share one. */
@@ -7552,21 +7666,24 @@ function copyNow() {
   return JSON.stringify([readCopy(), Object.entries(copyPictures).sort(), who]);
 }
 async function saveCopy() {
-  const { id, owner } = copyFor;
+  const { id, owner, box } = copyFor;
   const game = sharedGame(id);
+  const name = $('#copy-name').textContent;
   const { notes, color, pictures } = readCopy();
   const pictured = $('#copy-form').dataset.pictures === 'own';
   const plan = owner ? sharingPlan(game) : { owners: formOwners(), sharedCopies: formCopies().filter((c) => c.length > 1), invite: [] };
-  const saved = await persist(`Update ${game.name} in ${owner ? `${playerName(owner)}’s` : 'the'} library`, (data) => {
+  const saved = await persist(`Update ${name} in ${owner ? `${playerName(owner)}’s` : 'the'} library`, (data) => {
     const g = data.library.find((x) => x.id === id);
-    const put = (key, value) => {
-      if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete g[key];
-      else g[key] = value;
+    const put = (key, value, to = g) => {
+      if (value === undefined || value === '' || (Array.isArray(value) && !value.length)) delete to[key];
+      else to[key] = value;
     };
     if (pictured) {
       for (const key of ['image', 'imageCredit', 'pictures']) delete g[key];
       Object.assign(g, picturesOnGame(g, pictures));
     }
+    if (owner) put('boxCopies', structuredClone(plan.boxCopies));
+    if (box) return put('notes', notes, g.boxCopies.find((c) => c.box === box && c.owners.includes(owner)));
     const was = owner && (g.copyDetails ?? []).find((d) => d.owners.includes(owner));
     put('owners', plan.owners);
     put('sharedCopies', plan.sharedCopies);
@@ -7574,9 +7691,9 @@ async function saveCopy() {
     else for (const [key, value] of Object.entries({ notes, color })) put(key, value);
   });
   if (!saved) return; // the page stays open, so nothing typed is lost
-  let done = owner ? `${copyTitle(owner).replace(/^My/, 'Your')} of ${game.name} is saved.` : `${game.name} updated.`;
+  let done = owner ? `${copyTitle(owner).replace(/^My/, 'Your')} of ${name} is saved.` : `${name} updated.`;
   try {
-    done += await inviteCoowners(id, owner, plan.invite);
+    done += await inviteCoowners(copyFor, plan);
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -7584,58 +7701,74 @@ async function saveCopy() {
   leaveForm();
 }
 
-/** Ask the friends ticked as co-owners to confirm, now the copy is saved. */
-async function inviteCoowners(gameId, owner, people) {
-  if (!people.length) return '';
+/** Someone's copies of a game and its expansions, as the database has them. */
+function copyRows(gameId, person) {
   const rows = dbRows();
-  const copy = rows.copies.filter((c) => c.game_id === gameId).find((c) => rows.copy_owners.some((o) => o.copy_id === c.id && o.person_id === owner));
+  const theirs = new Set(rows.copy_owners.filter((o) => o.person_id === person).map((o) => o.copy_id));
+  return rows.copies.filter((c) => c.game_id === gameId && theirs.has(c.id));
+}
+/** Ask the friends ticked as co-owners to confirm, now the copy is saved. along: for the expansions as well. */
+async function inviteCoowners({ id, owner, box }, { invite, along }) {
+  if (!invite.length) return '';
+  const copies = copyRows(id, owner);
+  const copy = copies.find((c) => c.box === box);
   if (!copy) return '';
-  for (const person of people) await db.inviteCoowner(copy.id, person);
+  for (const person of invite) await db.inviteCoowner(copy.id, person, along ? copies.filter((c) => c.box).map((c) => c.id) : []);
   await refreshFromDatabase();
-  return ` Asked ${joinNames(people.map(playerName))} to confirm.`;
+  return ` Asked ${joinNames(invite.map(playerName))} to confirm.`;
 }
 
-/** Take a game off a library (yours, or a player's you look after); anyone sharing the copy keeps it, and the game stays
- * on BBBGBB for others to add. */
-async function removeFromLibrary(gameId, owner) {
+/** Take a game off a library (yours, or a player's you look after), with the expansions they have for it (alone: those stay), or only one
+ * expansion (box); anyone sharing a copy keeps it, and the game stays on BBBGBB for others to add. */
+async function removeFromLibrary(gameId, owner, { box = null, alone = false } = {}) {
   const g = gameById(gameId);
   if (!g || !owner) return;
-  const copy = copiesOf(g).find((c) => c.includes(owner)) ?? [];
-  const rest = copy.filter((id) => id !== owner);
+  const rows = dbRows();
+  const along = box || alone ? [] : boxesHad(g, owner);
+  const name = box ? boxesOf(g).find((b) => b.id === box).name : `${g.name}${along.length ? ` and ${andBoxes(along)}` : ''}`;
+  const copies = rows ? copyRows(gameId, owner).filter((c) => (box ? c.box === box : !c.box || along.length)) : [];
+  const others = (c) => rows.copy_owners.filter((o) => o.copy_id === c.id && o.person_id !== owner && playerById(o.person_id)).map((o) => o.person_id);
+  const rest = rows ? [...new Set(copies.flatMap(others))] : (copiesOf(g).find((c) => c.includes(owner)) ?? []).filter((id) => id !== owner);
   const whose = owner === myPerson() ? 'your' : `${playerName(owner)}’s`;
   // Whoever shares it and has joined gets a note (when it's yours you're leaving), and chooses whether to keep it.
   const told = owner === myPerson() && state.mode === 'db' ? rest.filter((id) => isClaimed(id)) : [];
   const kept = rest.filter((id) => !told.includes(id));
-  const noted = !rest.length && dbRows() ? copyDetailOf(g, [owner]) ?? {} : {};
-  const pictured = !rest.length && dbRows() && owner === myPerson() && Object.keys(picturesOf(g)).length;
-  const lost = [noted.notes ? 'notes' : '', noted.expansions?.length ? 'expansions' : '', noted.houseRules ? 'house rules' : '', pictured ? 'pictures' : ''].filter(Boolean);
-  const after = [
-    lost.length ? `${owner === myPerson() ? 'Your' : `${playerName(owner)}’s`} ${joinNames(lost)} for it go too.` : '',
-    told.length ? `${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note and ${told.length === 1 ? 'chooses' : 'choose'} whether to keep it.` : '',
-    kept.length ? `${joinNames(kept.map(playerName))} keep${kept.length === 1 ? 's' : ''} the copy.` : '',
+  const gone = copies.filter((c) => !others(c).length); // nobody's any more: what's on those goes too
+  const lost = [
+    gone.some((c) => c.notes) ? 'notes' : '',
+    gone.some((c) => c.house_rules) ? 'house rules' : '',
+    gone.some((c) => rows.copy_pictures?.some((p) => p.copy_id === c.id)) ? 'pictures' : '',
   ].filter(Boolean);
-  if (!confirm(`Remove ${g.name} from ${whose} library?${after.length ? ` ${after.join(' ')}` : ''}`)) return;
+  const shared = along.length ? 'what’s shared' : 'it';
+  const after = [
+    lost.length ? `${owner === myPerson() ? 'Your' : `${playerName(owner)}’s`} ${joinNames(lost)} for ${along.length ? 'them' : 'it'} go too.` : '',
+    told.length ? `${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note and ${told.length === 1 ? 'chooses' : 'choose'} whether to keep ${shared}.` : '',
+    kept.length ? `${joinNames(kept.map(playerName))} keep${kept.length === 1 ? 's' : ''} ${along.length ? shared : 'the copy'}.` : '',
+  ].filter(Boolean);
+  // (One expansion is back with a tap, so only when something's lost or someone's told.)
+  if ((!box || after.length) && !confirm(`Remove ${name} from ${whose} library?${after.length ? ` ${after.join(' ')}` : ''}`)) return;
+  const off = `${name} ${along.length ? 'are' : 'is'} off ${whose} library.`;
   if (state.mode === 'db') {
     try {
-      await db.leaveCopy(gameId, owner === myPerson() ? null : owner);
+      await db.leaveCopy(gameId, owner === myPerson() ? null : owner, { box, alone });
       await refreshFromDatabase();
     } catch (err) {
       return toast(err.message, 'error');
     }
-    toast(`${g.name} is off ${whose} library.${told.length ? ` ${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note.` : ''}`);
+    toast(`${off}${told.length ? ` ${joinNames(told.map(playerName))} ${told.length === 1 ? 'gets' : 'get'} a note.` : ''}`);
     return state.view === 'copy' ? leaveForm() : render();
   }
-  const copies = copiesOf(g).map((c) => c.filter((id) => id !== owner)).filter((c) => c.length);
+  const left = copiesOf(g).map((c) => c.filter((id) => id !== owner)).filter((c) => c.length);
   const saved = await persist(`Remove ${g.name} from ${playerName(owner)}’s library`, (data) => {
     const x = data.library.find((y) => y.id === gameId);
     if (!x) return;
-    x.owners = [...new Set(copies.flat())];
-    x.sharedCopies = copies.filter((c) => c.length > 1);
+    x.owners = [...new Set(left.flat())];
+    x.sharedCopies = left.filter((c) => c.length > 1);
     if (!x.owners.length) delete x.owners;
     if (!x.sharedCopies.length) delete x.sharedCopies;
   });
   if (!saved) return;
-  toast(`${g.name} is off ${whose} library.`);
+  toast(off);
   if (state.view === 'copy') leaveForm();
   else render();
 }
@@ -7770,7 +7903,7 @@ async function saveGameForm() {
     const { notes, color } = editing;
     for (const key of ['notes', 'color', 'expansions']) fields[key] = undefined;
     fields.owners = [...new Set([...ownersOf(editing), formOwner])];
-    fields.copyDetails = [...(editing.copyDetails ?? []).filter((d) => !d.owners.includes(formOwner)), { owners: [formOwner], expansions: [], notes, color }];
+    fields.copyDetails = [...(editing.copyDetails ?? []).filter((d) => !d.owners.includes(formOwner)), { owners: [formOwner], notes, color }];
   }
   // Others have it too: what you changed about the game goes to a vote, what was missing is saved with the rest.
   const voting = split && Object.keys(split.changes).length > 0;
@@ -7800,7 +7933,7 @@ async function saveGameForm() {
     // Renamed expansions, roles and teams are renamed in past results too, in the recorded games that are yours to change.
     // Removed ones stay in history. (Your own version of a card game renames nothing: past results are everyone's.)
     if (ownVersion) return;
-    // Which of them are in the box goes by name. (In the database that's on the copies, which follow by themselves.)
+    // Which ones there are goes by name here. (In the database each is a copy of its own, by its id.)
     if (!dbRows() && !cards && game.expansions) game.expansions = game.expansions.map((e) => expansions.renamed.get(e) ?? e).filter((e) => game.boxes?.some((b) => sameName(b.name, e)));
     const renames = { roles: !split?.keep.includes('roles'), setup: !split?.keep.includes('setup') };
     const teamNames = !split?.keep.includes('sides') && fields.sides ? teams.renamed : new Map();
@@ -8223,7 +8356,10 @@ async function savePlayerFromDialog() {
     for (const g of data.library) {
       const owners = new Set(g.owners ?? []);
       if (gains.some((x) => x.id === g.id)) owners.add(pid);
-      if (drops.some((x) => x.id === g.id)) owners.delete(pid);
+      if (drops.some((x) => x.id === g.id)) {
+        owners.delete(pid);
+        for (const c of g.boxCopies ?? []) c.owners = c.owners.filter((x) => x !== pid); // with its expansions
+      }
       if (owners.size) g.owners = [...owners];
       else delete g.owners;
       tidySharedCopies(g); // someone who no longer owns it no longer shares a copy
@@ -8771,7 +8907,16 @@ function tonightGames(coming, { time, cards }) {
       : !copies.length
         ? 'nobody coming owns it'
         : '';
-    const boxes = dbRows() ? copies.flatMap((copy) => copyDetailOf(g, copy)?.expansions ?? []) : expansionsOf(g); // brought along
+    // Who's coming of those who share a copy of each expansion, by its name; the first copy's.
+    const brought = dbRows() ? boxesOf(g).map((b) => [b.name, copiesOf(g, b.id).map((copy) => copy.filter((id) => coming.includes(id))).filter((c) => c.length)]).filter(([, c]) => c.length) : [];
+    const boxes = dbRows() ? brought.map(([name]) => name) : expansionsOf(g);
+    // Those of someone who doesn't have the game itself are for them to bring.
+    const apart = new Map();
+    for (const [name, theirs] of brought) {
+      if (theirs.flat().some((id) => copies.flat().includes(id))) continue;
+      const who = joinNames(theirs[0].map(playerName));
+      apart.set(who, [...(apart.get(who) ?? []), name]);
+    }
     const most = mostPlayers(g, boxes);
     const fits = (!g.minPlayers || n >= g.minPlayers) && (!most || n <= most);
     const tooLong = time && g.playTime > time;
@@ -8781,8 +8926,11 @@ function tonightGames(coming, { time, cards }) {
       ok: !why && fits && !tooLong,
       boxes,
       reason: why || (!fits ? `for ${playerRange(g, boxes)}` : tooLong ? `~${g.playTime} min` : ''),
-      // Who brings it: one line per copy, with the owners who are coming ("Ida & Ken-Jøran or Emil").
-      bring: copies.map((copy) => joinNames(copy.filter((id) => coming.includes(id)).map(playerName))).join(' or '),
+      // Who brings it: each copy, with the owners who are coming ("Ida & Ken-Jøran or Emil"), and what someone else brings for it ("Ben · Homeland by Ada").
+      bring: [
+        copies.map((copy) => joinNames(copy.filter((id) => coming.includes(id)).map(playerName))).join(' or '),
+        ...[...apart].map(([who, names]) => `${names.length > 2 ? plural(names.length, 'expansion') : joinNames(names)} by ${who}`),
+      ].join(' · '),
       count: plays.length,
       last: plays.reduce((a, r) => (r.date > a ? r.date : a), ''),
       known: coming.filter((id) => playedBy.has(id) || ownersOf(g).includes(id)), // a card game: who knows it
@@ -9067,11 +9215,12 @@ async function requestAction(kind, el) {
   const r = (dbRows()?.requests ?? []).find((x) => String(x.id) === id);
   try {
     if (kind === 'ask-share') {
-      const owner = el.dataset.owner;
-      const note = prompt(`Ask ${playerName(owner)} to share their copy of ${gameName(id)}. A note for them (optional):`, '');
+      const { owner, box = null } = el.dataset;
+      const name = boxesOf(sharedGame(id)).find((b) => b.id === box)?.name ?? gameName(id);
+      const note = prompt(`Ask ${playerName(owner)} to share their copy of ${name}. A note for them (optional):`, '');
       if (note === null) return;
-      await db.askShare(id, owner, note.trim() || null);
-      toast(`Asked ${playerName(owner)} to share ${gameName(id)}.`);
+      await db.askShare(id, owner, note.trim() || null, box);
+      toast(`Asked ${playerName(owner)} to share ${name}.`);
     } else if (kind === 'yes') {
       const result = await db.answerRequest(Number(id), true);
       toast(
@@ -9323,7 +9472,7 @@ function playedWith() {
   return map;
 }
 const gamesCount = (pid) => state.data.games.filter((g) => gamePlayers(g).includes(pid)).length;
-const ownedCount = (pid) => boardGames().filter((g) => ownersOf(g).includes(pid)).length;
+const ownedCount = (pid) => boardGames().filter((g) => holdersOf(g).includes(pid)).length;
 /** Who `pid` (a player without a login you look after) could be merged with. One of the two must be someone you
  * could remove (you added them, or you're an admin): yourself, if `pid` is; others without a login, if either is.
  * Never someone they played a game with. The same name first. */
@@ -9527,6 +9676,7 @@ function route() {
     return;
   }
   state.viewParam = param && decodeURIComponent(param);
+  state.viewSub = sub && decodeURIComponent(sub);
   if (!(state.view in FORMS)) {
     // A library, or a game's page in it: #mylibrary/g-root, #library/p-ben/g-root.
     const game = state.view === 'mylibrary' ? param : state.view === 'library' ? sub : null;
@@ -9537,7 +9687,7 @@ function route() {
   if (state.view in FORMS) {
     const game = state.viewParam && sharedGame(state.viewParam);
     if (!canEdit() || (!game && (state.viewParam || state.view === 'copy'))) return location.replace(state.mode === 'db' ? '#mylibrary' : '#library'); // a game that's gone
-    if (state.view === 'copy' && !hasCopyPage(game)) return location.replace(`#game/${encodeURIComponent(game.id)}`); // nobody's you look after
+    if (state.view === 'copy' && !hasCopyPage(game, state.viewSub)) return location.replace(`#game/${encodeURIComponent(game.id)}`); // nobody's you look after
     if (inForm && location.hash === state.hash) return; // there already, with what's been typed
     if (!(from.view in FORMS)) formFrom = { hash: from.hash || '#home', label: from.view === 'home' && state.mode === 'db' ? 'Your page' : from.title, y: from.y };
   } else if (!['library', 'mylibrary'].includes(state.view)) state.libOwner = null; // (the form is about the library you opened it from)
@@ -9669,7 +9819,7 @@ document.addEventListener('click', async (e) => {
       openFind();
       break;
     case 'own-game':
-      ownGame(id);
+      ownGame(id, el.dataset.box);
       break;
     case 'ask-share':
       requestAction(el.dataset.action, el);
@@ -9696,7 +9846,7 @@ document.addEventListener('click', async (e) => {
       sendSuggestion(id, gameById(id)?.name ?? 'It');
       break;
     case 'remove-from-library':
-      removeFromLibrary(copyFor.id, copyFor.owner);
+      removeFromLibrary(copyFor.id, copyFor.owner, { box: copyFor.box, alone: !$('#copy-remove-boxes input').checked });
       break;
     case 'find-add-new': {
       const name = $('#find-q').value.trim();
@@ -9816,7 +9966,10 @@ document.addEventListener('click', async (e) => {
       addNewGame();
       break;
     case 'edit-copy':
-      openCopy(id);
+      openCopy(id, { box: el.dataset.box });
+      break;
+    case 'have-game':
+      haveGame(id);
       break;
     case 'add-relative':
       state.returnToRecord = false;

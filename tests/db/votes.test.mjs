@@ -54,14 +54,14 @@ async function save(who, change) {
   return ops;
 }
 
-test('notes, expansions and colour are your copy’s: changing yours leaves everyone else’s alone, and the game itself', async () => {
+test('notes and colour are your copy’s: changing yours leaves everyone else’s alone, and the game itself', async () => {
   const mine = await personId('Zoe');
-  await save(zoe, (d) => (d.library.find((g) => g.id === 'g-hive').copyDetails = [{ owners: [mine], notes: 'A tile is missing', expansions: ['Mosquito'], color: '#123456' }]));
-  const copies = (await db.query(`select o.person_id, c.notes, c.expansions, c.color from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-hive'`)).rows;
-  assert.deepEqual(copies.find((c) => c.person_id === mine), { person_id: mine, notes: 'A tile is missing', expansions: ['Mosquito'], color: '#123456' });
-  assert.deepEqual(copies.filter((c) => c.person_id !== mine).map((c) => [c.notes, c.expansions, c.color]), [[null, null, null]], 'Zed’s has none');
+  await save(zoe, (d) => (d.library.find((g) => g.id === 'g-hive').copyDetails = [{ owners: [mine], notes: 'A tile is missing', color: '#123456' }]));
+  const copies = (await db.query(`select o.person_id, c.notes, c.color from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-hive'`)).rows;
+  assert.deepEqual(copies.find((c) => c.person_id === mine), { person_id: mine, notes: 'A tile is missing', color: '#123456' });
+  assert.deepEqual(copies.filter((c) => c.person_id !== mine).map((c) => [c.notes, c.color]), [[null, null]], 'Zed’s has none');
   assert.equal((await game('g-hive')).version, 1, 'the game wasn’t touched');
-  assert.deepEqual(documentFromRows(await db.loadAll(zoe)).library.find((g) => g.id === 'g-hive').copyDetails, [{ owners: [mine], expansions: ['Mosquito'], notes: 'A tile is missing', color: '#123456' }]);
+  assert.deepEqual(documentFromRows(await db.loadAll(zoe)).library.find((g) => g.id === 'g-hive').copyDetails, [{ owners: [mine], notes: 'A tile is missing', color: '#123456' }]);
   assert.equal(documentFromRows(await db.loadAll(zed)).library.find((g) => g.id === 'g-hive').copyDetails, undefined, 'and he doesn’t see hers');
   // Nobody changes someone else's copy; and a copy stays a copy of the same game.
   assert.equal((await db.as(zed, `update public.copies set notes = 'x' where notes is not null`)).affectedRows, 0);
@@ -76,12 +76,12 @@ test('a shared box shares its notes; when two copies turn out to be one box, wha
   assert.equal((await db.loadAll(ada)).copies.find((c) => c.game_id === 'g-azul').notes, 'Ben wrote this');
   // Both have Wingspan apart; Ben asks to share Ada's.
   await call(ben, 'own_game', ['g-wing']);
-  await db.query(`update public.copies set notes = 'Ada’s note', expansions = '{Europe}' where id in (select copy_id from public.copy_owners where person_id = 'p-ada') and game_id = 'g-wing'`);
-  await db.query(`update public.copies set notes = 'Ben’s note', expansions = '{Oceania,Europe}', color = '#112233' where created_by = $1 and game_id = 'g-wing'`, [ben]);
+  await db.query(`update public.copies set notes = 'Ada’s note' where id in (select copy_id from public.copy_owners where person_id = 'p-ada') and game_id = 'g-wing'`);
+  await db.query(`update public.copies set notes = 'Ben’s note', color = '#112233' where created_by = $1 and game_id = 'g-wing'`, [ben]);
   await call(ben, 'ask_share', ['g-wing', 'p-ada', null]);
   assert.equal(await call(ada, 'answer_request', [(await requests(ada))[0].id, true]), 'shared');
   const shared = (await db.loadAll(ben)).copies.filter((c) => c.game_id === 'g-wing' && c.notes);
-  assert.deepEqual(shared.map((c) => [c.notes, c.expansions, c.color]), [['Ada’s note\nBen’s note', ['Europe', 'Oceania'], '#112233']]);
+  assert.deepEqual(shared.map((c) => [c.notes, c.color]), [['Ada’s note\nBen’s note', '#112233']]);
 });
 
 test('merging a player whose copy is the same box keeps what was noted on it', async () => {
@@ -465,7 +465,8 @@ test('while testing, the admin changes a board game without a vote; nobody else 
 
 test('what was there before: notes, expansions and colours move to every copy, and the change log keeps them', async () => {
   const sql = readFileSync(join(REPO, 'supabase/migrations/20261231000017_game_votes.sql'), 'utf8').split('-- What\'s there already\n')[1].split('\n').slice(1).join('\n');
-  await db.query(`update public.copies set notes = null, expansions = null, color = null`);
+  await db.query('delete from public.copies where box is not null');
+  await db.query(`update public.copies set notes = null, color = null`);
   await db.query(`update public.games set notes = 'Sleeved', expansions = '{Europe}', extra = '{"color":"#123456","weight":2}' where id = 'g-wing'`);
   await db.query(`update public.games set notes = 'Aces low', extra = '{"color":"#654321"}' where id = 'g-cards'`);
   const before = await game('g-wing');

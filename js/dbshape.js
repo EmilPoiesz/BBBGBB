@@ -16,7 +16,7 @@ export const TABLES = {
     scenario_count: 'int', scenarios_done: 'int[]', role_label: 'text', roles: 'text[]', setup: 'jsonb', boxes: 'jsonb',
     expansions: 'text[]', notes: 'text', extra: 'jsonb', created_at: 'timestamptz',
   },
-  copies: { id: 'text', game_id: 'text', expansions: 'text[]', notes: 'text', color: 'text', house_rules: 'jsonb', created_at: 'timestamptz' },
+  copies: { id: 'text', game_id: 'text', box: 'text', notes: 'text', color: 'text', house_rules: 'jsonb', created_at: 'timestamptz' },
   copy_owners: { copy_id: 'text', person_id: 'text', created_at: 'timestamptz' },
   scenario_groups: { id: 'text', game_id: 'text', name: 'text', players: 'text[]', done: 'int[]', created_at: 'timestamptz' },
   plays: {
@@ -39,20 +39,21 @@ const GAME_COLUMNS = {
   notes: 'notes',
 };
 const GAME_FLAGS = { jokers: 'jokers', coop: 'coop', winnerOnly: 'winner_only', canLose: 'can_lose', noTurns: 'no_turns', lowWins: 'low_wins' };
-const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'campaigns', 'image', 'imageCredit', 'pictures'];
+const GAME_BY_HAND = ['id', 'kind', 'owners', 'sharedCopies', 'copyDetails', 'boxCopies', 'campaigns', 'image', 'imageCredit', 'pictures'];
 /**
- * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, expansions, notes, color }]).
- * A data file from before copies had them has everyone's on the game itself. A card game's copy says who knows it, and
- * holds only what they play differently (`houseRules`, see withHouseRules).
+ * What's personal about a board game: each copy has its own (`copyDetails`: [{ owners, notes, color }]). And each expansion someone has is
+ * a copy too (`boxCopies`: [{ box, owners, notes }], with the expansion's id), with or without the game itself.
+ * A data file from before copies had them has everyone's on the game itself, its expansions by name. A card game's copy says who knows
+ * it, and holds only what they play differently (`houseRules`, see withHouseRules).
  */
-export const PERSONAL = ['expansions', 'notes', 'color'];
+export const PERSONAL = ['notes', 'color'];
 /** A copy's own details, by who owns it: with the most owners in common (someone may have come or gone), or none. */
 export function copyDetailOf(game, owners) {
   const common = (d) => d.owners.filter((id) => owners.includes(id)).length;
   return (game?.copyDetails ?? []).filter(common).sort((a, b) => common(b) - common(a))[0] ?? null;
 }
 
-/* Pictures are your own (copy_pictures, on your copy): only you see them, and whoever co-owns it. In the document they're on the
+/* Pictures are your own (copy_pictures, on your copies): only you see them, and whoever co-owns that copy. In the document they're on the
    game as you see it: `image` and `imageCredit` (its box), the same on each of its `boxes` (`image`, `credit`), and `pictures` by
    name (factions, characters). In the database they're never on the game. What one is of: */
 export const pictureKeys = { game: 'game', box: (id) => `box:${id}`, name: (name) => `name:${name}` };
@@ -81,17 +82,37 @@ export function picturesOnGame(game, pictures) {
     ...(names.length && { pictures: Object.fromEntries(names) }),
   };
 }
-/** Your pictures in the database's rows, by game: those on your copy of it (your first, if you have two: as it saves them). */
+/** Is a picture of this expansion, or of something it brings? */
+export const boxBrings = (box, what) =>
+  what === pictureKeys.box(box.id) || (what.startsWith('name:') && [box.roles ?? [], ...Object.values(box.setup ?? {})].some((names) => names.includes(what.slice(5))));
+/** Is it of something the game itself comes with? (A name can be both: a character in the game, and a captain in an expansion.) */
+const gameBrings = (game, what) => {
+  const name = what.startsWith('name:') && what.slice(5);
+  const from = (lists) => !lists.some((names) => names?.includes(name));
+  const boxes = game.boxes ?? [];
+  return Boolean(name) && ((game.roles?.includes(name) && from(boxes.map((b) => b.roles))) || (game.setup ?? []).some((c) => c.options.includes(name) && from(boxes.map((b) => b.setup?.[c.label]))));
+};
+/** Your pictures in the database's rows, by game: those on your copies of it and its expansions. On more than one: the game's, for what the
+ * game itself comes with; the first expansion's that brings it; the game's; then the rest (as the database does: app_private.picture_copies). */
 function picturesByGame(rows) {
-  const byCopy = new Map();
-  for (const p of rows.copy_pictures ?? []) {
-    if (!byCopy.has(p.copy_id)) byCopy.set(p.copy_id, {});
-    byCopy.get(p.copy_id)[p.what] = { image: p.image, ...(p.credit && { credit: p.credit }) };
-  }
   const mine = new Set((rows.copy_owners ?? []).filter((o) => o.person_id === rows.me?.person).map((o) => o.copy_id));
-  const out = new Map();
-  for (const c of [...(rows.copies ?? [])].filter((c) => mine.has(c.id)).sort((a, b) => byCreated(a, b) || (a.id < b.id ? -1 : 1))) {
-    if (!out.has(c.game_id)) out.set(c.game_id, byCopy.get(c.id) ?? {});
+  const copies = [...(rows.copies ?? [])].filter((c) => mine.has(c.id)).sort((a, b) => byCreated(a, b) || (a.id < b.id ? -1 : 1));
+  const games = new Map((rows.games ?? []).map((g) => [g.id, g]));
+  const place = (c, what) => {
+    const game = games.get(c.game_id) ?? {};
+    if (!c.box) return gameBrings(game, what) ? 0 : 1000;
+    const i = (game.boxes ?? []).findIndex((b) => b.id === c.box) + 1;
+    return i && boxBrings(game.boxes[i - 1], what) ? i : 1000 + i;
+  };
+  const out = new Map(copies.map((c) => [c.game_id, {}]));
+  const from = new Map(); // `${game} ${what}` → the place of the one that's there
+  for (const c of copies) {
+    for (const p of (rows.copy_pictures ?? []).filter((x) => x.copy_id === c.id)) {
+      const key = `${c.game_id} ${p.what}`;
+      if (from.get(key) <= place(c, p.what)) continue;
+      from.set(key, place(c, p.what));
+      out.get(c.game_id)[p.what] = { image: p.image, ...(p.credit && { credit: p.credit }) };
+    }
   }
   return out;
 }
@@ -141,13 +162,26 @@ function copiesOf(game, known) {
   return copies;
 }
 
+/** The id of an expansion that's only known by its name (on a copy, or in an old data file). */
+export const idForName = (name) => `n${[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 7).toString(36)}`;
+const sameText = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** These expansions, by name, as copies of their own with these owners. One that isn't on the game's list goes on it. */
+function namesToCopies(game, names, owners) {
+  for (const name of names ?? []) {
+    let box = (game.boxes ?? []).find((b) => sameText(b.name, name));
+    if (!box) game.boxes = [...(game.boxes ?? []), (box = { id: idForName(name), name })];
+    game.boxCopies = [...(game.boxCopies ?? []), { box: box.id, owners: [...owners] }];
+  }
+}
 /** A data file from before copies had their own details: each board game's notes, expansions and colour, to its copies. */
 export function personalToCopies(doc) {
   for (const g of doc.library) {
     const mine = Object.fromEntries(PERSONAL.filter((k) => has(g[k])).map((k) => [k, g[k]]));
-    if (g.kind === 'cards' || !Object.keys(mine).length || !(g.owners ?? []).length) continue;
-    g.copyDetails = copiesOf(g, () => true).map((owners) => ({ owners, ...structuredClone(mine) }));
-    for (const k of PERSONAL) delete g[k];
+    if (g.kind === 'cards' || !(g.owners ?? []).length) continue;
+    const copies = copiesOf(g, () => true);
+    if (Object.keys(mine).length) g.copyDetails = copies.map((owners) => ({ owners, ...structuredClone(mine) }));
+    for (const owners of copies) namesToCopies(g, g.expansions, owners);
+    for (const k of [...PERSONAL, 'expansions']) delete g[k];
   }
   return doc;
 }
@@ -256,14 +290,18 @@ export function rowsFromDocument(doc, { groupId, groupName, adminIds = [], group
     rows.games.push(row);
 
     // Copies: each owner's position in `owners` becomes their created_at, so the owners keep their order.
-    const owners = g.owners ?? [];
-    copiesOf(g, knownPerson(`${g.name} owners`)).forEach((copy) => {
+    const known = knownPerson(`${g.name} owners`);
+    const addCopy = (copy, own, owners, box = null) => {
       const id = `cp-${g.id}-${++copyCount}`;
-      const own = copyDetailOf(g, copy);
       const details = Object.fromEntries(PERSONAL.map((k) => [k, has(own?.[k]) ? own[k] : null]));
-      rows.copies.push({ id, game_id: g.id, ...details, house_rules: own?.houseRules ?? null, created_at: stamp(owners.indexOf(copy[0])) });
+      rows.copies.push({ id, game_id: g.id, box, ...details, house_rules: own?.houseRules ?? null, created_at: stamp(owners.indexOf(copy[0])) });
       for (const pid of copy) rows.copy_owners.push({ copy_id: id, person_id: pid, created_at: stamp(owners.indexOf(pid)) });
-    });
+    };
+    copiesOf(g, known).forEach((copy) => addCopy(copy, copyDetailOf(g, copy), g.owners));
+    for (const c of g.boxCopies ?? []) {
+      const copy = c.owners.filter(known);
+      if (copy.length) addCopy(copy, c, c.owners, c.box);
+    }
 
     (g.campaigns ?? []).forEach((c, j) => {
       rows.scenario_groups.push({
@@ -331,11 +369,23 @@ const set = (obj, key, value) => {
   if (has(value)) obj[key] = value;
 };
 
+/** What load_all returns, with the copies of expansions among the others. (They come apart, in box_copies, with their owners in them.)
+ * box_copies stays: a database that hasn't got it has them by name on the copies of the game (copies.expansions). */
+export function withBoxCopies(rows) {
+  if (!rows.box_copies) return rows;
+  return {
+    ...rows,
+    copies: [...rows.copies.map((c) => ({ ...c, box: null })), ...rows.box_copies.map(({ owners, ...c }) => c)],
+    copy_owners: [...rows.copy_owners, ...rows.box_copies.flatMap((c) => c.owners)],
+  };
+}
+
 /** Put table rows back together into a version 2 document, the shape the site works with. */
 export function documentFromRows(rows) {
   const get = (t) => rows[t] ?? [];
   const roster = groupBy(get('roster'), 'tournament_id');
-  const copies = groupBy(get('copies'), 'game_id');
+  const copies = groupBy(get('copies').filter((c) => !c.box), 'game_id');
+  const boxCopies = groupBy(get('copies').filter((c) => c.box), 'game_id');
   const owners = groupBy(get('copy_owners'), 'copy_id');
   const scenarioGroups = groupBy(get('scenario_groups'), 'game_id');
   const pictures = picturesByGame(rows);
@@ -368,13 +418,14 @@ export function documentFromRows(rows) {
     for (const [key, col] of Object.entries(GAME_FLAGS)) if (row[col]) g[key] = true;
     // Owners in the order they were added; copies with two or more owners are shared.
     const gameCopies = (copies.get(row.id) ?? []).map((c) => (owners.get(c.id) ?? []).map((o) => ({ id: o.person_id, at: o.created_at })));
-    set(
-      g,
-      'copyDetails',
-      (copies.get(row.id) ?? [])
-        .map((c, i) => ({ owners: [...gameCopies[i]].sort(byCreatedAt).map((o) => o.id), ...Object.fromEntries(PERSONAL.filter((k) => has(c[k])).map((k) => [k, c[k]])), ...(c.house_rules && { houseRules: c.house_rules }) }))
-        .filter((d) => d.owners.length && Object.keys(d).length > 1)
-    );
+    const detailOf = (c) => ({
+      owners: (owners.get(c.id) ?? []).map((o) => o.person_id),
+      ...Object.fromEntries(PERSONAL.filter((k) => has(c[k])).map((k) => [k, c[k]])),
+      ...(c.house_rules && { houseRules: c.house_rules }),
+    });
+    set(g, 'copyDetails', (copies.get(row.id) ?? []).map(detailOf).filter((d) => d.owners.length && Object.keys(d).length > 1));
+    set(g, 'boxCopies', (boxCopies.get(row.id) ?? []).map((c) => ({ box: c.box, ...detailOf(c) })).filter((c) => c.owners.length));
+    for (const c of copies.get(row.id) ?? []) namesToCopies(g, c.expansions, detailOf(c).owners); // (a database from before each was a copy)
     const allOwners = gameCopies.flat().sort(byCreatedAt).map((o) => o.id);
     set(g, 'owners', allOwners);
     const shared = gameCopies.filter((c) => c.length > 1).map((c) => [...c].sort(byCreatedAt).map((o) => o.id));
@@ -475,22 +526,29 @@ const pickCols = (row, cols) => Object.fromEntries(cols.map((c) => [c, row[c] ??
 export function rowsForSave(doc, loaded, { groupId, newId }) {
   const groupOfTournament = new Map((loaded.tournaments ?? []).map((t) => [t.id, t.group_id]));
   const { rows } = rowsFromDocument(doc, { groupId, groupName: '', groupOfTournament });
+  if (!loaded.box_copies) {
+    // A database from before expansions were copies of their own: those stay as they are there.
+    const boxes = new Set(rows.copies.filter((c) => c.box).map((c) => c.id));
+    rows.copies = rows.copies.filter((c) => !boxes.has(c.id));
+    rows.copy_owners = rows.copy_owners.filter((o) => !boxes.has(o.copy_id));
+  }
+  const thing = (c) => `${c.game_id}|${c.box ?? ''}`; // what it's a copy of
   const ownersKey = (set, copyId) => set.copy_owners.filter((o) => o.copy_id === copyId).map((o) => o.person_id).sort().join(',');
   const pool = new Map();
   for (const c of loaded.copies ?? []) {
-    const k = `${c.game_id}|${ownersKey(loaded, c.id)}`;
+    const k = `${thing(c)}|${ownersKey(loaded, c.id)}`;
     pool.set(k, [...(pool.get(k) ?? []), c.id]);
   }
   // The same owners: the same copy. Then a copy whose owners changed (someone came or went) keeps its id too: the one of
-  // that game with the most owners in common, so only the people who came or went change (not the whole box).
-  const rename = new Map(rows.copies.map((c) => [c.id, pool.get(`${c.game_id}|${ownersKey(rows, c.id)}`)?.shift() ?? null]));
+  // the same thing with the most owners in common, so only the people who came or went change (not the whole box).
+  const rename = new Map(rows.copies.map((c) => [c.id, pool.get(`${thing(c)}|${ownersKey(rows, c.id)}`)?.shift() ?? null]));
   const used = new Set(rename.values());
   const ownersOf = (set, copyId) => new Set(set.copy_owners.filter((o) => o.copy_id === copyId).map((o) => o.person_id));
   for (const c of rows.copies) {
     if (rename.get(c.id)) continue;
     const mine = ownersOf(rows, c.id);
     const best = (loaded.copies ?? [])
-      .filter((x) => x.game_id === c.game_id && !used.has(x.id))
+      .filter((x) => thing(x) === thing(c) && !used.has(x.id))
       .map((x) => ({ id: x.id, common: [...ownersOf(loaded, x.id)].filter((p) => mine.has(p)).length }))
       .filter((x) => x.common > 0)
       .sort((a, b) => b.common - a.common)[0];

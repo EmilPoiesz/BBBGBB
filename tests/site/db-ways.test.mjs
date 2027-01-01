@@ -9,12 +9,11 @@ import { REPO } from '../helpers/database.mjs';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
 
 const ROOT_SQL = readFileSync(join(REPO, 'supabase/extras/root_expansions.sql'), 'utf8');
-/** Root as the script fills it in, with every expansion in Ada's box. */
+/** Root as the script fills it in, and Ada has every expansion. */
 beforeEach(async () => {
   await db.value(ada.id, `select public.own_game('g-root')`);
   await db.exec(ROOT_SQL);
-  await db.query(`update public.copies set expansions = (select array_agg(b ->> 'name') from public.games g, jsonb_array_elements(g.boxes) b where g.id = 'g-root')
-    where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.giveBoxes('p-ada', 'g-root', (await db.query(`select b ->> 'name' as name from public.games g, jsonb_array_elements(g.boxes) b where g.id = 'g-root'`)).rows.map((b) => b.name));
 });
 
 const row = (page, name) => page.locator('#place-grid .place-row', { has: page.locator('.player-cell', { hasText: name }) });
@@ -258,7 +257,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
     JSON.stringify(boxes),
     JSON.stringify([{ label: 'Dominance', options: ['Fox', 'Frog'], win: { noPoints: true } }, { label: 'Coalition', options: [], win: { shares: true } }]),
   ]);
-  await db.query(`update public.copies set expansions = '{Homeland}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.giveBoxes('p-ada', 'g-root', ['Homeland']);
   const page = await open('?db=test#mylibrary');
   const box = (name) => page.locator('.box-item', { has: page.locator('strong', { hasText: name }) });
   const edit = async () => {
@@ -312,7 +311,7 @@ test('an expansion can add to a way to win: Homeland’s frogs, there when someo
   const play = await latest();
   assert.deepEqual([play.results.Ben[2], play.expansions], [{ way: 'Dominance card', picks: ['Frog'] }, ['Homeland']]);
   // Nobody with Homeland at the table: no frogs.
-  await db.query(`update public.copies set expansions = '{}' where game_id = 'g-root'`);
+  await db.query(`delete from public.copies where game_id = 'g-root' and box is not null`);
   const other = await open('?db=test#home');
   await record(other, ['Ada', 'Ben', 'Cleo']);
   await link(other, 'Ben').click();
@@ -441,7 +440,7 @@ test('any game: an option of a way to win that needs a faction is set in the app
     { label: 'Siege', options: ['Land', 'Sea'], win: { noPoints: true } },
   ];
   await db.query(`update public.games set role_label = 'House', roles = '{Bears,Wolves,Sailors,Divers}', boxes = $1, setup = $2, scores_points = true where id = 'g-root'`, [JSON.stringify(boxes), JSON.stringify(start)]);
-  await db.query(`update public.copies set expansions = '{Tides,Pacts}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.giveBoxes('p-ada', 'g-root', ['Tides', 'Pacts']);
   const page = await open('?db=test#mylibrary');
   const edit = async () => {
     await (await gamePage(page, 'g-root')).locator('[data-action="edit-game"]').click();

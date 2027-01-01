@@ -125,6 +125,26 @@ class Database {
   async ids() {
     return Object.fromEntries((await this.query('select name, id from public.people')).rows.map((r) => [r.name, r.id]));
   }
+  /** The expansions someone has for a game are these (names, each a copy of their own). One that isn't on the game's list goes on it. */
+  async giveBoxes(person, game, names) {
+    await this.query(`delete from public.copies c using public.copy_owners o where o.copy_id = c.id and o.person_id = $1 and c.game_id = $2 and c.box is not null`, [person, game]);
+    for (const name of names) {
+      const find = async () => (await this.query(`select b ->> 'id' as id from public.games g, jsonb_array_elements(g.boxes) b where g.id = $1 and b ->> 'name' = $2`, [game, name])).rows[0]?.id;
+      if (!(await find())) await this.query(`update public.games set boxes = boxes || jsonb_build_array(jsonb_build_object('id', 'x' || substr(md5($2), 1, 8), 'name', $2::text)) where id = $1`, [game, name]);
+      const id = `cp-${randomUUID().slice(0, 8)}`;
+      await this.query('insert into public.copies (id, game_id, box) values ($1, $2, $3)', [id, game, await find()]);
+      await this.query('insert into public.copy_owners (copy_id, person_id) values ($1, $2)', [id, person]);
+    }
+  }
+  /** The expansions someone has for a game, by name, as they're listed on it. */
+  async boxesOf(person, game) {
+    const { rows } = await this.query(
+      `select b.v ->> 'name' as name from public.games g, jsonb_array_elements(g.boxes) with ordinality b(v, i)
+       where g.id = $2 and exists (select 1 from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = g.id and c.box = b.v ->> 'id' and o.person_id = $1) order by b.i`,
+      [person, game]
+    );
+    return rows.map((r) => r.name);
+  }
   /** What load_all returns for someone. */
   async loadAll(who) {
     return this.value(who, 'select public.load_all()');

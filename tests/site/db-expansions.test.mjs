@@ -12,7 +12,7 @@ const BOXES = [
   { id: 'xh', name: 'Homeland', roles: ['Lilypad Diaspora'], setup: { Map: ['Marsh'] } },
 ];
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
-/** Root, with Ada's copy (and Cleo's, who hasn't joined): what each has in the box. */
+/** Root, with Ada's copy (and Cleo's, who hasn't joined), and the expansions each has. */
 async function root(boxes, { ada: hers = [], cleo = [] } = {}) {
   await db.query(
     `update public.games set role_label = 'Faction', min_players = 2, max_players = 4, boxes = $1, setup = '[{"label":"Map","options":["Autumn","Lake","Marsh"]}]',
@@ -20,9 +20,7 @@ async function root(boxes, { ada: hers = [], cleo = [] } = {}) {
     [JSON.stringify(boxes)]
   );
   await db.value(ada.id, `select public.own_game('g-root')`);
-  for (const [who, list] of [['p-ada', hers], ['p-cleo', cleo]]) {
-    await db.query(`update public.copies set expansions = $1 where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = $2)`, [list, who]);
-  }
+  for (const [who, list] of [['p-ada', hers], ['p-cleo', cleo]]) await db.giveBoxes(who, 'g-root', list);
 }
 const game = async (id = 'g-root') => (await db.query('select * from public.games where id = $1', [id])).rows[0];
 /** The pictures of a game on anyone's copy: { 'name:Thief': image }. */
@@ -79,7 +77,7 @@ const request = (page, name = 'Hive') => page.locator('.pf-votes .pf-request', {
 let page;
 beforeEach(async () => (page = null));
 
-test('editing a game: each expansion with what it adds, one open at a time; which are in your box, and their pictures, are on your copy', async () => {
+test('editing a game: each expansion with what it adds, one open at a time; which ones you have, and their pictures, aren’t part of it', async () => {
   await root([{ id: 'xr', name: 'Riverfolk' }, { id: 'xu', name: 'Underworld' }], { ada: ['Riverfolk', 'Underworld'] });
   page = await as(ada, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
@@ -128,16 +126,15 @@ test('editing a game: each expansion with what it adds, one open at a time; whic
     { name: 'Homeland' },
   ]);
   assert.equal(saved.roles.at(-1), 'Corvid Conspiracy');
-  // The card: the ones in her box, and for how many it is with them.
+  // The card: the ones she has, and for how many it is with them.
   assert.deepEqual(await boxesThere(page), { Expansions: ['Riverfolk', 'Underworld', '+ Homeland'] });
   assert.equal(await card(page).locator('.chip').first().innerText(), '2–6 players');
-  // She has Homeland too now; and on her copy, a picture of the Riverfolk box.
+  // She has Homeland too now; and on her copy of Riverfolk, a picture of its box.
   await haveBox(page, 'g-root', 'Homeland');
-  await openCopy(page, 'g-root');
-  await page.click('#copy-pictures summary');
-  await picture(page, 'Riverfolk').click();
+  await openCopy(page, 'g-root', 'Riverfolk');
+  await page.click('#image-preview');
   await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
-  await picture(page, 'Riverfolk').locator('img').waitFor();
+  await page.waitForSelector('#image-preview img');
   assert.equal(await overflow(page), 0);
   await saveCopy(page);
   assert.match((await pictures('g-root'))['box:xr'], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
@@ -155,7 +152,7 @@ test('editing a game: each expansion with what it adds, one open at a time; whic
 test('their order: drag one by its grip, or with the arrow keys; everyone sees it, and it takes no vote', async () => {
   await root(BOXES, { ada: ['Riverfolk', 'Underworld', 'Homeland'] });
   await db.value(ben.id, `select public.own_game('g-root')`); // not the admin: others have a say in what he changes
-  await db.query(`update public.copies set expansions = '{Riverfolk,Homeland}' where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ben')`);
+  await db.giveBoxes('p-ben', 'g-root', ['Riverfolk', 'Homeland']);
   page = await as(ben, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
@@ -359,7 +356,7 @@ test('a deck is added once: under Decks it’s an option of Deck too, renamed an
 
 test('an expansion adds what the game itself has no choice of; taken off, what it added goes too; recording offers only what someone has', async () => {
   await db.query(`update public.games set role_label = null, roles = '{}', setup = '[]', boxes = '[{"id":"xs","name":"Seafarers"}]' where id = 'g-root'`);
-  await db.query('update public.copies set expansions = null');
+  await db.query('delete from public.copies where box is not null');
   await db.value(ada.id, `select public.own_game('g-root')`);
   page = await as(ada, '?db=test#mylibrary/g-root');
   await card(page).locator('[data-action="edit-game"]').click();
@@ -491,8 +488,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
 test('the game setup is asked one by one, with all of Root’s expansions: each answer makes room for the next, and can be changed', async () => {
   await db.value(ada.id, `select public.own_game('g-root')`);
   await db.exec(readFileSync(new URL('../../supabase/extras/root_expansions.sql', import.meta.url), 'utf8'));
-  await db.query(`update public.copies set expansions = (select array_agg(b->>'name') from public.games g, jsonb_array_elements(g.boxes) b where g.id = 'g-root')
-    where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.giveBoxes('p-ada', 'g-root', (await db.query(`select b ->> 'name' as name from public.games g, jsonb_array_elements(g.boxes) b where g.id = 'g-root'`)).rows.map((b) => b.name));
   page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-root');
@@ -849,12 +845,12 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   assert.deepEqual(page.errors, []);
 });
 
-test('pictures of factions and characters: on your copy, to find, upload or paste one; in front of the names on the game’s page; one goes with the name', async () => {
+test('pictures of factions and characters: on your copy of what they come with, to find, upload or paste one; in front of the names on the game’s page; one goes with the name', async () => {
   await vagabonds(['Homeland']);
   page = await as(ada, '?db=test#mylibrary/g-root');
   page.setDefaultTimeout(5000);
   await openCopy(page, 'g-root');
-  assert.equal(await page.locator('#pictures-what').textContent(), 'of expansions, factions, characters & captains');
+  assert.equal(await page.locator('#pictures-what').textContent(), 'of factions & characters');
   await page.click('#copy-pictures summary');
   const upload = async (name) => {
     await picture(page, name).click();
@@ -864,30 +860,35 @@ test('pictures of factions and characters: on your copy, to find, upload or past
     assert.equal(await page.locator('#picture-options').isVisible(), false);
   };
   const tiles = () => page.locator('#picture-tiles .tiles').evaluateAll((els) => els.map((el) => [el.previousElementSibling.textContent, [...el.querySelectorAll('.tile')].map((x) => x.lastElementChild.textContent)]));
-  // What her box has. The Thief is a character and, with Homeland, a captain: one picture.
-  const all = [['Expansions', ['Homeland']], ['Factions', ['Eyrie', 'Vagabond', 'Knaves']], ['Characters', ['Thief', 'Tinker']], ['Captains', ['Jailor', 'Cheat', 'Ronin']]];
-  assert.deepEqual(await tiles(), all);
-  for (const name of ['Eyrie', 'Thief', 'Ronin']) await upload(name);
-  assert.equal(await page.locator('#pictures-count').textContent(), ' · 3');
-  // Without Homeland there's nothing of it to have a picture of, but for what there's a picture of already.
-  const again = async () => {
-    await openCopy(page, 'g-root');
-    await page.click('#copy-pictures summary');
-  };
+  assert.deepEqual(await tiles(), [['Factions', ['Eyrie', 'Vagabond']], ['Characters', ['Thief', 'Tinker']]], 'what the game itself comes with');
+  for (const name of ['Eyrie', 'Thief']) await upload(name);
+  assert.equal(await page.locator('#pictures-count').textContent(), ' · 2');
   await saveCopy(page);
+  // What Homeland brings is on that one's page. The Thief is one of its captains too: one picture.
+  const homeland = async () => {
+    await openCopy(page, 'g-root', 'Homeland');
+    assert.equal(await page.locator('#pictures-what').textContent(), 'of factions & captains');
+    await page.click('#copy-pictures summary');
+    assert.deepEqual(await tiles(), [['Factions', ['Knaves']], ['Captains', ['Jailor', 'Cheat', 'Thief', 'Ronin']]]);
+  };
+  await homeland();
+  assert.equal(await page.locator('#pictures-count').textContent(), ' · 1');
+  await upload('Ronin');
+  await saveCopy(page);
+  assert.deepEqual(Object.keys(await pictures('g-root')), ['name:Eyrie', 'name:Ronin', 'name:Thief']);
+  // Without Homeland, its own pictures go (it says so); the Thief's is the game's.
   await haveBox(page, 'g-root', 'Homeland', false);
-  await again();
-  assert.deepEqual(await tiles(), [['Factions', ['Eyrie', 'Vagabond']], ['Characters', ['Thief', 'Tinker']], ['Captains', ['Ronin']]]);
-  await page.click('#copy-cancel');
+  assert.deepEqual(page.dialogs, ['Remove Homeland from your library? Your pictures for it go too.']);
+  assert.deepEqual(Object.keys(await pictures('g-root')), ['name:Eyrie', 'name:Thief']);
   await haveBox(page, 'g-root', 'Homeland');
-  await again();
-  assert.deepEqual(await tiles(), all);
+  await homeland();
+  await upload('Ronin');
   // Without one again.
   await picture(page, 'Ronin').click();
   assert.match(await page.locator('#image-credit').textContent(), /^Only you see it$/);
   await page.click('[data-action="clear-image"]');
   assert.equal(await picture(page, 'Ronin').locator('img').count(), 0);
-  assert.equal(await page.locator('#pictures-count').textContent(), ' · 2');
+  assert.equal(await page.locator('#pictures-count').textContent(), ' · 1');
   // Looked for with the game's name, right under the one you tapped; another one moves it there.
   await picture(page, 'Cheat').click();
   await page.click('[data-action="find-pictures"]');
@@ -1217,7 +1218,7 @@ test('recording: factions and maps of the expansions at the table; the game says
 
 test('an expansion that adds nothing to pick is ticked when you played with it; one that’s for more players says so', async () => {
   await db.query(`update public.games set max_players = 2, boxes = '[{"id":"xs","name":"Seafarers"},{"id":"x5","name":"5–6 Players","players":6}]' where id = 'g-wing'`);
-  await db.query(`update public.copies set expansions = '{Seafarers,5–6 Players}' where game_id = 'g-wing' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`);
+  await db.giveBoxes('p-ada', 'g-wing', ['Seafarers', '5–6 Players']);
   page = await as(ada, '?db=test#record');
   await page.waitForSelector('#record-form');
   await page.selectOption('#record-game', 'g-wing');
@@ -1305,7 +1306,7 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes.map((b) => b.name), ['Riverfolk', 'Underworld', 'Homeland']);
-  // A new name: a vote, and until then his copy has it under the old one.
+  // A new name: a vote, and until then he has it under the old one.
   for (const name of ['Riverfolk', 'Homeland']) await haveBox(page, 'g-root', name);
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
@@ -1315,14 +1316,14 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   assert.match(await flat(page.locator('#vote-note')), /Goes to a vote: Expansions ~ Riverfolk: now called The Riverfolk$/);
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("goes to a vote")');
-  const his = async () => (await db.query(`select c.expansions from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-root' and o.person_id = 'p-ben'`)).rows[0].expansions;
-  assert.deepEqual([...(await his())].sort(), ['Homeland', 'Riverfolk']);
+  const his = () => db.boxesOf('p-ben', 'g-root');
+  assert.deepEqual(await his(), ['Riverfolk', 'Homeland']);
   const hers = await as(ada, '?db=test#home');
   assert.match(await flat(request(hers, 'Root')), /Expansions ~ Riverfolk: now called The Riverfolk/);
   await hers.getByRole('button', { name: 'Yes, change it' }).click();
   await hers.waitForTimeout(500);
   assert.equal((await game()).boxes[0].name, 'The Riverfolk');
-  assert.deepEqual([...(await his())].sort(), ['Homeland', 'The Riverfolk']);
+  assert.deepEqual(await his(), ['The Riverfolk', 'Homeland']);
   assert.deepEqual([await overflow(page), await overflow(hers), ...page.errors, ...hers.errors], [0, 0]);
 });
 
@@ -1387,9 +1388,9 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   assert.match(await page.locator('#image-credit').textContent(), /^Only you see it · .*by Kim K \(CC BY-SA 4\.0/);
   await page.keyboard.press('Enter');
   assert.equal(await options.isVisible(), false, 'tapped again: gone');
-  // And one for Riverfolk, and for a faction.
+  // And some for the factions.
   await page.click('#copy-pictures summary');
-  for (const name of ['Riverfolk', 'Marquise de Cat']) {
+  for (const name of ['Marquise de Cat', 'Eyrie']) {
     assert.equal(await options.isVisible(), false);
     await page.getByRole('button', { name: `Add the picture of ${name}`, exact: true }).click();
     await page.click('[data-action="find-pictures"]');
@@ -1411,7 +1412,15 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   await page.waitForFunction(() => document.querySelector('#color-options .color-label').textContent === 'From the box');
   await saveCopy(page);
   assert.equal((await game()).image, null);
-  assert.deepEqual(Object.keys(await pictures('g-root')), ['box:xr', 'game', 'name:Marquise de Cat']);
+  // One of Riverfolk, on her copy of that: looked for with the game's name too.
+  await openCopy(page, 'g-root', 'Riverfolk');
+  await page.click('#image-preview');
+  await page.click('[data-action="find-pictures"]');
+  assert.equal(await page.locator('#picture-query').inputValue(), 'Root Riverfolk');
+  await page.locator('.ps-item').first().click();
+  await page.waitForSelector('#image-preview img');
+  await saveCopy(page);
+  assert.deepEqual(Object.keys(await pictures('g-root')), ['box:xr', 'game', 'name:Eyrie', 'name:Marquise de Cat']);
   await page.waitForFunction((was) => document.querySelector('.lib-page .lib-card').style.getPropertyValue('--accent') !== was, setColour);
   const [r, g, b] = (await accent(page)).match(/\w\w/g).map((x) => parseInt(x, 16));
   assert.ok(r > 170 && g < 70 && b < 80, `red, like her photo: ${r} ${g} ${b}`);
@@ -1789,7 +1798,7 @@ test('something that comes with more than one expansion: under both names, on bo
   const needed = () => page.locator('#boxes-needed').textContent();
   const factions = () => offered(page.locator('#place-grid [data-role="player-role"]').first());
   const record = async (hers) => {
-    await db.query(`update public.copies set expansions = $1 where game_id = 'g-root' and id in (select copy_id from public.copy_owners where person_id = 'p-ada')`, [hers]);
+    await db.giveBoxes('p-ada', 'g-root', hers);
     await page.goto(page.url().replace(/#.*/, '#record'));
     await page.reload();
     await page.selectOption('#record-game', 'g-root');

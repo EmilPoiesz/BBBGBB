@@ -199,7 +199,7 @@ test('a card for each part, one below the other; with room for it what’s fille
   const openOnes = () => page.locator('.plus-section[open]').evaluateAll((els) => els.map((el) => el.id.replace('-section', '')));
   await editButton(page).click();
   assert.deepEqual(await openOnes(), []);
-  assert.deepEqual(await page.locator('.sum-count').evaluateAll((els) => els.map((el) => el.textContent).filter(Boolean)), [' · 3 factions', ' · 2 choices', ' · 2']);
+  assert.deepEqual(await page.locator('.sum-count').evaluateAll((els) => els.map((el) => el.textContent).filter(Boolean)), [' · 3 factions', ' · 2 choices', ' · 1']);
   await page.click('#game-page [data-action="close-form"]');
   for (const width of [900, 1280]) {
     await page.setViewportSize({ width, height: 800 });
@@ -285,8 +285,8 @@ test('a game that isn’t here yet: how it’s played first, then its page in yo
   await page.keyboard.press('Enter');
   await page.waitForSelector('#toast.show:has-text("Moon Phases is in your library now.")');
   assert.deepEqual(await boxesThere(page), { Expansions: ['Moon Phases'] });
-  const { rows } = await db.query(`select g.boxes, c.expansions from public.games g join public.copies c on c.game_id = g.id where g.name = 'Nova Luna'`);
-  assert.deepEqual([rows.length, rows[0].boxes.map((b) => b.name), rows[0].expansions], [1, ['Moon Phases'], ['Moon Phases']]);
+  const { rows } = await db.query(`select g.id, g.boxes from public.games g where g.name = 'Nova Luna'`);
+  assert.deepEqual([rows.length, rows[0].boxes.map((b) => b.name), await db.boxesOf('p-ada', rows[0].id)], [1, ['Moon Phases'], ['Moon Phases']]);
   assert.deepEqual(await page.locator('.lib-actions > *').allTextContents(), ['My copy', 'How it’s played']);
   assert.deepEqual([page.dialogs, page.errors], [[], []]);
 });
@@ -294,16 +294,16 @@ test('a game that isn’t here yet: how it’s played first, then its page in yo
 test('your copy changes nothing about the game, and the game’s page nothing about your copy', async () => {
   const page = await open('?db=test#mylibrary');
   const game = async () => (await db.query(`select * from public.games where id = 'g-root'`)).rows[0];
-  const copies = async () => (await db.query(`select c.id, c.expansions, c.notes, c.color, (select string_agg(person_id, ',' order by person_id) from public.copy_owners o where o.copy_id = c.id) who from public.copies c where game_id = 'g-root' order by c.id`)).rows;
+  const copies = async () => (await db.query(`select c.id, c.box, c.notes, c.color, (select string_agg(person_id, ',' order by person_id) from public.copy_owners o where o.copy_id = c.id) who from public.copies c where game_id = 'g-root' order by c.id`)).rows;
   const [wasGame, wasCopies] = [await game(), await copies()];
   await haveBox(page, 'g-root', 'Homeland');
   await openCopy(page, 'g-root');
   await page.fill(notes, 'The otter is missing');
   await saveCopy(page);
-  assert.deepEqual(await game(), wasGame, 'not even by what’s only noted on Cleo’s copy');
+  assert.deepEqual(await game(), wasGame, 'not even by what’s only on Cleo’s copy');
   const now = await copies();
-  const changed = now.filter((c, i) => JSON.stringify(c) !== JSON.stringify(wasCopies[i]));
-  assert.deepEqual(changed.map((c) => [c.who, c.expansions, c.notes]), [['p-ada', ['Homeland'], 'The otter is missing']], 'only hers');
+  const changed = now.filter((c) => !wasCopies.some((w) => JSON.stringify(c) === JSON.stringify(w)));
+  assert.deepEqual(changed.map((c) => [c.who, Boolean(c.box), c.notes]).sort(), [['p-ada', false, 'The otter is missing'], ['p-ada', true, null]], 'only hers');
   await editButton(page).click();
   await page.fill('#game-form [name="playTime"]', '95');
   await page.click('#game-save');

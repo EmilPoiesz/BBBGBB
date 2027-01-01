@@ -1,15 +1,15 @@
-// Expansions: a game knows them and what each adds, the same for everyone; which ones you own is on your copy
-// (supabase/migrations/20261231000021_expansion_boxes.sql).
+// Expansions: a game knows them and what each adds, the same for everyone (supabase/migrations/20261231000021_expansion_boxes.sql).
+// Which ones you have, each a copy of its own: own-expansions.test.mjs.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDatabase, REPO } from '../helpers/database.mjs';
-import { changesFor, documentFromRows, splitFacts } from '../../js/dbshape.js';
+import { changesFor, documentFromRows, splitFacts, withBoxCopies } from '../../js/dbshape.js';
 
 const RIVER = { id: 'xr', name: 'Riverfolk', roles: ['Lizard Cult'] };
 const UNDER = { id: 'xu', name: 'Underworld', setup: { Map: ['Lake'] } };
-let db, ada, zoe, zed;
+let db, ada, zoe, zed, people;
 beforeEach(async () => {
   db = await createDatabase();
   [ada, zoe, zed] = [await db.login(), await db.login(), await db.login()];
@@ -19,11 +19,12 @@ beforeEach(async () => {
     '[{"label":"Map","options":["Autumn","Lake"]}]', $1)`, [JSON.stringify([RIVER, UNDER])]);
   await call(zoe, 'own_game', ['g-r']);
   await call(zed, 'own_game', ['g-r']);
-  await db.query(`update public.copies set expansions = '{Riverfolk,Underworld}' where game_id = 'g-r'`);
+  people = await db.ids();
+  for (const name of ['Zoe', 'Zed']) await db.giveBoxes(people[name], 'g-r', ['Riverfolk', 'Underworld']);
 });
 const call = (who, fn, args) => db.value(who, `select public.${fn}(${args.map((_, i) => `$${i + 1}`).join(', ')})`, args);
 const game = async () => (await db.query(`select * from public.games where id = 'g-r'`)).rows[0];
-const copies = async () => (await db.query(`select expansions from public.copies where game_id = 'g-r' order by created_at, id`)).rows.map((r) => r.expansions);
+const theirs = async () => [await db.boxesOf(people.Zoe, 'g-r'), await db.boxesOf(people.Zed, 'g-r')];
 const set = (who, values) => {
   const cols = Object.keys(values);
   return db.as(who, `update public.games set ${cols.map((c, i) => `${c} = $${i + 1}`).join(', ')} where id = 'g-r'`, cols.map((c) => (c === 'roles' ? values[c] : JSON.stringify(values[c]))));
@@ -68,21 +69,24 @@ test('with others: another expansion, and what else it adds is filled in straigh
   assert.deepEqual((await game()).boxes, [home, river, under]);
 });
 
-test('a vote: renaming an expansion renames it on every copy, and taking one off the list takes it off them', async () => {
+test('a vote: an expansion by another name is still the one people have; taken off the list they don’t see theirs, until it’s back', async () => {
   const propose = (boxes) => call(zed, 'propose_change', ['g-r', JSON.stringify({ boxes }), null]);
   assert.equal(await propose([{ ...RIVER, name: 'The Riverfolk' }, UNDER]), 1);
-  assert.deepEqual(await copies(), [['Riverfolk', 'Underworld'], ['Riverfolk', 'Underworld']], 'not yet');
+  assert.deepEqual(await theirs(), [['Riverfolk', 'Underworld'], ['Riverfolk', 'Underworld']], 'not yet');
   const { id } = (await db.query('select id from public.game_changes order by id desc limit 1')).rows[0];
   assert.equal(await call(zoe, 'vote_change', [id, true]), 'live');
   assert.deepEqual((await game()).boxes[0].name, 'The Riverfolk');
-  assert.deepEqual(await copies(), [['The Riverfolk', 'Underworld'], ['The Riverfolk', 'Underworld']]);
+  assert.deepEqual(await theirs(), [['The Riverfolk', 'Underworld'], ['The Riverfolk', 'Underworld']]);
   for (const boxes of [[{ id: 'x1', name: 'A' }, { id: 'x2', name: 'a' }], [{ id: 'x1', name: '' }], [{ id: 'x1', name: 'A', type: '' }], 'x']) {
     await assert.rejects(propose(boxes), /don’t look right/);
   }
   // Zoe is the only one left with it: she just changes it.
   await call(zed, 'leave_copy', ['g-r']);
+  const hers = async () => documentFromRows(withBoxCopies(await db.loadAll(zoe))).library.find((g) => g.id === 'g-r').boxCopies.map((c) => c.box).sort();
   await set(zoe, { boxes: [UNDER] });
-  assert.deepEqual(await copies(), [['Underworld']]);
+  assert.deepEqual([await theirs(), await hers()], [[['Underworld'], []], ['xu']]);
+  await set(zoe, { boxes: [UNDER, RIVER] });
+  assert.deepEqual([await theirs(), await hers()], [[['Underworld', 'Riverfolk'], []], ['xr', 'xu']], 'a change undone: nothing was lost');
 });
 
 test('a list that isn’t one, or an odd expansion, isn’t saved; card games have none to vote on', async () => {
@@ -136,7 +140,7 @@ test('saved and loaded as the site does, and with the data file both ways', asyn
 test('what people had noted on their copies becomes the game’s list: one of each, written one way; versions stay', async () => {
   const sql = readFileSync(join(REPO, 'supabase/migrations/20261231000021_expansion_boxes.sql'), 'utf8').split('-- What people have noted on their copies so far')[1].split('\n').slice(2).join('\n').replace(/\ncommit;\s*$/, '');
   await db.query(`update public.games set boxes = '[]'`);
-  await db.query(`update public.copies set expansions = null`);
+  await db.query('delete from public.copies where box is not null');
   const [first, second] = (await db.query(`select id from public.copies where game_id = 'g-r' order by created_at, id`)).rows.map((r) => r.id);
   await db.query(`update public.copies set expansions = '{Riverfolk,Underworld}' where id = $1`, [first]);
   await db.query(`update public.copies set expansions = '{Homeland,riverfolk}' where id = $1`, [second]);
@@ -146,7 +150,8 @@ test('what people had noted on their copies becomes the game’s list: one of ea
   assert.deepEqual(after.boxes.map((b) => b.name), ['Riverfolk', 'Underworld', 'Homeland']);
   assert.equal(new Set(after.boxes.map((b) => b.id)).size, 3);
   assert.equal(after.version, before.version);
-  assert.deepEqual((await copies()).sort(), [['Homeland', 'Riverfolk'], ['Riverfolk', 'Underworld']]);
+  const noted = (await db.query(`select expansions from public.copies where game_id = 'g-r'`)).rows.map((r) => r.expansions);
+  assert.deepEqual(noted.sort(), [['Homeland', 'Riverfolk'], ['Riverfolk', 'Underworld']]);
   await db.exec(sql);
   assert.deepEqual(await game(), after, 'twice changes nothing more');
 });
@@ -280,20 +285,21 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   const extra = { id: 'xmine', name: 'My own', type: 'Odds and ends', setup: { Hirelings: ['Vault Keepers'], Map: ['Desert'] } };
   const { setup: _, ...marauder } = named('Marauder');
   const jumbled = [...fresh.boxes.filter((b) => b.type !== 'Hirelings').map((b) => (b.name === 'Marauder' ? marauder : b)), ...mixed, extra];
-  const [copy, play] = [(await db.query('select id from public.copies where game_id = $1 limit 1', [g.id])).rows[0].id, (await db.query('select id from public.plays where game_id = $1 limit 1', [g.id])).rows[0].id];
-  const expansionsOf = async (table, id) => (await db.query(`select expansions from public.${table} where id = $1`, [id])).rows[0].expansions;
-  const was = [await expansionsOf('copies', copy), await expansionsOf('plays', play)];
+  const play = (await db.query('select id from public.plays where game_id = $1 limit 1', [g.id])).rows[0].id;
+  const played = async () => (await db.query('select expansions from public.plays where id = $1', [play])).rows[0].expansions;
+  const was = [await db.boxesOf('p-cleo', g.id), await played()];
   await db.query(`update public.games set boxes = $1 where name = 'Root'`, [JSON.stringify(jumbled)]);
-  for (const [table, id] of [['copies', copy], ['plays', play]]) await db.query(`update public.${table} set expansions = '{Marauder,Marauder Hirelings}' where id = $1`, [id]);
+  await db.giveBoxes('p-cleo', g.id, ['Marauder', 'Marauder Hirelings']);
+  await db.query(`update public.plays set expansions = '{Marauder,Marauder Hirelings}' where id = $1`, [play]);
   await db.exec(ROOT_SQL);
   const sorted = (boxes) => boxes.map((b) => ({ ...b, ...(b.setup?.Hirelings && { setup: { ...b.setup, Hirelings: b.setup.Hirelings.toSorted() } }) }));
   assert.deepEqual(sorted((await rootNow()).boxes), sorted([...fresh.boxes, { ...extra, setup: { Map: ['Desert'] } }]));
-  for (const [table, id] of [['copies', copy], ['plays', play]]) assert.deepEqual(await expansionsOf(table, id), ['Marauder', 'Marauder Hirelings & Hireling Box'], table);
+  assert.deepEqual([await db.boxesOf('p-cleo', g.id), await played()], [['Marauder', 'Marauder Hirelings & Hireling Box'], ['Marauder', 'Marauder Hirelings & Hireling Box']]);
   const { version } = await rootNow();
   await db.exec(ROOT_SQL);
   assert.equal((await rootNow()).version, version, 'twice changes nothing more');
   await db.query(`update public.games set boxes = $1 where name = 'Root'`, [JSON.stringify(fresh.boxes)]);
-  await db.query('update public.copies set expansions = $1 where id = $2', [was[0], copy]);
+  await db.giveBoxes('p-cleo', g.id, was[0]);
   await db.query('update public.plays set expansions = $1 where id = $2', [was[1], play]);
   // Saved by a page still open from before characters went with a faction: who picks them is filled in again.
   await db.query(`update public.games set setup = $1 where name = 'Root'`, [JSON.stringify(fresh.setup.map(({ for: _, pick, ...c }) => c))]);
@@ -302,7 +308,7 @@ test('Root’s expansions: the script fills in what’s missing, keeps what’s 
   // The bots, filled in by the script before: off the list, unless someone has them or played with them.
   const bots = [{ id: 'xb1', name: 'Clockwork', type: 'Bots' }, { id: 'xb2', name: 'Clockwork 2', type: 'Bots' }, { id: 'xb3', name: 'Clockwork 3', type: 'Bots' }];
   await db.query(`update public.games set boxes = boxes || $1::jsonb where name = 'Root'`, [JSON.stringify(bots)]);
-  await db.query(`update public.copies set expansions = expansions || '{Clockwork 2}' where id = (select id from public.copies where game_id = $1 limit 1)`, [g.id]);
+  await db.giveBoxes('p-cleo', g.id, [...was[0], 'Clockwork 2']);
   await db.query(`update public.plays set expansions = '{Clockwork 3}' where id = (select id from public.plays where game_id = $1 limit 1)`, [g.id]);
   await db.exec(ROOT_SQL);
   assert.deepEqual((await rootNow()).boxes.filter((b) => b.type === 'Bots').map((b) => b.name), ['Clockwork 2', 'Clockwork 3']);

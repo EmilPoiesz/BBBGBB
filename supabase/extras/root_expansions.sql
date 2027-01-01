@@ -13,7 +13,7 @@
 --   * that Squires & Disciples lets someone keep their points for dominance: the site doesn't ask that any more, so it's taken off;
 --   * who can go for dominance and a coalition, from how many players, that dominance takes your points, and that the frogs' dominance
 --     requires the Lilypad Diaspora: restrictions like the others now, instead of a part of those ways to win.
--- It also says that Root scores points. Running it again changes nothing. Run it after 20261231000029_ways_to_win.sql; at the end it
+-- It also says that Root scores points. Running it again changes nothing. Run it after 20261231000031_own_expansions.sql; at the end it
 -- lists what Root has then.
 
 begin;
@@ -106,7 +106,7 @@ begin
   roles := coalesce(g.roles, '{}');
   boxes := (select coalesce(jsonb_agg(b order by i), '[]') from jsonb_array_elements(g.boxes) with ordinality s(b, i)
             where b ->> 'name' !~* '^(the )?clockwork'
-               or exists (select 1 from public.copies c where c.game_id = g.id and b ->> 'name' = any (c.expansions))
+               or exists (select 1 from public.copies c where c.game_id = g.id and c.box = b ->> 'id')
                or exists (select 1 from public.plays p where p.game_id = g.id and b ->> 'name' = any (p.expansions)));
   select coalesce(array_agg(c ->> 'label' order by i), '{}'), coalesce(jsonb_object_agg(c ->> 'label', c -> 'options'), '{}')
     into labels, setup from jsonb_array_elements(coalesce(g.setup, '[]')) with ordinality s(c, i) where not c ?| '{apart,needs,from}';

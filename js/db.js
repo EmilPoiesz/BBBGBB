@@ -5,6 +5,7 @@
 // project) or by email: the email has a 6-digit code (works everywhere, also in the home-screen app) and a link
 // (works in the same browser).
 import { SUPABASE } from './config.js';
+import { withBoxCopies } from './dbshape.js';
 
 let client = null;
 let project = null;
@@ -130,12 +131,12 @@ async function loadOnce({ asPlayer = false } = {}) {
   // An admin's player view: what they'd see without being an admin (falls back if the database hasn't got it yet).
   if (asPlayer) {
     const { data, error } = await client.rpc('load_all_as_player');
-    if (!error) return data;
+    if (!error) return withBoxCopies(data);
     console.warn('Player view unavailable:', error.message);
   }
   const { data, error } = await client.rpc('load_all');
   if (error) throw failure(error, 'load the scores');
-  return data;
+  return withBoxCopies(data);
 }
 
 /** Save a list of changes (see dbshape.changesFor) in one go, with a summary for the change log; and with them your own
@@ -210,25 +211,28 @@ export const removePlayer = (person) => call('remove_player', { person }, 'remov
 
 /* ---------- Finding games someone has already added ---------- */
 
-/** Board games whose name contains `q` (2 letters or more), at most 8: what each is, never who owns it. */
+/** Board games whose name contains `q` (2 letters or more), or an expansion's does, at most 8: what each is, never who owns it, and which
+ * of its expansions match (`boxes`: [{ id, name }]). */
 export const searchGames = (q) => call('search_games', { q }, 'search');
-/** A copy of that game in your library (or in that of `person`, whom you look after). { copy, name } or { already }. */
-export const ownGame = (game, person = null) => call('own_game', { game, person }, 'add it to the library');
+/** A copy of that game in your library (or in that of `person`, whom you look after), or of one of its expansions (`box`).
+ * { copy, name, asked } or { already, name }; asked: who shares the game and is asked whether they share this too (names). */
+export const ownGame = (game, person = null, box = null) => call('own_game', { game, person, ...(box && { box }) }, 'add it to the library');
 
 /* ---------- Requests about someone else's games ---------- */
 
-/** Ask `owner` to share their copy of `game` (with a note, or none). */
-export const askShare = (game, owner, note = null) => call('ask_share', { game, owner, note }, 'ask them');
+/** Ask `owner` to share their copy of `game` with its expansions, or of one of those (`box`), with a note or none. */
+export const askShare = (game, owner, note = null, box = null) => call('ask_share', { game, owner, note, ...(box && { box }) }, 'ask them');
 /** Answer a request to you: a share joins them to your copy; a change (words only, from before votes) is done. */
 export const answerRequest = (request, accept) => call('answer_request', { request, accept }, 'answer it');
 export const cancelRequest = (request) => call('cancel_request', { request }, 'take it back');
 /** Suggest `game` for the library of `person` (who has joined): they add it, change it first, or say no. */
 export const suggestGame = (game, person, note = null) => call('suggest_game', { game, person, note }, 'suggest it');
-/** Take yourself (or `person`, whom you look after) off their copy of `game`; whoever shares it and has joined is told
- * (and chooses whether to keep it). Returns { left, told }. */
-export const leaveCopy = (game, person = null) => call('leave_copy', { game, person }, 'remove it from the library');
-/** Ask `person` (who has joined) to confirm they co-own `copy` (yours, or of a player you look after). */
-export const inviteCoowner = (copy, person) => call('invite_coowner', { copy, person }, 'ask them');
+/** Take yourself (or `person`, whom you look after) off their copy of `game` and of its expansions (`alone`: only of the game; `box`: only of
+ * that expansion); whoever shares one and has joined is told (and chooses whether to keep it). Returns { left, told }. */
+export const leaveCopy = (game, person = null, { box = null, alone = false } = {}) =>
+  call('leave_copy', { game, person, ...(box && { box }), ...(alone && { alone }) }, 'remove it from the library');
+/** Ask `person` (who has joined) to confirm they co-own `copy` (yours, or of a player you look after), and these copies of its expansions. */
+export const inviteCoowner = (copy, person, withCopies = []) => call('invite_coowner', { copy, person, ...(withCopies.length && { with_copies: withCopies }) }, 'ask them');
 
 /* ---------- Changing a game others have too: a vote ---------- */
 

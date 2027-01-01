@@ -35,6 +35,8 @@ ${NUMBERED.map((t) => `select setval(pg_get_serial_sequence('public.${t}', 'id')
 
 -- A backup from before pictures were each player's own (20261231000028_own_pictures.sql): off the games, as it did.
 select app_private.pictures_to_copies();
+-- And one from before each expansion was a copy of its own (20261231000031_own_expansions.sql): made into those.
+select app_private.expansions_to_copies();
 commit;
 
 select (select count(*) from public.people) as players, (select count(*) from public.plays) as recorded_games,

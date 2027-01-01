@@ -13,7 +13,8 @@ test('a data file goes into the tables and comes back identical (each copy with 
   const db = await createDatabase();
   const back = documentFromRows(await db.rows());
   assert.deepEqual(sortKeys(back), sortKeys(personalToCopies(structuredClone(original))));
-  assert.deepEqual(back.library.find((g) => g.id === 'g-root').copyDetails, [{ owners: ['p-cleo'], expansions: ['Riverfolk'] }]);
+  const root = back.library.find((g) => g.id === 'g-root');
+  assert.deepEqual([root.boxes.map((b) => b.name), root.boxCopies], [['Riverfolk'], [{ box: root.boxes[0].id, owners: ['p-cleo'] }]], 'an expansion is a copy of its own');
 });
 
 test('the counts match the data file', async () => {

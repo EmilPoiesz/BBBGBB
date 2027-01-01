@@ -28,7 +28,7 @@ test('visitors can’t change anything', async () => {
 });
 
 test('members see the libraries of the people they play with', async () => {
-  assert.equal(await count(ben, 'copies'), 8);
+  assert.equal(await count(ben, 'copies'), 9, 'eight games and an expansion');
 });
 
 test('a member records a game; it’s marked as theirs', async () => {

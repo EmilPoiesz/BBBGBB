@@ -7,16 +7,17 @@ import { boxesThere, gamePage, go, haveBox, newGame, overflow, toList, toast } f
 
 const hash = (page) => page.evaluate(() => location.hash);
 const title = (page) => page.locator('h1:visible').textContent();
-const names = (page) => page.locator('.lib-card .lib-name').allTextContents();
+/** The games there that are in this library; and the rest of the family, in grey. */
+const names = (page) => page.locator('.lib-card:not(.not-had) .lib-name').allTextContents();
+const others = (page) => page.locator('.lib-card.not-had .lib-name').allTextContents();
 const game = async (id) => (await db.query('select * from public.games where id = $1', [id])).rows[0];
-const having = async (id, person) =>
-  (await db.query(`select c.expansions from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = $1 and o.person_id = $2`, [id, person])).rows[0]?.expansions ?? [];
+const having = (id, person) => db.boxesOf(person, id);
 /** A game, in someone's library. */
 async function add(id, name, { family = null, who = ada, boxes = [], expansions = [] } = {}) {
   await db.query(`insert into public.games (id, name, family, min_players, max_players, play_time, boxes) values ($1, $2, $3, 2, 4, 60, $4)`, [id, name, family, JSON.stringify(boxes)]);
   if (!who) return;
   await db.value(who.id, 'select public.own_game($1)', [id]);
-  await db.query(`update public.copies set expansions = $2 where game_id = $1`, [id, expansions]);
+  await db.giveBoxes(who === ben ? 'p-ben' : 'p-ada', id, expansions);
 }
 async function open(path, who = ada) {
   const page = await as(who, path);
@@ -118,7 +119,7 @@ test('its page: an address of its own, and back to where you were in the list', 
   assert.deepEqual(page.errors, []);
 });
 
-test('its expansions: the ones in the box in colour, the others to tap: what it adds, I have it, Remove; for everyone with the same box', async () => {
+test('its expansions: the ones you have in colour, the others to tap: what it adds, I have it, My copy; for everyone who shares it', async () => {
   await add('g-wr', 'War of the Ring', { boxes: RING, expansions: ['Warriors'] });
   const page = await open('?db=test#mylibrary/g-wr');
   const before = await game('g-wr');
@@ -142,12 +143,13 @@ test('its expansions: the ones in the box in colour, the others to tap: what it 
   assert.deepEqual([await boxesThere(page), await players(), await panel.count()], [{ Expansions: ['Lords', 'Warriors'], Extras: ['+ Bag of Dice'] }, '2–6 players', 0]);
   assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /^Lords$/, 'the keyboard goes on from there');
   await tile('Warriors').click();
-  assert.deepEqual((await panel.innerText()).split('\n').filter(Boolean), ['Warriors', 'What it adds isn’t filled in yet.', 'What it adds', 'Remove']);
-  await page.click('[data-action="box-gone"]');
+  assert.deepEqual((await panel.innerText()).split('\n').filter(Boolean), ['Warriors', 'What it adds isn’t filled in yet.', 'My copy', 'What it adds'], 'nothing about who has it: the same as the game');
+  await page.click('#box-panel [data-action="edit-copy"]');
+  await page.click('#copy-remove');
   await page.waitForSelector('#toast.show:has-text("Warriors is off your library.")');
   assert.deepEqual(await having('g-wr', 'p-ada'), ['Lords']);
   assert.deepEqual(await game('g-wr'), before, 'nothing about the game itself');
-  // One that isn't among them: on the game's list, for everyone, and in her box. Typed in other capitals, one that is.
+  // One that isn't among them: on the game's list, for everyone, and in her library. Typed in other capitals, one that is.
   for (const [typed, now] of [['Kings', { Expansions: ['Lords', '+ Warriors', 'Kings'], Extras: ['+ Bag of Dice'] }], ['bag of dice', { Expansions: ['Lords', '+ Warriors', 'Kings'], Extras: ['Bag of Dice'] }]]) {
     await page.click('.lib-boxes .add-tile');
     await page.keyboard.type(typed);
@@ -156,7 +158,7 @@ test('its expansions: the ones in the box in colour, the others to tap: what it 
     await page.waitForFunction((n) => document.querySelectorAll('.lib-boxes .tile:not(.none)').length === n, Object.values(now).flat().filter((x) => !x.startsWith('+')).length);
     assert.deepEqual([await boxesThere(page), await panel.count()], [now, 0]);
   }
-  assert.deepEqual([(await game('g-wr')).boxes.map((b) => b.name), await having('g-wr', 'p-ada')], [['Lords', 'Warriors', 'Bag of Dice', 'Kings'], ['Lords', 'Kings', 'Bag of Dice']]);
+  assert.deepEqual([(await game('g-wr')).boxes.map((b) => b.name), await having('g-wr', 'p-ada')], [['Lords', 'Warriors', 'Bag of Dice', 'Kings'], ['Lords', 'Bag of Dice', 'Kings']]);
   // What it adds: how the game is played, at that expansion, open; and back with it still tapped.
   await tile('Kings').click();
   await page.click('[data-action="box-adds"]');
@@ -176,16 +178,16 @@ test('its expansions: the ones in the box in colour, the others to tap: what it 
 test('whose expansions: a friend’s are theirs to say; those of a player you look after are yours to', async () => {
   await add('g-wr', 'War of the Ring', { boxes: RING, expansions: ['Warriors'] });
   await db.value(ben.id, `select public.own_game('g-wr')`);
-  await db.query(`update public.copies set expansions = '{Lords}' where game_id = 'g-wr' and id in (select copy_id from public.copy_owners where person_id = 'p-ben')`);
+  await db.giveBoxes('p-ben', 'g-wr', ['Lords']);
   const page = await open('?db=test#library/p-ben/g-wr');
   assert.deepEqual(await boxesThere(page), { Expansions: ['Lords'] }, 'just what he has');
   await page.locator('.tile').click();
-  assert.deepEqual(await page.locator('#box-panel button').allTextContents(), ['What it adds']);
+  assert.deepEqual(await page.locator('#box-panel button').allTextContents(), ['Ask to share', 'What it adds']);
   assert.equal(await page.locator('.lib-boxes .add-tile').count(), 0);
   // In her own library: hers.
   await go(page, '#mylibrary/g-wr');
   assert.deepEqual(await boxesThere(page), { Expansions: ['+ Lords', 'Warriors'], Extras: ['+ Bag of Dice'] });
-  // Cleo hasn't joined: Ada says what's in her box.
+  // Cleo hasn't joined: Ada says what she has.
   await db.query(`update public.games set boxes = '[{"id":"xr","name":"Riverfolk"},{"id":"xh","name":"Homeland"}]' where id = 'g-root'`);
   await go(page, '#library/p-cleo/g-root');
   await page.reload();
@@ -227,6 +229,9 @@ test('a game that goes with others: added from their page, a new one or one that
   assert.equal((await game('g-mu')).family, 'Bohnanza');
   await pick('farm');
   assert.deepEqual([await title(page), (await game('g-ms')).family], ['My Farm Shop', 'Farms']);
+  // The one nobody in this library has: Dev does. In grey, after hers.
+  await gamePage(page, 'g-bo');
+  assert.deepEqual([await names(page), await others(page)], [['Bohnanza', 'Ladybohn', 'Mutabohn'], ['Al Cabohne']]);
   // Taking off the one in the address: its family is still there.
   await (await gamePage(page, 'g-mu')).locator('[data-action="edit-copy"]').click();
   await page.click('#copy-remove');

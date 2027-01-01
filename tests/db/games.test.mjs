@@ -19,7 +19,7 @@ test('search: every board game by name, from 2 letters; what it is, never who ow
   assert.equal((await db.loadAll(zoe)).games.some((g) => g.id === 'g-azul'), false, 'Zoe doesn’t see Azul (yet)');
   assert.deepEqual(await search(zoe, 'a'), []);
   const [azul] = await search(zoe, 'azu');
-  assert.deepEqual(Object.keys(azul).sort(), ['coop', 'family', 'id', 'max_players', 'min_players', 'name', 'owners', 'play_time']);
+  assert.deepEqual(Object.keys(azul).sort(), ['boxes', 'coop', 'family', 'id', 'max_players', 'min_players', 'name', 'owners', 'play_time']);
   assert.deepEqual([azul.id, azul.min_players, azul.max_players, azul.play_time, azul.owners], ['g-azul', 2, 4, 40, 2]);
   assert.deepEqual(await search(zoe, 'amerik'), [], 'card games aren’t anyone’s');
   await assert.rejects(search(null, 'azul'), /permission denied/);
@@ -35,7 +35,7 @@ test('add the same game to your library: a copy of it, once; for someone you loo
   assert.deepEqual(await own(zoe, 'g-azul'), { already: true, name: 'Azul' });
   assert.equal(Number((await db.query(`select count(*) n from public.games where name = 'Azul'`)).rows[0].n), 1, 'still one Azul');
   await own(ben, 'g-root', 'p-cleo'); // Cleo hasn't joined: Ben looks after her library
-  assert.equal(Number((await db.query(`select count(*) n from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-root' and o.person_id = 'p-cleo'`)).rows[0].n), 1, 'she already had Root: still one');
+  assert.equal(Number((await db.query(`select count(*) n from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-root' and c.box is null and o.person_id = 'p-cleo'`)).rows[0].n), 1, 'she already had Root: still one');
   await assert.rejects(own(zoe, 'g-root', 'p-ada'), /Only they can add games to their library/);
   assert.equal((await own(zoe, 'g-cards')).name, 'Amerikaner', 'a card game: she knows it');
   await assert.rejects(own(null, 'g-azul'), /permission denied/);
