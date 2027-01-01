@@ -5596,20 +5596,34 @@ function setOwnPictures(yes, copy = []) {
   $('#game-form').dataset.pictures = yes ? 'own' : 'none';
   $('#picture-label').innerHTML = `Picture <em>(only ${esc(joinNames(['you', ...copy.filter((id) => id !== myPerson()).map(playerName)]))} see it)</em>`;
 }
+/** What you can do with the game's picture (find, take, upload, paste or remove one): there once you tap it, until there's another. */
+function showPictureOptions(on) {
+  const [picture, options] = [$('#image-preview'), $('#image-controls')];
+  const wasIn = [options, $('#picture-home')].some((el) => el.contains(document.activeElement));
+  options.hidden = !on;
+  picture.setAttribute('aria-expanded', on);
+  if (on) return;
+  if ($('#picture-home').contains($('#picture-search'))) closePictureSearch();
+  if (wasIn) picture.focus({ preventScroll: true });
+}
 function setFormImage(src, credit = '') {
   formImage = src;
   formCredit = src ? credit : '';
   $('#image-credit').textContent = formCredit;
   const box = $('#image-preview');
   // Without white margins, if trimmed.
-  box.innerHTML = src ? `<img src="${esc(pictureSrc(src))}" alt="Picture preview">` : '<span>No picture yet</span>';
+  box.innerHTML = src ? `<img src="${esc(pictureSrc(src))}" alt="">` : '<span class="plus"></span><span>Add a picture</span>';
+  box.setAttribute('aria-label', src ? 'Change the picture' : 'Add a picture');
   const img = box.querySelector('img');
   box.classList.remove('is-wide');
   if (img) {
-    img.onerror = () => (box.innerHTML = '<span>Couldn’t load that picture</span>');
-    img.onload = () => box.classList.toggle('is-wide', img.naturalWidth >= img.naturalHeight * 1.2); // a wide box: bigger, above its buttons
-  }
-  $('[data-action="clear-image"]').disabled = !src;
+    img.onerror = () => (box.innerHTML = '<span>Couldn’t load that picture</span>'); // what you can do about it stays
+    img.onload = () => {
+      box.classList.toggle('is-wide', img.naturalWidth >= img.naturalHeight * 1.2); // a wide box: bigger, above its buttons
+      showPictureOptions(false);
+    };
+  } else showPictureOptions(false);
+  $('[data-action="clear-image"]').hidden = !src;
   if ($('#color-options').innerHTML) showBoxColor();
   if (state.view === 'game') updateVoteNote();
 }
@@ -5957,9 +5971,7 @@ function openRowPicture(row) {
   $('#pic-dialog').showModal();
 }
 $('#pic-dialog').addEventListener('close', () => {
-  if (!$('#pic-dialog').contains($('#picture-search'))) return void (pictureBox = null);
-  closePictureSearch();
-  $('#picture-home').append($('#picture-search'));
+  if ($('#pic-dialog').contains($('#picture-search'))) searchGoesHome();
   pictureBox = null;
 });
 $('#pic-file').addEventListener('change', async (e) => {
@@ -6378,6 +6390,7 @@ function readSetup() {
 let formBoxes = []; // [{ id, name, type, image, credit, players, was: its name when the form opened }]
 let ownBoxes = new Set(); // the ids of those in the box
 let openBox = null; // the one unfolded in the list
+let boxPictureOpen = false; // and what you can do with its picture, once that's tapped
 let pictureBox = null; // the expansion a picture is being picked for, or { row } for a role or character; null: the game itself
 
 /* A deck is itself what you pick: an expansion under Decks is an option of the setup choice "Deck". Its row there follows it
@@ -6493,15 +6506,28 @@ function boxAddsText(box) {
   const fresh = counts.filter(([n]) => n).map(([n, what]) => (n > 1 && what.endsWith('s') ? `${n} ${what}` : plural(n, what))); // (Tools: "3 tools")
   return [fresh.length ? `New: ${fresh.join(', ')}` : '', box.players ? `${fresh.length ? 'up' : 'Up'} to ${plural(box.players, 'player')}` : ''].filter(Boolean).join(' · ');
 }
+/** An expansion's picture. Of the one that's unfolded, something to tap: for what you can do with it. */
+const boxPictureHTML = (b) =>
+  openBox === b.id && ownPictures
+    ? `<button type="button" class="thumb-btn${b.image ? '' : ' none'}" data-action="box-picture" aria-expanded="${boxPictureOpen}" aria-label="${b.image ? 'Change' : 'Add'} the picture of ${esc(b.name)}">${boxThumbHTML(b)}</button>`
+    : boxThumbHTML(b);
+function showBoxPicture(on) {
+  const item = document.querySelector(`.box-item[data-box="${CSS.escape(openBox)}"]`);
+  boxPictureOpen = on;
+  item.querySelector('.box-picture').hidden = !on;
+  item.querySelector('.thumb-btn').setAttribute('aria-expanded', on);
+  if (!on && item.contains($('#picture-search'))) searchGoesHome();
+}
+/** The search for pictures is back with the game's own, and closed. */
+function searchGoesHome() {
+  closePictureSearch();
+  $('#picture-home').append($('#picture-search'));
+  pictureBox = null;
+}
 /** Under its name: what it adds; a new one, with nothing filled in yet, says where to do that. */
 const boxLineText = (b) => boxAddsText(b) || (b.type || b.image ? '' : `Tap for ${ownPictures ? 'its picture and ' : ''}what it adds`);
 function renderBoxes() {
-  const panel = $('#picture-search'); // it may be open inside one: put it back first
-  if ($('#box-list').contains(panel)) {
-    closePictureSearch();
-    $('#picture-home').append(panel);
-    pictureBox = null;
-  }
+  if ($('#box-list').contains($('#picture-search'))) searchGoesHome(); // it may be open inside one: put it back first
   boxesInOrder();
   decksFollow();
   rolesFollow();
@@ -6581,17 +6607,19 @@ function renderBoxes() {
   };
   const addsAny = (b) => lists.some((l) => rowsFrom(l, b.id).length);
   const itemHTML = (b) => `<details class="box-item" data-box="${esc(b.id)}" ${openBox === b.id ? 'open' : ''}>
-        <summary>${boxThumbHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxLineText(b))}</small></span>${formBoxes.length > 1 ? gripHTML('box-grip', b.name) : ''}</summary>
+        <summary>${boxPictureHTML(b)}<span><strong>${esc(b.name)}</strong><small>${esc(boxLineText(b))}</small></span>${formBoxes.length > 1 ? gripHTML('box-grip', b.name) : ''}</summary>
         <div class="box-body">
-          <label class="field beside"><span>Name</span><input data-box-field="name" value="${esc(b.name)}" maxlength="60" autocomplete="off"></label>
-          <div class="btn-row tight own-pic">
-            <button type="button" class="btn small" data-action="box-find">Find a picture</button>
-            <label class="btn small">Upload<input type="file" class="visually-hidden" data-box-field="file" accept="image/*"></label>
-            <button type="button" class="btn small" data-action="box-paste">Paste</button>
-            ${b.image ? '<button type="button" class="btn small ghost danger" data-action="box-picture-clear">Remove picture</button>' : ''}
+          <div class="box-picture own-pic" ${openBox === b.id && boxPictureOpen ? '' : 'hidden'}>
+            <div class="btn-row tight">
+              <button type="button" class="btn small primary" data-action="box-find">Find a picture</button>
+              <label class="btn small">Upload<input type="file" class="visually-hidden" data-box-field="file" accept="image/*"></label>
+              <button type="button" class="btn small" data-action="box-paste">Paste</button>
+              ${b.image ? '<button type="button" class="btn small ghost danger" data-action="box-picture-clear">Remove</button>' : ''}
+            </div>
+            ${b.credit ? `<p class="image-credit">${esc(b.credit)}</p>` : ''}
+            <div class="box-search"></div>
           </div>
-          ${b.credit ? `<p class="image-credit">${esc(b.credit)}</p>` : ''}
-          <div class="box-search"></div>
+          <label class="field beside"><span>Name</span><input data-box-field="name" value="${esc(b.name)}" maxlength="60" autocomplete="off"></label>
           ${typeOf(b)}
           ${addsHTML(b)}
           ${isDeck(b) && !b.players ? '' : `<label class="field beside box-players"><span>Players, up to</span><input type="number" data-box-field="players" value="${b.players ?? ''}" min="1" max="30" inputmode="numeric" placeholder="as before"></label>`}
@@ -6654,6 +6682,7 @@ function loadBoxes(game, own) {
   formBoxes = boxesOf(game).map(({ id, name, type, image, credit, players }) => ({ id, name, type, image, credit, players, was: name }));
   ownBoxes = new Set(formBoxes.filter((b) => boxNamed(own, b)).map((b) => b.id));
   openBox = null;
+  boxPictureOpen = false;
   $('#exp-new').value = '';
   closeAdd($('#exp-new'));
   renderBoxes();
@@ -6728,16 +6757,19 @@ function setBoxPicture(id, image, credit = '') {
   const box = formBoxes.find((b) => b.id === id);
   if (!box) return;
   Object.assign(box, { image, credit });
+  boxPictureOpen = false;
   renderBoxes();
+  document.querySelector('.thumb-btn')?.focus({ preventScroll: true });
   formTouched();
 }
 $('#box-list').addEventListener('click', (e) => {
   const summary = e.target.closest('.box-item > summary');
   if (!summary) return;
-  if (e.target.closest('.box-grip') || summary.parentElement.matches('.dragging')) return e.preventDefault(); // moved, not opened
+  if (e.target.closest('.box-grip, .thumb-btn') || summary.parentElement.matches('.dragging')) return e.preventDefault(); // moved, or its picture: not opened
   e.preventDefault(); // opened here: the one that was open folds, and what this one can add is up to date
   const { box } = summary.parentElement.dataset;
   openBox = openBox === box ? null : box;
+  boxPictureOpen = false;
   renderBoxes();
   document.querySelector(`.box-item[data-box="${CSS.escape(box)}"] > summary`)?.focus();
 });
@@ -6972,6 +7004,7 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   form.elements.imageUrl.value = image.startsWith('data:') ? '' : image;
   setFormImage(image, game?.imageCredit ?? '');
   closePictureSearch();
+  showPictureOptions(false);
   formPictures = game?.pictures ?? {};
   rowPictures.clear();
   loadList(editorFor('role'), rolesOf(game), (x) => idsOf(roleBoxes(game, x)));
@@ -9742,6 +9775,12 @@ document.addEventListener('click', async (e) => {
       renderBoxes();
       break;
     }
+    case 'picture-options':
+      showPictureOptions($('#image-controls').hidden);
+      break;
+    case 'box-picture':
+      showBoxPicture(!boxPictureOpen);
+      break;
     case 'box-find':
       openPictureSearch(el.closest('.box-item').dataset.box);
       break;

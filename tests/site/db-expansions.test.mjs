@@ -1340,6 +1340,12 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   const asked = await finder(page);
   await edit(page);
   assert.match(await page.locator('#picture-label').innerText(), /only you see it/);
+  // What you can do with a picture is there once you tap it, and gone again with another one picked.
+  const options = page.locator('#image-controls');
+  const picture = page.getByRole('button', { name: 'Add a picture', exact: true });
+  assert.deepEqual([await options.isVisible(), await picture.getAttribute('aria-expanded')], [false, 'false']);
+  await picture.click();
+  assert.deepEqual([await picture.getAttribute('aria-expanded'), (await options.locator('.btn:visible').allInnerTexts()).join()], ['true', 'Find a picture,Take photo,Upload,Paste'], 'nothing to remove yet');
   await page.click('[data-action="find-pictures"]');
   await page.waitForSelector('.ps-item');
   assert.deepEqual(await page.locator('.ps-item').evaluateAll((all) => all.map((el) => el.title)), [
@@ -1350,12 +1356,27 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   await page.locator('.ps-item').first().click();
   await page.waitForSelector('#image-preview img');
   assert.match(await page.locator('#image-credit').textContent(), /by Kim K \(CC BY-SA 4\.0/);
+  await options.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#picture-search').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Change the picture', 'the keyboard goes on from there');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('[data-action="clear-image"]').isVisible(), true);
+  await page.keyboard.press('Enter');
+  assert.equal(await options.isVisible(), false, 'tapped again: gone');
   // And one for Riverfolk, and for a faction.
   await page.click('#exp-section > summary');
+  assert.equal(await page.locator('.thumb-btn').count(), 0, 'folded, tapping the picture opens the expansion');
   await open(page, 'Riverfolk');
-  await box(page, 'Riverfolk').locator('[data-action="box-find"]').click();
+  const find = box(page, 'Riverfolk').locator('[data-action="box-find"]');
+  assert.equal(await find.isVisible(), false);
+  await page.getByRole('button', { name: 'Add the picture of Riverfolk' }).click();
+  assert.equal(await box(page, 'Riverfolk').evaluate((el) => el.open), true, 'it stays open');
+  await find.click();
   await page.locator('.box-search .ps-item').first().click();
   await page.waitForFunction(() => document.querySelector('.box-item[open] .box-thumb img'));
+  assert.equal(await find.isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Change the picture of Riverfolk');
+  assert.equal(await overflow(page), 0);
   await page.click('#roles-section > summary');
   await page.locator('#role-list .row-pic[aria-label="Picture of Marquise de Cat"]').click();
   await page.click('[data-action="row-picture-find"]');
@@ -1402,7 +1423,7 @@ test('a game that isn’t yours has nowhere to put a picture; and no photos to r
   await page.click('#roles-section > summary');
   await page.click('#exp-section > summary');
   await open(page, 'Riverfolk');
-  for (const sel of ['#picture-label', '#image-preview', '[data-action="find-pictures"]', '[data-action="box-find"]', '#roles-section .row-pic', '#box-list .row-pic']) {
+  for (const sel of ['#picture-label', '#image-preview', '.thumb-btn', '[data-action="box-find"]', '#roles-section .row-pic', '#box-list .row-pic']) {
     assert.equal(await page.locator(sel).first().isVisible(), false, sel);
   }
   assert.deepEqual(page.errors, []);
@@ -1410,6 +1431,7 @@ test('a game that isn’t yours has nowhere to put a picture; and no photos to r
   page = await as(ada, '?db=test#mylibrary');
   await finder(page, { photos: false });
   await edit(page);
+  await page.click('#image-preview');
   await page.click('[data-action="find-pictures"]');
   await page.waitForFunction(() => document.querySelector('#picture-status').textContent.startsWith('Couldn’t reach the photo search'));
 });
@@ -1458,7 +1480,9 @@ test('a new game with a photo of your own, and taking it off again', async () =>
   assert.equal(await everdell.locator('.lib-thumb img').count(), 1);
   await everdell.locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
-  await page.locator('[data-action="clear-image"]').first().click();
+  await page.click('#image-preview');
+  await page.click('[data-action="clear-image"]');
+  assert.deepEqual([await page.locator('#image-controls').isVisible(), await page.locator('#image-preview').innerText()], [false, 'Add a picture']);
   await saveGame(page);
   assert.deepEqual(await pictures(id), {});
   assert.equal(await everdell.locator('.lib-thumb img').count(), 0);

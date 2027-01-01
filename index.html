@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-01.4">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-01.5">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-01.4",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.4",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.4",
-        "./js/config.js": "./js/config.js?v=2027-01-01.4",
-        "./js/db.js": "./js/db.js?v=2027-01-01.4",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.4"
+        "./js/store.js": "./js/store.js?v=2027-01-01.5",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.5",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.5",
+        "./js/config.js": "./js/config.js?v=2027-01-01.5",
+        "./js/db.js": "./js/db.js?v=2027-01-01.5",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.5"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-01.4"></script>
+  <script type="module" src="js/app.js?v=2027-01-01.5"></script>
 </head>
 <body>
   <header class="site-header">
@@ -94,10 +94,10 @@
           <span id="picture-label">Picture</span>
           <div class="image-picker">
             <div>
-              <div class="image-preview" id="image-preview"></div>
+              <button type="button" class="image-preview" id="image-preview" data-action="picture-options" aria-expanded="false" aria-controls="image-controls"></button>
               <p class="image-credit" id="image-credit"></p>
             </div>
-            <div class="image-controls">
+            <div class="image-controls" id="image-controls" hidden>
               <button type="button" class="btn small primary" data-action="find-pictures">Find a picture</button>
               <div class="btn-row tight">
                 <label class="btn small">Take photo<input type="file" id="image-camera" class="visually-hidden" accept="image/*" capture="environment"></label>
