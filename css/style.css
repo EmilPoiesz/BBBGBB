@@ -1490,8 +1490,8 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .copy-part { display: grid; gap: inherit; }
 .part-head p { margin: .15rem 0 0; }
 #vote-note p { margin: 0; }
-#vote-note .rq-changes + p { margin-top: .5rem; }
-#vote-note .rq-changes { margin-bottom: 0; }
+#vote-note .diff + p { margin-top: .5rem; }
+#vote-note .diff { margin-bottom: 0; }
 .own-copy { display: grid; gap: .55rem; justify-items: start; }
 .own-copy p { margin: 0; }
 .own-copy-who { display: inline-flex; align-items: center; gap: .5rem; }
@@ -1531,7 +1531,36 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-requests { display: grid; gap: .5rem; margin-bottom: 1rem; }
 .rq-note { display: block; margin-top: .15rem; color: var(--muted); font-style: italic; }
 .rq-how { display: block; margin-top: .15rem; color: var(--muted); font-size: .85rem; }
-.rq-changes { list-style: none; margin: .25rem 0; padding: 0; display: grid; gap: .15rem; font-size: .92rem; overflow-wrap: anywhere; }
+/* What a change to a game is, like git shows it: what comes and goes, under what it's about */
+.diff { container-type: inline-size; list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .5rem; font-size: .92rem; overflow-wrap: anywhere; }
+.diff > li { display: grid; gap: .15rem; }
+.d-title { font-weight: 700; font-size: .85rem; color: var(--muted); }
+.d-title em { font-style: normal; font-weight: 600; }
+.d-title em::before { content: '· '; }
+.d-lines { display: grid; gap: 2px; align-content: start; }
+.d-line { display: flex; gap: .5rem; padding: .12rem .5rem; border-radius: 6px; }
+.d-line > b { flex: none; width: .7rem; text-align: center; }
+.d-line > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; min-width: 0; }
+.d-line small { color: var(--muted); font-size: .85em; }
+.d-add, .diff ins { background: #dff3e9; }
+.d-del, .diff del { background: #fbe3df; }
+.d-mod { background: var(--paper-2); }
+.d-add > b { color: var(--good); }
+.d-del > b { color: var(--bad); }
+.diff ins, .diff del { text-decoration: none; padding: .12rem .4rem; border-radius: 6px; }
+.d-line:not([class*=' ']) { padding-left: 0; } /* from → to, on one line */
+@container (min-width: 34rem) { .diff:not(.d-long) > li { grid-template-columns: 11rem minmax(0, 1fr); gap: .75rem; } .diff:not(.d-long) .d-title { padding-top: .15rem; } }
+/* A lot: each list folded, with how many come and go */
+.d-long { gap: .3rem; }
+.d-long summary { display: flex; align-items: center; gap: .35rem; padding: .2rem .5rem; border-radius: 6px; background: var(--paper-2); list-style: none; cursor: pointer; }
+.d-long summary::-webkit-details-marker { display: none; }
+.d-long summary .d-title { flex: 1; min-width: 0; }
+.d-long summary > b { padding: 0 .4rem; border-radius: 6px; font-size: .85rem; }
+.d-long b.d-add { color: var(--good); }
+.d-long b.d-del { color: var(--bad); }
+.d-long b.d-mod { color: var(--muted); }
+.d-long details[open] > summary .pf-more { transform: rotate(90deg); }
+.d-long .d-lines { padding: .2rem 0 .3rem; }
 .ask-share { font-size: .85rem; margin-left: .2rem; }
 /* Finding friends: search results and requests */
 .find-results { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }
@@ -1543,6 +1572,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .find-new p { margin: 0; }
 .pf-request { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem .8rem; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
 .pf-request > span:nth-child(2) { flex: 1 1 10rem; }
+.pf-request:has(.diff) { align-items: flex-start; }
+.pf-request:has(.diff) > span:nth-child(2) { flex-basis: calc(100% - 3.5rem); min-width: 0; } /* what changes has the whole width, the answers are under it */
+.pf-request:has(.diff) > .btn-row { margin-left: auto; }
 .pf-asked { margin: 0; }
 .pf-unfriend { margin: .6rem 0 0; font-size: .88rem; }
 /* Merging players: the same person added twice */

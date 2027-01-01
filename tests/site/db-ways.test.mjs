@@ -760,7 +760,7 @@ test('a game others have too, with its ways to win kept as they were before: not
   await editRoot(page);
   await (await wayPanel(page, 1)).locator('.restriction-players').fill('5');
   await page.locator('#vote-note').waitFor();
-  assert.match(flat(await page.locator('#vote-note').innerText()), /Pact \(to win, joins another player\); Siege from 3 players;.*Pact from 4 players;.*→.*Pact from 5 players/);
+  assert.equal(flat(await page.locator('#vote-note').innerText()), 'Goes to a vote: Restrictions − Pact from 4 players + Pact from 5 players', 'only that');
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("goes to a vote")');
   assert.deepEqual((await now()).setup, setup);

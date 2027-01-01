@@ -1259,13 +1259,13 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await open(page, 'Underworld');
   await removeAdded(page, 'Underworld', 'Lake');
   await page.locator('#vote-note').waitFor();
-  assert.match(await flat(page.locator('#vote-note')), /^Goes to a vote: .*Expansions: add Homeland \(Knaves, Marsh\); Underworld: without Lake$/);
+  assert.equal(await flat(page.locator('#vote-note')), 'Goes to a vote: Player roles + Knaves Homeland Map − Lake Underworld ~ Marsh now with Homeland Expansions + Homeland');
   await add(page, 'Underworld', 'map', 'Lake');
   assert.equal(await page.locator('#vote-note').isVisible(), false);
   // Two that can't be in the same game: a restriction is the game's, so that takes one too.
   await open(page, 'Homeland');
   await restrict(box(page, 'Homeland'), 'Knaves', 'excludes', 'Eyrie');
-  assert.match(await flat(page.locator('#vote-note')), /Game setup: .*→ .*Knaves excludes Eyrie/);
+  assert.match(await flat(page.locator('#vote-note')), /Restrictions \+ Knaves excludes Eyrie$/);
   await box(page, 'Homeland').locator('[data-action="remove-restriction"]').click();
   await page.locator('#vote-note').waitFor({ state: 'hidden' });
   const way = page.locator('.way-choice');
@@ -1274,7 +1274,7 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await fillNew(way.locator('.setup-new'), 'Land');
   await page.keyboard.press('Enter');
   await restrict(way, 'Land', 'requires', 'Eyrie');
-  assert.match(await flat(page.locator('#vote-note')), /→ .*Siege \(Land; to win\); Land requires Eyrie/);
+  assert.match(await flat(page.locator('#vote-note')), /Ways to win \+ Siege Siege new \+ Land .*Restrictions \+ Land requires Eyrie$/);
   await way.locator('[data-action="remove-setup-choice"]').click();
   await page.locator('#vote-note').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.restriction').count(), 0, 'its restriction goes with it');
@@ -1288,13 +1288,13 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await open(page, 'Riverfolk');
   await box(page, 'Riverfolk').locator('[data-box-field="name"]').fill('The Riverfolk');
   await page.keyboard.press('Tab');
-  assert.match(await flat(page.locator('#vote-note')), /Goes to a vote: Expansions: Riverfolk: now called The Riverfolk$/);
+  assert.match(await flat(page.locator('#vote-note')), /Goes to a vote: Expansions ~ Riverfolk: now called The Riverfolk$/);
   await page.click('#game-save');
   await page.waitForSelector('#toast.show:has-text("goes to a vote")');
   const his = async () => (await db.query(`select c.expansions from public.copies c join public.copy_owners o on o.copy_id = c.id where c.game_id = 'g-root' and o.person_id = 'p-ben'`)).rows[0].expansions;
   assert.deepEqual([...(await his())].sort(), ['Homeland', 'Riverfolk']);
   const hers = await as(ada, '?db=test#home');
-  assert.match(await flat(request(hers, 'Root')), /Expansions: Riverfolk: now called The Riverfolk/);
+  assert.match(await flat(request(hers, 'Root')), /Expansions ~ Riverfolk: now called The Riverfolk/);
   await hers.getByRole('button', { name: 'Yes, change it' }).click();
   await hers.waitForTimeout(500);
   assert.equal((await game()).boxes[0].name, 'The Riverfolk');

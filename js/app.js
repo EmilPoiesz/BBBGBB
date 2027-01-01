@@ -7083,64 +7083,175 @@ function leaveGameForm(to = formFrom.hash) {
   route();
 }
 
-/** What a detail of a game is called, by its column. */
-const FACT_NAMES = {
-  name: 'Name', family: 'Family', min_players: 'Min players', max_players: 'Max players', play_time: 'Play time', decks: 'Decks', jokers: 'Jokers',
-  coop: 'Cooperative', team_size: 'In teams', sides: 'Team names', winner_only: 'Just who won is noted', can_lose: 'The game can beat you all', no_turns: 'No turn order', scores_points: 'Scores points', low_wins: 'Fewest points win', scenario_label: 'Scenarios are called', scenario_count: 'Scenarios',
-  role_label: 'Roles are called', roles: 'Roles', setup: 'Game setup', boxes: 'Expansions', notes: 'Notes',
-};
-/** What changes in a game's expansions: "add Homeland (Lilypad Diaspora, Marsh)", "Underworld: remove Lake". */
-function boxChangesHTML(from, to) {
-  // What one adds, by list: Homeland's Jailor is a character for the Vagabond, and a captain for the Knaves.
-  const all = (b) => [...(b.roles ?? []).map((x) => ['', x]), ...Object.entries(b.setup ?? {}).flatMap(([label, options]) => options.map((x) => [label, x]))];
-  const names = (list) => [...new Set(list.map(([, x]) => x))];
-  const adds = (b) => names(all(b));
-  const beyond = (b, other) => names(all(b).filter(([l, x]) => !all(other).some(([m, y]) => l === m && x === y)));
-  const lines = [
-    ...to.filter((b) => !from.some((x) => x.id === b.id)).map((b) => `add <strong>${esc(b.name)}</strong>${adds(b).length ? ` (${esc(adds(b).join(', '))})` : ''}`),
-    ...from.filter((b) => !to.some((x) => x.id === b.id)).map((b) => `remove <strong>${esc(b.name)}</strong>`),
-    ...to.flatMap((b) => {
-      const was = from.find((x) => x.id === b.id);
-      if (!was) return [];
-      const [plus, minus] = [beyond(b, was), beyond(was, b)];
-      const what = [
-        was.name !== b.name ? `now called ${esc(b.name)}` : '',
-        (was.type ?? '') !== (b.type ?? '') ? (b.type ? `under ${esc(b.type)}` : 'a main expansion') : '',
-        plus.length ? `add ${esc(plus.join(', '))}` : '',
-        minus.length ? `without ${esc(minus.join(', '))}` : '',
-        (was.players ?? 0) !== (b.players ?? 0) ? (b.players ? `up to ${plural(b.players, 'player')}` : 'no more players than before') : '',
+/* What changes in a game, shown the way git does: only what's different, each under what it's about, with what comes (+), what goes (−) and
+   what's just somewhere else or called something else now (~). The lists themselves, mostly the same before and after, aren't repeated. */
+/** The details that are one value, by column: what they're called, and what one says ('' for nothing). Several columns can be one thing. */
+const yesNo = (v) => (v ? 'yes' : 'no');
+const GAME_VALUES = [
+  [['name'], 'Name'],
+  [['family'], 'Family'],
+  [['min_players'], 'Min players'],
+  [['max_players'], 'Max players'],
+  [['play_time'], 'Play time', (g) => g.play_time && `${g.play_time} min`],
+  [['decks'], 'Decks'],
+  [['jokers'], 'Jokers', (g) => yesNo(g.jokers)],
+  [['coop', 'team_size'], 'Who plays against whom', (g) => (g.coop ? 'Together against the game' : g.team_size ? 'In teams' : 'Everyone for themselves')],
+  [['sides'], 'Team names', (g) => g.sides?.join(' vs ')],
+  [['winner_only'], 'What’s noted', (g) => (g.winner_only ? 'Just who won' : 'Everyone’s place')],
+  [['no_turns'], 'No turn order', (g) => yesNo(g.no_turns)],
+  [['scenario_label'], 'Scenarios are called'],
+  [['scenario_count'], 'Scenarios'],
+  [['role_label'], 'Roles are called'],
+  [['notes'], 'Notes'],
+];
+const GAME_LISTS = ['roles', 'setup', 'boxes', 'scores_points', 'low_wins', 'can_lose'];
+/** What's different between two rows of a game, in the order of its form: [{ title, tag, from, to }] for one value, or [{ title, tag, lines:
+ * [{ sign: '+' | '−' | '~', text, note, n }] }] for a list. tag: 'new' or 'gone', for a whole choice; n: how many a line is about, if not one. */
+function gameDiff(was, now) {
+  const groups = [];
+  for (const [cols, title, say = (g) => g[cols[0]]] of GAME_VALUES) {
+    const [from, to] = [was, now].map((g) => String(say(g) || ''));
+    if (from !== to) groups.push({ title, from, to });
+  }
+  const [a, b] = [was, now].map((g) => ({ ...g, roles: g.roles ?? [], boxes: g.boxes ?? [], setup: g.setup ?? [], scoresPoints: g.scores_points, lowWins: g.low_wins }));
+  const gone = (from, to) => from.filter((x) => !to.includes(x));
+  const moved = (from, to) => from.filter((x) => to.includes(x)).join('\n') !== to.filter((x) => from.includes(x)).join('\n');
+  const inAnotherOrder = { sign: '~', text: 'In another order' };
+  const group = (title, lines, tag = '') => lines.length && groups.push({ title, tag, lines });
+
+  // Expansions: which there are, and what they're called; what each adds is on the lists it adds to.
+  const newBoxes = b.boxes.filter((x) => !a.boxes.some((y) => y.id === x.id));
+  const goneBoxes = a.boxes.filter((x) => !b.boxes.some((y) => y.id === x.id));
+  const boxLines = [
+    ...[['−', goneBoxes], ['+', newBoxes]].flatMap(([sign, boxes]) =>
+      boxGroups(boxes).map(([note, list]) => ({ sign, note, n: list.length, text: list.map((x) => `${x.name}${x.players ? ` (up to ${plural(x.players, 'player')})` : ''}`).join(', ') }))
+    ),
+    ...b.boxes.flatMap((x) => {
+      const old = a.boxes.find((y) => y.id === x.id);
+      const what = old && [
+        old.name !== x.name ? `now called ${x.name}` : '',
+        (old.type ?? '') !== (x.type ?? '') ? (x.type ? `under ${x.type}` : 'a main expansion') : '',
+        (old.players ?? 0) !== (x.players ?? 0) ? (x.players ? `up to ${plural(x.players, 'player')}` : 'no more players than without it') : '',
       ].filter(Boolean);
-      return what.length ? [`<strong>${esc(was.name)}</strong>: ${what.join(', ')}`] : [];
+      return what?.length ? [{ sign: '~', text: `${old.name}: ${what.join(', ')}` }] : [];
     }),
+    ...(moved(a.boxes.map((x) => x.id), b.boxes.map((x) => x.id)) ? [inAnotherOrder] : []),
   ];
-  const both = (a, b) => a.filter((x) => b.some((y) => y.id === x.id)).map((x) => x.id);
-  if (both(from, to).join() !== both(to, from).join()) lines.push('in another order');
-  return lines.join('; ') || 'a small change';
+
+  /** A list's names: what goes and comes, by the expansion it's with, and what's with another one now. boxes(x): those it's with, before
+   * and now. An expansion that is what you pick (a deck) is among the expansions already. */
+  const names = (from, to, boxes) => {
+    const own = (x, list) => list.some((y) => sameName(y.name, x));
+    const by = (sign, list, at, say) => {
+      const notes = new Map();
+      for (const x of list) {
+        const note = say(boxes[at](x).filter((y) => !sameName(y.name, x)).map((y) => y.name));
+        notes.set(note, [...(notes.get(note) ?? []), x]);
+      }
+      return [...notes].map(([note, xs]) => ({ sign, text: xs.join(', '), note, n: xs.length }));
+    };
+    const ids = (at, x) => boxes[at](x).map((y) => y.id).sort().join();
+    return [
+      ...by('−', gone(from, to).filter((x) => !own(x, goneBoxes)), 0, (from) => from.join(' or ')),
+      ...by('+', gone(to, from).filter((x) => !own(x, newBoxes)), 1, (from) => from.join(' or ')),
+      ...by('~', to.filter((x) => from.includes(x) && !own(x, newBoxes) && ids(0, x) !== ids(1, x)), 1, (from) => (from.length ? `now with ${from.join(' or ')}` : 'now in the game itself')),
+      ...(moved(from, to) ? [inAnotherOrder] : []),
+    ];
+  };
+  group('Player roles', names(a.roles, b.roles, [(x) => roleBoxes(a, x), (x) => roleBoxes(b, x)]));
+
+  // The choices. One with another name and mostly the same in it is the same one, as with a file in git.
+  const [before, after] = [a, b].map((g) => choicesOf(g).filter((c) => !isRestriction(c)));
+  const old = new Map(); // a choice now → what it was
+  for (const c of after) old.set(c, before.find((x) => x.label === c.label));
+  for (const c of after.filter((x) => !old.get(x))) {
+    const same = (x) => 2 * x.options.filter((o) => c.options.includes(o)).length;
+    old.set(c, before.find((x) => ![...old.values()].includes(x) && Boolean(x.win) === Boolean(c.win) && same(x) > 0 && same(x) >= Math.max(x.options.length, c.options.length)));
+  }
+  const nowCalled = (label) => after.find((c) => old.get(c)?.label === label)?.label ?? label;
+  const title = (c) => (c.for ? roleChoiceName(c.label, c.for) : c.label);
+  const rules = (c) => [c?.several && 'More than one per game', c?.for && `${c.for} picks ${c.pick}`, c?.each && `Every player picks ${c.pick}`].filter(Boolean);
+  const choice = (c, was) => {
+    const label = was?.label ?? c?.label;
+    group(
+      title(c ?? was),
+      [
+        ...(c && was && c.label !== was.label && !c.win ? [{ sign: '~', text: `Was called ${was.label}` }] : []),
+        ...(c ? gone(rules(was), rules(c)).map((text) => ({ sign: '−', text })) : []),
+        ...gone(rules(c), rules(was)).map((text) => ({ sign: '+', text })),
+        ...names(was?.options ?? [], c?.options ?? [], [(x) => optionBoxes(a, label, x), (x) => optionBoxes(b, c?.label, x)]),
+      ],
+      !was ? 'new' : !c ? 'gone' : ''
+    );
+  };
+  const goneChoices = before.filter((c) => ![...old.values()].includes(c));
+  after.filter((c) => !c.win).forEach((c) => choice(c, old.get(c)));
+  goneChoices.filter((c) => !c.win).forEach((c) => choice(null, c));
+  if (moved(before.map((c) => nowCalled(c.label)), after.map((c) => c.label))) group('Game setup', [inAnotherOrder]);
+
+  // The ways to win, points and nobody among them, and what there is to pick for one.
+  const ways = (g) => [
+    ...(g.scoresPoints && !g.coop ? [pointsWay(g)] : []),
+    ...waysOf(g).map((c) => `${c.label}${c.win.shares ? ' (joins another player)' : ''}`),
+    ...(g.can_lose ? [GAME_WINS] : []),
+  ];
+  const wayLines = [['−', gone(ways(a), ways(b))], ['+', gone(ways(b), ways(a))]].flatMap(([sign, list]) => (list.length ? [{ sign, text: list.join(', '), n: list.length }] : []));
+  group('Ways to win', wayLines);
+  if (a.coop && b.coop && Boolean(a.scoresPoints) !== Boolean(b.scoresPoints)) groups.push({ title: 'A score is noted', from: yesNo(a.scoresPoints), to: yesNo(b.scoresPoints) });
+  after.filter((c) => c.win).forEach((c) => choice(c, old.get(c)));
+  goneChoices.filter((c) => c.win).forEach((c) => choice(null, c));
+  group('Expansions', boxLines);
+
+  // The restrictions, each thing's together: "Dominance excludes Vagabond, Most points".
+  const restrictions = (g, called) =>
+    restrictionsOf(g).map((r) => {
+      const two = r.options.map((x, i) => (POINTS_WAYS.includes(r.of[i]) ? ' points' : `${called(r.of[i])}\n${x === r.of[i] ? called(x) : x}`));
+      return { ...r, key: [r.kind, r.from, ...(RELATIONS[r.kind].both ? two.sort() : two)].join('\n') };
+    });
+  const [were, are] = [restrictions(a, nowCalled), restrictions(b, (x) => x)];
+  const but = (list, other) => list.filter((r) => !other.some((x) => x.key === r.key));
+  group(
+    'Restrictions',
+    [['−', but(were, are)], ['+', but(are, were)]].flatMap(([sign, list]) => {
+      const lines = new Map();
+      for (const r of list) {
+        const key = `${r.kind}\n${r.options[0]}${r.kind === 'from' ? r.from : ''}`;
+        const line = lines.get(key);
+        lines.set(key, line ? { sign, text: `${line.text}, ${r.options[1]}`, n: line.n + 1 } : { sign, text: restrictionText(r.kind, r.options, r.from), n: 1 });
+      }
+      return [...lines.values()];
+    })
+  );
+  return groups;
 }
-/** A way to win in words, after its options: "; to win". */
-const wayText = ({ options, win }) => `${options?.length ? '; ' : ''}to win${win.shares ? ', joins another player' : ''}`;
-/** Changes to a game, each as "Max players: 4 → 5". `changes` and `was` by column: what it becomes, and is now. */
-function changeListHTML(changes, was) {
-  const text = (col, v) => {
-    if (typeof v === 'boolean' || ['scores_points', 'team_size'].includes(col)) return v ? 'yes' : 'no';
-    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return 'nothing';
-    if (col === 'play_time') return `${v} min`;
-    if (col === 'sides') return v.join(' vs ');
-    if (col === 'setup') return choicesOf({ setup: v, scoresPoints: true }).map((c) => isRestriction(c) ? restrictionText(relationOf(c), c.options, c.from) : `${c.label} (${(c.options ?? []).join(', ')}${c.several ? '; more than one per game' : ''}${byPlayer(c) ? `; ${c.for ?? 'every player'} picks ${c.pick}` : ''}${c.win ? wayText(c) : ''})`).join('; ');
-    return Array.isArray(v) ? v.join(', ') : String(v);
-  };
-  const row = (col) => {
-    const [from, to] = [was?.[col], changes[col]];
-    if (col === 'boxes') return boxChangesHTML(from ?? [], to ?? []);
-    if (col === 'roles' && from?.length && to?.length) {
-      // A list: what comes and goes.
-      const [plus, minus] = [to.filter((x) => !from.includes(x)), from.filter((x) => !to.includes(x))];
-      if (plus.length || minus.length) return esc([plus.length ? `add ${plus.join(', ')}` : '', minus.length ? `remove ${minus.join(', ')}` : ''].filter(Boolean).join('; '));
-    }
-    return `${esc(text(col, from))} → <strong>${esc(text(col, to))}</strong>`;
-  };
-  const rows = Object.keys(FACT_NAMES).filter((col) => col in (changes ?? {}));
-  return rows.length ? `<ul class="rq-changes">${rows.map((col) => `<li><span class="muted">${FACT_NAMES[col]}:</span> ${row(col)}</li>`).join('')}</ul>` : '';
+const DIFF_LINES = 12; // with more than these, each list is folded to how many come and go: tap it for which
+/** Changes to a game, as that. `changes` and `was` by column: what it becomes, and was (a vote has just those columns); game: its id. */
+function changeListHTML(changes, was, game) {
+  const cols = [...GAME_VALUES.flatMap(([x]) => x), ...GAME_LISTS];
+  if (!cols.some((col) => col in (changes ?? {}))) return '';
+  const before = { ...gameRow({ id: game }), ...was };
+  const signs = { '+': ['add', 'added'], '−': ['del', 'removed'], '~': ['mod', 'changed'] };
+  const line = ({ sign, text, note }) =>
+    `<span class="d-line d-${signs[sign][0]}"><b role="img" aria-label="${signs[sign][1]}">${sign}</b><span>${esc(text)}${note ? ` <small>${esc(note)}</small>` : ''}</span></span>`;
+  const values = ({ from, to }) =>
+    [from, to].some((x) => x.length > 40)
+      ? [from && { sign: '−', text: from }, to && { sign: '+', text: to }].filter(Boolean).map(line).join('')
+      : from && to
+        ? `<span class="d-line"><span><del>${esc(from)}</del> → <ins>${esc(to)}</ins></span></span>`
+        : line({ sign: to ? '+' : '−', text: to || from });
+  const groups = gameDiff(before, { ...before, ...changes });
+  const long = groups.length > 1 && groups.reduce((n, g) => n + (g.lines?.length ?? 1), 0) > DIFF_LINES;
+  const counts = (g) =>
+    Object.entries(signs).map(([sign, [look, says]]) => {
+      const n = g.lines.filter((x) => x.sign === sign).reduce((sum, x) => sum + (x.n ?? 1), 0);
+      return n ? `<b class="d-${look}" role="img" aria-label="${n} ${says}">${sign}${n}</b>` : '';
+    }).join('');
+  const html = groups.map((g) => {
+    const title = `<span class="d-title">${esc(g.title)}${g.tag ? ` <em>${g.tag}</em>` : ''}</span>`;
+    const lines = `<span class="d-lines">${g.lines ? g.lines.map(line).join('') : values(g)}</span>`;
+    return long && g.lines ? `<li><details><summary>${title}${counts(g)}<span class="pf-more" aria-hidden="true">›</span></summary>${lines}</details></li>` : `<li>${title}${lines}</li>`;
+  });
+  return `<ul class="diff${long ? ' d-long' : ''}">${html.join('') || '<li>A small change</li>'}</ul>`;
 }
 
 /** In the form: what goes to a vote when you save (the rest is saved straight away), room to say why, and what's being
@@ -7155,11 +7266,11 @@ function updateVoteNote() {
     return;
   }
   const changes = (game && ['library', 'details', 'propose'].includes(formMode) && forVote(game, readGameForm().fields)?.changes) || {};
-  const list = changeListHTML(changes, gameRow(game));
+  const list = changeListHTML(changes, null, game?.id);
   const open = game ? votesOf('vote', 'mine', 'settle', 'open').filter((c) => c.game === game.id) : [];
   $('#vote-note').hidden = !list && !open.length;
   $('#vote-note').innerHTML =
-    (open.length ? `<p>Being voted on now:</p>${open.map((c) => changeListHTML(c.changes, c.was)).join('')}` : '') + (list ? `<p>Goes to a <strong>vote</strong>:</p>${list}` : '');
+    (open.length ? `<p>Being voted on now:</p>${open.map((c) => changeListHTML(c.changes, c.was, c.game)).join('')}` : '') + (list ? `<p>Goes to a <strong>vote</strong>:</p>${list}` : '');
   $('#vote-why').hidden = !list;
 }
 /** What you changed on a game others have too (see splitFacts), or null when nobody else does. A game you don't have:
@@ -8821,7 +8932,7 @@ function votesHTML() {
   const settle = (c) => (c.can_decide ? button('live', c.objection ? 'Change it back' : 'Make it live', c) + button('down', 'Turn it down', c) : '');
   const card = (c) => {
     const game = `<strong>${esc(c.game_name)}</strong>`;
-    const what = changeListHTML(c.changes, c.was);
+    const what = changeListHTML(c.changes, c.was, c.game);
     const why = c.note ? `<span class="rq-note">“${esc(c.note)}”</span>` : '';
     const ok = button('seen', 'OK', c, 'primary');
     if (c.role === 'vote') {
