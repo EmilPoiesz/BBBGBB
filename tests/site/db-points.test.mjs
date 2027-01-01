@@ -365,12 +365,12 @@ test('how it’s played and won: only what applies is there; the rest stays as i
     await answer(page, 'In teams');
     assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'How it ends', 'Ways to win']);
     assert.equal(await page.locator('#way-list > .add-row').isVisible(), false, 'a team wins on points, or as it does');
-    await answer(page, 'Together against the game');
-    assert.deepEqual([await asked(), await chosen()], [['Who plays against whom'], ['Together against the game']]);
+    await answer(page, 'Cooperative');
+    assert.deepEqual([await asked(), await chosen()], [['Who plays against whom', 'How it ends'], ['Cooperative', 'Won or lost']]);
     await answer(page, 'Everyone for themselves');
   });
   assert.deepEqual(await how(), before, 'looked at, and back: the same');
-  await rules(page, 'Wingspan', () => answer(page, 'Together against the game'));
+  await rules(page, 'Wingspan', () => answer(page, 'Cooperative'));
   assert.deepEqual(await how(), { ...before, coop: true }, 'what doesn’t apply now is still there for later');
   assert.deepEqual(page.errors, []);
 });

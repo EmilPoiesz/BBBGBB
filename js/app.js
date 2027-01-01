@@ -222,7 +222,10 @@ async function toggleFavorite(gameId) {
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** More than one of something: "missions", "stories", "boxes"; and one of them again. */
+const many = (word) => (/[^aeiou]y$/i.test(word) ? `${word.slice(0, -1)}ies` : /(x|ch|sh|ss)$/i.test(word) ? `${word}es` : /s$/i.test(word) ? word : `${word}s`);
+const singular = (words) => (/[^aeiou]ies$/i.test(words) ? `${words.slice(0, -3)}y` : /(x|ch|sh|ss)es$/i.test(words) ? words.slice(0, -2) : /[^s]s$/i.test(words) ? words.slice(0, -1) : words);
+const plural = (n, word) => `${n} ${n === 1 ? word : many(word)}`;
 const byName = (a, b) => a.name.localeCompare(b.name);
 const joinNames = (names) => (names.length <= 2 ? names.join(' & ') : `${names.slice(0, -1).join(', ')} & ${names.at(-1)}`);
 /** At most `max` names: "Azul, Root & Catan", or "Azul, Root, Catan and 4 more". */
@@ -560,7 +563,7 @@ const roleText = (r) => {
 /** "Dominance (Fox)", "Coalition with Ben": what someone played for instead of points; '' for points. */
 const aimText = (aim) => (aim ? `${aim.way}${aim.with ? ` with ${aim.with === myPerson() ? 'you' : playerName(aim.with)}` : ''}${aim.picks?.length ? ` (${aim.picks.join(', ')})` : ''}` : '');
 /** "Hirelings" → "hireling", for one of several. */
-const oneOf = (label) => label.toLowerCase().replace(/([^s])s$/, '$1');
+const oneOf = (label) => singular(label.toLowerCase());
 /** What goes with one role, said by itself: "Vagabond character", "Knave captains" (for the Knaves of the Deepwood). */
 function roleChoiceName(label, role) {
   const who = oneOf(role.replace(/^the /i, '').replace(/ (of|in) .*$/i, ''));
@@ -667,7 +670,7 @@ function coopOutcomeHTML(game) {
   const list = scenarioList(game);
   const group = groupOfRecord(groupsOf(lib), game);
   const fact = (label, value) => `<span class="fact"><span class="fact-label">${esc(label)}:</span> <span class="fact-value">${esc(value)}</span></span>`;
-  return `<p class="session-facts">${fact(`Completed ${scenarioLabel(lib).toLowerCase()}${list.length > 1 ? 's' : ''}`, numberRuns(list))}${
+  return `<p class="session-facts">${fact(`Completed ${scenarioWord(lib, list.length)}`, numberRuns(list))}${
     group?.name ? fact('Group', group.name) : ''
   }</p>`;
 }
@@ -693,6 +696,8 @@ function winLine(game) {
    their players (an unsaved "implicit" group until a session or a tick saves it). The scorekeeper can tick
    scenarios off by hand (group.done; scenariosDone on the game, from before groups, belongs to the first group). */
 const scenarioLabel = (libraryGame) => libraryGame?.scenarioLabel || 'Scenario';
+/** In a sentence: "mission", or with more than one "missions". */
+const scenarioWord = (libraryGame, n = 2) => (n === 1 ? scenarioLabel(libraryGame) : many(scenarioLabel(libraryGame))).toLowerCase();
 const campaignsOf = (libraryGame) => libraryGame?.campaigns ?? [];
 const playerKey = (ids) => [...ids].sort();
 /** The scenarios a recorded session covered. */
@@ -702,8 +707,8 @@ function scenarioList(record) {
   const to = Math.max(record.scenario, record.scenarioTo ?? record.scenario);
   return Array.from({ length: to - record.scenario + 1 }, (_, i) => record.scenario + i);
 }
-/** "2, 5–7 and 9": runs of numbers squeezed into ranges. */
-function numberRuns(numbers) {
+/** The runs in some numbers, each as its first and last: 2, 5, 6, 7 is [[2, 2], [5, 7]]. */
+function runsOf(numbers) {
   const sorted = [...new Set(numbers)].sort((a, b) => a - b);
   const runs = [];
   for (const n of sorted) {
@@ -711,12 +716,14 @@ function numberRuns(numbers) {
     if (last && n === last[1] + 1) last[1] = n;
     else runs.push([n, n]);
   }
-  return joinNames(runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)));
+  return runs;
 }
+/** "2, 5–7 and 9": runs of numbers squeezed into ranges. */
+const numberRuns = (numbers) => joinNames(runsOf(numbers).map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)));
 /** "Mission 4" or "Missions 2, 5–7 and 9". */
 function scenarioText(libraryGame, numbers) {
   const label = scenarioLabel(libraryGame);
-  return `${label}${new Set(numbers).size > 1 ? 's' : ''} ${numberRuns(numbers)}`;
+  return `${new Set(numbers).size > 1 ? many(label) : label} ${numberRuns(numbers)}`;
 }
 /** Every group of a scenario game: the saved ones, then the implicit ones from sessions recorded before groups. */
 function groupsOf(libraryGame) {
@@ -789,7 +796,7 @@ function syncGroup(force = false) {
   draft.campaign = id;
   draft.campaignName = groupsOf(game).find((g) => g.id === id)?.name ?? '';
   const next = nextScenario(game, id);
-  draft.scenarios = next ? [next] : [];
+  draft.scenarios = next ? [[next, '']] : [];
 }
 /** Start the form's scenario picker for the chosen game: the group of these players, the next scenario pre-picked. */
 function resetDraftScenarios() {
@@ -1777,7 +1784,7 @@ function renderGameStats(root, gameId, games) {
     <section class="stats">
       ${statTile('Played', t.played, `last on ${fmtDate(games[0].date)}`, false)}
       ${t.decided ? statTile(t.coop.played && kinds === 1 ? 'Won together' : 'Won', t.won, kinds > 1 ? `with ${againstTheGame(t)}` : '', false) : ''}
-      ${missions.length ? statTile(`${esc(scenarioLabel(lib))}s completed`, done.size, lib.scenarioCount ? `of ${lib.scenarioCount}` : '', false) : ''}
+      ${missions.length ? statTile(`${esc(many(scenarioLabel(lib)))} completed`, done.size, lib.scenarioCount ? `of ${lib.scenarioCount}` : '', false) : ''}
       ${myPointsHTML(lib, games)}
     </section>
     ${versusHTML(games, 'Who I play it with')}
@@ -2489,7 +2496,8 @@ function newDraft(previous) {
     campaign: null, // scenario-driven games: the group it counts for (an id, 'p:…' for an unsaved group, or 'new')
     campaignManual: false, // picked by hand (someone missing or joining), so it no longer follows who's playing
     campaignName: '', // the group's name, typed in the form
-    scenarios: [], // …and the scenarios played this session
+    scenarios: [], // …and the scenarios played this session, as typed: from one to another, or just the one: [[2, ''], [5, 7]]
+    groupOpen: false, // the group is being changed, or named
     notes: '',
   };
 }
@@ -2525,7 +2533,7 @@ function renderSteps() {
 /** On to the next step (or back to one), after a tap: the keyboard goes on from there, and it's on the screen. */
 function goToStep() {
   renderPlaceGrid();
-  const el = $({ who: '.who-step', setup: '.setup-step', result: '#places' }[recordStep()]);
+  const el = $({ who: '.who-step', setup: '.setup-step', result: draftCompletes() ? '.scenario-pick' : '#places' }[recordStep()]);
   if (!el) return;
   el.focus({ preventScroll: true });
   const { top } = el.getBoundingClientRect();
@@ -2840,7 +2848,12 @@ function checkPlaces() {
   if (game?.minPlayers && playing.length < game.minPlayers) return { problem: `${game.name} needs at least ${plural(game.minPlayers, 'player')}.` };
   if (coop) {
     if (draftCompletes()) {
-      if (!draft.scenarios.length) return { waiting: true, problem: `Tap the ${scenarioLabel(game).toLowerCase()}s you completed.` };
+      const runs = draftRuns();
+      if (!runs.length) return { waiting: true, problem: `Which ${scenarioWord(game)} did you complete? Type the number.` };
+      const off = runs.flat().find((n) => !(Number.isInteger(n) && n >= 1 && n <= game.scenarioCount));
+      if (off !== undefined) return { problem: `There’s no ${scenarioWord(game, 1)} ${off}: they go from 1 to ${game.scenarioCount}.` };
+      const back = runs.find(([from, to]) => to < from);
+      if (back) return { waiting: true, problem: `${back[0]} to ${back[1]}? Put the lowest number first.` };
       return { results: playing.map((p) => ({ playerId: p.id })) };
     }
     if (draft.coopWon == null) return { waiting: true, problem: 'Did you win or lose?' };
@@ -2939,6 +2952,7 @@ function renderRecord(root) {
         <div id="expansion-picker"></div>
 
         <div id="record-result">
+          <div id="scenario-picker"></div>
           <fieldset id="places" tabindex="-1">
             <legend id="places-legend">Finishing places</legend>
             <div id="coop-result"></div>
@@ -2950,8 +2964,6 @@ function renderRecord(root) {
             <div class="points-note" id="points-note"></div>
             <p class="muted small" id="boxes-needed" aria-live="polite"></p>
           </fieldset>
-
-          <div id="scenario-picker"></div>
           <p class="place-status" id="place-status" aria-live="polite"></p>
 
           <label class="field"><span>Notes <em>(optional)</em></span>
@@ -2986,6 +2998,15 @@ function renderRecord(root) {
       updatePlaces();
     }
     if (name === 'campaign-name') draft.campaignName = value;
+    if (e.target.dataset.role === 'scenario-number') {
+      draft.scenarios = [...document.querySelectorAll('.sc-run')].map((run) => {
+        const [from, to] = run.querySelectorAll('.sc-number');
+        to.placeholder = from.value;
+        return [from, to].map((el) => (el.value === '' ? '' : Number(el.value)));
+      });
+      $('#record-error').textContent = '';
+      updatePlaces();
+    }
     if (name === 'gameId') {
       chooseGame(value);
       $('[data-action="add-game-from-record"]', form).hidden = Boolean(value);
@@ -3061,22 +3082,15 @@ function renderRecord(root) {
       setupNextSays(draft.expansions.length);
       return;
     }
-    if (t.dataset.role === 'scenario-pick') {
-      const n = Number(t.value);
-      draft.scenarios = t.checked ? [...new Set([...draft.scenarios, n])].sort((a, b) => a - b) : draft.scenarios.filter((x) => x !== n);
-      $('#record-error').textContent = '';
-      renderScenarioHint();
-      updatePlaces();
-      return;
-    }
     if (t.dataset.role === 'campaign') {
       const game = gameById(draft.gameId);
       draft.campaign = t.value;
       draft.campaignManual = t.value !== autoGroup(); // back on the players' own group = follow the players again
       draft.campaignName = groupsOf(game).find((g) => g.id === t.value)?.name ?? '';
       const next = nextScenario(game, draft.campaign);
-      draft.scenarios = next ? [next] : [];
+      draft.scenarios = next ? [[next, '']] : [];
       renderScenarioPicker();
+      $('[data-role="campaign"]').focus({ preventScroll: true });
       updatePlaces();
       return;
     }
@@ -3366,6 +3380,7 @@ function renderPlaceGrid() {
   $('#nobody-won').innerHTML = draftCanLose()
     ? `<label class="turn-toggle"><input type="checkbox" data-role="nobody-won" ${lost ? 'checked' : ''}><span>Nobody won <em>it beat you all</em></span></label>`
     : '';
+  $('#places').classList.toggle('just-names', draftCompletes());
   renderCoopResult();
   renderTeamPlaces();
   renderSteps(); // whose expansions are on the table depends on who plays, and so does what there is to pick
@@ -3673,8 +3688,23 @@ function draftSetup() {
   return Object.fromEntries(setupOf(game).map((c) => [c.label, value(c)]).filter(([, v]) => v?.length));
 }
 
-/** Scenario-driven games: the campaign (if the game has them) and a grid of numbers to tap: the scenarios played
- * this session, in any combination (2, 5, 6, 7, 9). Done ones are marked; the next one not done is pre-picked. */
+/** What's typed in the form, each as its first and last: with one of the two boxes empty it's just the one. */
+const draftRuns = () => draft.scenarios.filter((run) => run.some((n) => n !== '')).map(([from, to]) => [from === '' ? to : from, to === '' ? from : to]);
+/** …and every scenario in those. */
+function draftScenarios() {
+  const runs = draftRuns();
+  return Array.from({ length: gameById(draft.gameId)?.scenarioCount ?? 0 }, (_, i) => i + 1).filter((n) => runs.some(([from, to]) => n >= from && n <= to));
+}
+/** The one you'd do next, after those in the form: the next one this group hasn't done; null when there's none left. */
+function scenarioAfter() {
+  const { count, done } = scenarioProgress(gameById(draft.gameId), draft.campaign);
+  const now = draftScenarios();
+  const toDo = Array.from({ length: count }, (_, i) => i + 1).filter((n) => !done.has(n) && !now.includes(n));
+  return toDo.find((n) => n > Math.max(0, ...now)) ?? toDo[0] ?? null;
+}
+/** Scenario-driven games: which ones were played this session, from one number to another. The next one is filled in, and it's just that
+ * one until you say how far you got. Ones that aren't in a row go on a line of their own. Above it which ones this group has done, and
+ * the group itself to change or name. */
 function renderScenarioPicker() {
   const box = $('#scenario-picker');
   if (!box) return;
@@ -3695,31 +3725,34 @@ function renderScenarioPicker() {
       ? option('new', players.length ? `New group: ${joinNames(players.map((p) => p.name))}` : 'New group')
       : option(own, `${groupLabel(groups.find((g) => g.id === own))} (these players)`);
   const others = groups.filter((g) => g.id !== own).map((g) => option(g.id, `Count it for ${groupLabel(g)}${g.name ? ` (${groupNames(g)})` : ''}`));
-  const campaign = `<div class="sc-group">
-    <label class="field"><span>Group</span><select data-role="campaign">${ownOption}${others.join('')}</select></label>
-    <label class="field"><span>Group name <em>(optional)</em></span><input name="campaign-name" value="${esc(draft.campaignName)}" placeholder="e.g. Family" maxlength="30" autocomplete="off"></label>
-    <p class="muted small">Progress is kept per group of players. Someone missing or joining? Pick the group this counts for.</p>
-  </div>`;
-  const numbers = Array.from({ length: count }, (_, i) => i + 1)
-    .map(
-      (n) => `<label class="sc-num sc-pick ${done.has(n) ? 'done' : ''}" title="${esc(label)} ${n}${done.has(n) ? ', done' : ''}">
-        <input type="checkbox" data-role="scenario-pick" value="${n}" ${draft.scenarios.includes(n) ? 'checked' : ''}><span>${n}</span></label>`
-    )
-    .join('');
-  box.innerHTML = `${campaign}<div class="field scenario-pick">
-    <span>${esc(label)}s ${draftCompletes() ? 'completed' : 'played'}</span>
-    <div class="sc-grid">${numbers}</div>
-    <span class="muted small" id="scenario-hint"></span>
-  </div>`;
-  renderScenarioHint();
-}
-function renderScenarioHint() {
-  const el = $('#scenario-hint');
-  if (!el) return;
-  const game = gameById(draft.gameId);
-  const { count, done } = scenarioProgress(game, draft.campaign);
-  const picked = draft.scenarios.length ? `${scenarioText(game, draft.scenarios)} will be marked as ${draftCompletes() ? 'completed' : 'played'}. ` : '';
-  el.textContent = `${picked}${done.size} of ${count} done so far; the ones with a teal background.`;
+  const group = groups.find((g) => g.id === draft.campaign);
+  const name = draft.campaignName.trim();
+  const who = name || (group ? groupLabel(group) : joinNames(players.map((p) => p.name)));
+  const has = name || (group?.players ?? players).length === 1 ? 'has' : 'have';
+  const far = done.size ? `${has} done ${scenarioWord(game, done.size)} ${numberRuns([...done])} of ${count}` : `${has}n’t done any of the ${count} yet`;
+  const number = (n, says, instead = '') =>
+    `<input type="number" class="sc-number" data-role="scenario-number" min="1" max="${count}" inputmode="numeric" value="${n}" placeholder="${instead}" aria-label="${esc(says)}">`;
+  const runs = draft.scenarios.length ? draft.scenarios : [['', '']];
+  const more = scenarioAfter() ? `<button type="button" class="link-btn" data-action="scenario-add">${runs.length === 1 ? 'Not in a row?' : '+ Add another'}</button>` : '';
+  const lines = runs.map(
+    ([from, to], i) => `<div class="sc-run">${number(from, label)} to ${number(to, `Up to ${label.toLowerCase()}`, from)}${i === runs.length - 1 ? more : ''}</div>`
+  );
+  box.innerHTML = `<fieldset class="plain scenario-pick" tabindex="-1">
+    <legend>Which ${esc(scenarioWord(game))} did you ${draftCompletes() ? 'complete' : 'play'}?</legend>
+    <p class="muted small">${esc(who)} ${far}. <button type="button" class="link-btn" data-action="scenario-group" aria-expanded="${draft.groupOpen}">Change group</button></p>
+    ${
+      draft.groupOpen
+        ? `<div class="sc-group">
+      <label class="field"><span>Group</span><select data-role="campaign">${ownOption}${others.join('')}</select></label>
+      <label class="field"><span>Group name <em>(optional)</em></span><input name="campaign-name" value="${esc(draft.campaignName)}" placeholder="e.g. Family" maxlength="30" autocomplete="off"></label>
+      <p class="muted small">Progress is kept per group of players. Someone missing or joining? Pick the group this counts for.</p>
+    </div>`
+        : ''
+    }
+    <div class="sc-numbers">${lines.join('')}</div>
+  </fieldset>`;
+  // The number that's filled in is a guess: typing replaces it.
+  for (const el of box.querySelectorAll('.sc-number')) el.addEventListener('focus', () => el.select());
 }
 
 /** The options of a choice with more than one to pick (hirelings), to tap: the game's own, then each expansion's in play.
@@ -3982,7 +4015,7 @@ function updatePlaces() {
   const { waiting, problem, results } = checkPlaces();
   if (results && draftCompletes()) {
     status.className = 'place-status good';
-    status.textContent = `${scenarioText(gameById(draft.gameId), draft.scenarios)} completed!`;
+    status.textContent = `${scenarioText(gameById(draft.gameId), draftScenarios())} completed!`;
   } else if (results && draftIsCoop()) {
     status.className = `place-status ${draft.coopWon ? 'good' : 'wait'}`;
     const alone = results.length === 1;
@@ -4041,10 +4074,10 @@ async function saveRecord() {
     record.coop = draftCompletes() ? { won: true } : { won: draft.coopWon, ...(Number.isFinite(score) && score !== null && { score }) };
   }
   const played = gameById(draft.gameId);
-  const scenarios = draft.scenarios.filter((n) => n >= 1 && n <= (played?.scenarioCount ?? 0));
+  const scenarios = draftScenarios();
   let groupPlan = null;
   if (scenarios.length) {
-    record.scenarios = [...new Set(scenarios)].sort((a, b) => a - b);
+    record.scenarios = scenarios;
     groupPlan = { choice: draft.campaign, name: draft.campaignName.trim(), players: record.results.map((r) => r.playerId) };
   }
   if (Object.keys(setup).length) record.setup = setup;
@@ -4145,7 +4178,7 @@ function editResult(id) {
     campaign: groupOfRecord(groupsOf(gameById(game.gameId)), game)?.id ?? null,
     campaignManual: true,
     campaignName: groupOfRecord(groupsOf(gameById(game.gameId)), game)?.name ?? '',
-    scenarios: [...scenarioList(game)],
+    scenarios: runsOf(scenarioList(game)).map(([from, to]) => [from, to === from ? '' : to]),
     notes: game.notes ?? '',
   };
   draft.guests = draftGuestIds(); // played it without being in the tournament: dropped in
@@ -4748,7 +4781,7 @@ function scenarioBoxHTML(g) {
     const members = group?.name ? `<span class="sc-members">${esc(groupNames(group))}</span>` : '';
     return `<div class="sc-campaign-box">
       <div class="sc-head"><span class="sc-group-name">${
-        group ? `<span><span class="fact-label">Group:</span> <span class="fact-value">${esc(groupLabel(group))}</span></span>` : esc(`${label}s`)
+        group ? `<span><span class="fact-label">Group:</span> <span class="fact-value">${esc(groupLabel(group))}</span></span>` : esc(many(label))
       }${members}</span><span><b>${done.size}</b> of ${count} done</span></div>
       <div class="sc-bar" aria-hidden="true"><span style="width:${(100 * done.size) / count}%"></span></div>
       ${
@@ -4768,7 +4801,7 @@ function scenarioBoxHTML(g) {
       </details>
     </div>`;
   });
-  return `<div class="scenario-box">${groups.length ? `<span class="exp-label">${esc(label)}s</span>` : ''}${parts.join('')}</div>`;
+  return `<div class="scenario-box">${groups.length ? `<span class="exp-label">${esc(many(label))}</span>` : ''}${parts.join('')}</div>`;
 }
 
 /** A saved group no recorded game counts for (started by mistake, or never played): it can go. Groups made from
@@ -5463,7 +5496,7 @@ document.addEventListener(
   true
 );
 
-/** The folded sections' headings say what's in them: "· Bohnanza", "· 3", "· 8 factions", "· 2 choices", "· 30 missions". */
+/** The folded sections' headings say what's in them: "· Bohnanza", "· 3", "· 8 factions", "· 2 choices". */
 function updateSectionCounts() {
   const form = $('#game-form');
   const count = (n, word) => (n ? ` · ${word ? plural(n, word) : n}` : '');
@@ -5474,25 +5507,23 @@ function updateSectionCounts() {
   const everyones = choices.filter((c) => c.each).length;
   const onlyTheirs = [...document.querySelectorAll('#setup-list .setup-choice[data-for-boxes] .setup-label')].map((el) => el.value.trim());
   const roles = readList(editorFor('role')).names.length;
-  const scenarios = Number(form.elements.scenarioCount.value) || 0;
-  const scenarioWord = (form.elements.scenarioLabel.value.trim() || 'Scenario').toLowerCase();
   const family = form.elements.family.value.trim();
   const texts = {
     family: family ? ` · ${family}` : '',
     expansions: formBoxes.length + (typedBox() ? 1 : 0) ? ` · ${formBoxes.length + (typedBox() ? 1 : 0)}` : '',
     roles: split(roles, [...roleRows(), ...typedFor($('#role-list')).filter((x) => !x.there)].filter((x) => x.name && x.box).length, roleWord()) + (everyones ? ` · ${plural(everyones, 'choice')} each` : ''),
     setup: split(setup.length, setup.filter((c) => onlyTheirs.includes(c.label)).length, 'choice'),
-    scenarios: count(scenarios, scenarioWord),
   };
   for (const el of form.querySelectorAll('.sum-count')) el.textContent = texts[el.dataset.count] ?? '';
 }
 
 /* ---------- How it's played and won, in the form ----------
-   Only what applies is there (css: .teams-only, .not-coop); the rest stays as it was, and is saved like that. Points are a way to
+   Only what applies is there (css: .teams-only, .not-coop, .coop-only); the rest stays as it was, and is saved like that. Points are a way to
    win like the others: a line on that list, with its restrictions. So is that nobody may win: then it's the game that does. The others are
    setup choices marked with `win` (see addSetupChoice). */
 let formTeamSize; // what was saved for that when the form opened: it stays as it is
 let formNoTurns; // the same: from when a game said it has no turn order (see notesTurns)
+let formScenarios; // the same: { count, label, text }, text as it's in the form ("Missions")
 const against = () => $('#game-form').elements.against.value; // 'all' (everyone for themselves), 'teams' or 'game'
 const pointsRow = () => $('#way-list .points-row');
 const nobodyRow = () => $('#way-list .nobody-row');
@@ -5529,6 +5560,8 @@ function howFollow() {
 }
 $('#game-form').addEventListener('change', (e) => {
   if (e.target.name === 'against') formTouched();
+  const { scenarioCount } = e.currentTarget.elements;
+  if (e.target.value === 'scenarios' && e.target.name === 'coopEnds' && !scenarioCount.value) scenarioCount.focus();
 });
 // Tapping one of those leaves the field beside them as it is: what's empty closes when you leave it, and they'd be gone before the tap is over.
 $('#way-list').addEventListener('mousedown', (e) => e.target.closest('.taps button') && e.preventDefault());
@@ -5542,11 +5575,10 @@ const formTouched = () => {
 };
 $('#game-form').addEventListener('input', formTouched);
 $('#game-form').addEventListener('click', () => setTimeout(formTouched)); // after adding or removing from a list
-// Roles, setup, scenarios, family and expansions: + opens them, and with nothing there yet you're straight away adding the first.
+// Roles, setup, family and expansions: + opens them, and with nothing there yet you're straight away adding the first.
 const ADD_FIRST = {
   'roles-section': () => !readList(editorFor('role')).names.length && openAdd($('#role-new')),
   'setup-section': () => !$('#setup-list .setup-choice') && addSetupChoice().querySelector('.setup-label'),
-  'scenario-section': () => !$('#game-form').elements.scenarioCount.value && $('#game-form').elements.scenarioLabel,
   'family-section': () => !$('#game-form').elements.family.value && $('#game-form').elements.family,
   'exp-section': () => !formBoxes.length && openAdd($('#exp-new')),
 };
@@ -7004,9 +7036,10 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   formTeamSize = game?.teamSize;
   formNoTurns = game?.noTurns;
   formColor = own.color ?? '';
-  form.elements.scenarioLabel.value = game?.scenarioLabel ?? '';
+  formScenarios = { count: game?.scenarioCount, label: game?.scenarioLabel, text: game?.scenarioCount ? many(scenarioLabel(game)) : '', versus: !isCoopGame(game) };
+  form.elements.coopEnds.value = game?.scenarioCount ? 'scenarios' : 'won';
   form.elements.scenarioCount.value = game?.scenarioCount ?? '';
-  $('#scenario-section').open = false; // every section starts folded; its heading says what's in it
+  form.elements.scenarioLabel.value = formScenarios.text;
   setFormKind(game ? (isCardGame(game) ? 'cards' : 'board') : kind);
   const mine = game ? copiesOf(game).find((c) => c.includes(myPerson())) : formMode === 'library' && formOwner === myPerson() ? [formOwner] : null;
   setOwnPictures(state.mode !== 'db' || Boolean(mine), mine ?? []);
@@ -7138,12 +7171,14 @@ const GAME_VALUES = [
   [['play_time'], 'Play time', (g) => g.play_time && `${g.play_time} min`],
   [['decks'], 'Decks'],
   [['jokers'], 'Jokers', (g) => yesNo(g.jokers)],
-  [['coop', 'team_size'], 'Who plays against whom', (g) => (g.coop ? 'Together against the game' : g.team_size ? 'In teams' : 'Everyone for themselves')],
+  [['coop', 'team_size'], 'Who plays against whom', (g) => (g.coop ? 'Cooperative' : g.team_size ? 'In teams' : 'Everyone for themselves')],
   [['sides'], 'Team names', (g) => g.sides?.join(' vs ')],
-  [['winner_only'], 'How it ends', (g) => (g.winner_only ? 'Winners and losers' : '1st, 2nd, 3rd…')],
+  [['winner_only', 'scenario_count', 'scenario_label'], 'How it ends', (g) => {
+    const chapters = g.scenario_count ? plural(g.scenario_count, (g.scenario_label || 'Scenario').toLowerCase()) : '';
+    if (g.coop) return chapters ? `Chapter by chapter: ${chapters}` : 'Won or lost';
+    return `${g.winner_only ? 'Winners and losers' : '1st, 2nd, 3rd…'}${chapters && `, ${chapters}`}`;
+  }],
   [['no_turns'], 'No turn order', (g) => yesNo(g.no_turns)],
-  [['scenario_label'], 'Scenarios are called'],
-  [['scenario_count'], 'Scenarios'],
   [['role_label'], 'Roles are called'],
   [['notes'], 'Notes'],
 ];
@@ -7500,6 +7535,16 @@ async function sendSuggestion(gameId, name) {
 }
 
 /** Everything in the game's form, as a library game's fields, with its lists (and what was renamed in them). */
+/** How many chapters a game you play together has, and what one is called: "66 Missions" is { scenarioCount: 66, scenarioLabel: 'Mission' }.
+ * A game you play against each other that had them (it could be said for any game) keeps them. */
+function readScenarios() {
+  const f = $('#game-form').elements;
+  const as = ({ count, label }) => ({ scenarioCount: count, scenarioLabel: count ? label : undefined });
+  if (against() !== 'game') return as(formScenarios.versus ? formScenarios : {});
+  if (f.coopEnds.value !== 'scenarios') return as({});
+  const text = f.scenarioLabel.value.trim();
+  return as({ count: Math.max(0, Math.round(Number(f.scenarioCount.value))) || undefined, label: text && text === formScenarios.text ? formScenarios.label : singular(text || 'Chapters') });
+}
 function readGameForm() {
   const f = $('#game-form').elements;
   const num = (el) => (el.value === '' ? undefined : Math.max(1, Math.round(Number(el.value))));
@@ -7526,8 +7571,7 @@ function readGameForm() {
     scoresPoints: pointsRow() ? true : undefined,
     lowWins: pointsRow() && 'low' in pointsRow().dataset ? true : undefined,
     color: formColor || undefined, // picked; none: the box's own
-    scenarioCount: num(f.scenarioCount),
-    scenarioLabel: num(f.scenarioCount) ? f.scenarioLabel.value.trim() : '',
+    ...readScenarios(),
     // Only board games have a picture, owners, expansions and roles; card games drop them.
     image: cards || !ownPictures ? '' : typedLink || (formImage.startsWith('data:') ? formImage : ''),
     imageCredit: cards || !ownPictures ? '' : formCredit, // reset whenever the picture changes
@@ -7555,6 +7599,8 @@ const teamsProblem = ({ names, duplicate }) =>
 async function saveGameForm() {
   const { fields, cards, expansions, roles, teams, setup } = readGameForm();
   const { name, minPlayers, maxPlayers } = fields;
+  const { coopEnds, scenarioCount } = $('#game-form').elements;
+  const noCount = fields.coop && coopEnds.value === 'scenarios' && !fields.scenarioCount;
   const duplicate = state.data.library.find((g) => g.id !== state.editingGameId && [g.name, gameName(g.id)].some((n) => sameName(n, name)));
 
   // Suggesting a game that's already on BBBGBB (same name): that one.
@@ -7578,7 +7624,7 @@ async function saveGameForm() {
           ? `The expansion “${expansions.duplicate}” is on the list twice.`
           : roles.duplicate
             ? `“${roles.duplicate}” is on the roles list twice.`
-            : (fields.sides && teamsProblem(teams)) || setup.problem;
+            : (fields.sides && teamsProblem(teams)) || (noCount ? 'How many chapters are there?' : '') || setup.problem;
   $('#game-error').textContent = problem;
   if (problem) {
     // A problem in a folded section: open it, so it can be fixed.
@@ -7587,6 +7633,7 @@ async function saveGameForm() {
       if (setup.atRow) goToRow(setup.atRow, setup.where);
     } else if (expansions.duplicate && problem.includes(expansions.duplicate)) $('#exp-section').open = true;
     else if (roles.duplicate && problem.includes(roles.duplicate)) $('#roles-section').open = true;
+    else if (noCount && problem.startsWith('How many')) scenarioCount.focus();
     return;
   }
 
@@ -9572,6 +9619,17 @@ document.addEventListener('click', async (e) => {
       (el.dataset.action === 'player-out' ? takeOut : putIn)(id);
       playersChanged();
       $(`.who-opt[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); // drawn again: the keyboard stays on them
+      break;
+    case 'scenario-add':
+      draft.scenarios.push([scenarioAfter() ?? '', '']);
+      renderScenarioPicker();
+      [...document.querySelectorAll('.sc-run')].at(-1).querySelector('.sc-number').focus({ preventScroll: true });
+      updatePlaces();
+      break;
+    case 'scenario-group':
+      draft.groupOpen = !draft.groupOpen;
+      renderScenarioPicker();
+      $(draft.groupOpen ? '[data-role="campaign"]' : '[data-action="scenario-group"]').focus({ preventScroll: true });
       break;
     case 'score-open':
       draft.scoreOpen = true;

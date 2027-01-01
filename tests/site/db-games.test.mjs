@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { addPlayer as putIn, countFor, playing, takeOut, whoPlayed, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { addPlayer as putIn, answer, countFor, playing, takeOut, whoPlayed, openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
 
 test('a tournament’s page: its games, players and what you may do; old Leaderboard and History links open it', async () => {
   const page = await as(ada, '?db=test#home');
@@ -222,6 +222,133 @@ test('a new game: which game, then who played (or someone new), then how it ende
   assert.equal(await note(), 'Wingspan is for up to 2 players: tap 1 out.');
   await go(page, '#mygames');
   assert.match(await page.locator('.pf-games li').first().innerText(), /Azul/, 'in My games');
+  assert.deepEqual(page.errors, []);
+});
+
+/** The form of one of your games. */
+async function editGame(page, id) {
+  await go(page, '#mylibrary');
+  await page.locator(`.lib-card[data-accent="${id}"] [data-action="edit-game"]`).click();
+  await page.waitForSelector('#game-page:not([hidden])');
+}
+const saveGame = async (page) => {
+  await page.click('#game-save');
+  await page.waitForSelector('#game-page', { state: 'hidden' });
+};
+
+test('a cooperative game ends won or lost, or goes chapter by chapter: how many, and what they’re called', async () => {
+  const page = await as(ada, '?db=test#home');
+  const how = async () => (await db.query(`select coop, scenario_count n, scenario_label word from public.games where id = 'g-wing'`)).rows[0];
+  const [count, word] = ['scenarioCount', 'scenarioLabel'].map((name) => page.locator(`#game-form [name="${name}"]`));
+  await editGame(page, 'g-wing');
+  assert.equal(await count.isVisible(), false, 'not for a game you play against each other');
+  await answer(page, 'Cooperative');
+  assert.equal(await count.isVisible(), false, 'won or lost');
+  await answer(page, 'Chapter by chapter');
+  assert.equal(await page.evaluate(() => document.activeElement.name), 'scenarioCount');
+  await page.click('#game-save');
+  assert.deepEqual([await page.locator('#game-error').textContent(), await page.evaluate(() => document.activeElement.name)], ['How many chapters are there?', 'scenarioCount']);
+  await count.fill('18');
+  assert.equal(await overflow(page), 0);
+  await saveGame(page);
+  assert.deepEqual(await how(), { coop: true, n: 18, word: 'Chapter' });
+  // Called something else: one of them is what's kept, and the form says it as you would.
+  await editGame(page, 'g-wing');
+  assert.deepEqual([await count.inputValue(), await word.inputValue()], ['18', 'Chapters']);
+  await word.fill('Stories');
+  await saveGame(page);
+  assert.deepEqual(await how(), { coop: true, n: 18, word: 'Story' });
+  await editGame(page, 'g-wing');
+  assert.equal(await word.inputValue(), 'Stories');
+  // Won or lost after all: none. And none for a game that isn't cooperative any more.
+  await answer(page, 'Won or lost');
+  await saveGame(page);
+  assert.deepEqual(await how(), { coop: true, n: null, word: null });
+  await db.query(`update public.games set scenario_count = 24, scenario_label = 'Episode' where id = 'g-wing'`);
+  await page.reload();
+  await editGame(page, 'g-wing');
+  await answer(page, 'Everyone for themselves');
+  await saveGame(page);
+  assert.deepEqual(await how(), { coop: false, n: null, word: null });
+  // One that had them from when any game could: it keeps them.
+  await db.query(`update public.games set scenario_count = 24, scenario_label = 'Episode' where id = 'g-wing'`);
+  await page.reload();
+  await editGame(page, 'g-wing');
+  await page.fill('#game-form [name="playTime"]', '45');
+  await saveGame(page);
+  assert.deepEqual(await how(), { coop: false, n: 24, word: 'Episode' });
+  assert.deepEqual(page.errors, []);
+});
+
+test('recording missions: from one number to another; the next one is filled in, and they needn’t be in a row', async () => {
+  const page = await as(ada, '?db=test#record');
+  await page.waitForSelector('#record-form');
+  await page.selectOption('#record-game', { label: 'Bomb Busters' });
+  await playing(page, ['Ada', 'Ben', 'Eli']);
+  const picker = page.locator('#scenario-picker');
+  const boxes = picker.locator('[data-role="scenario-number"]');
+  const numbers = () => boxes.evaluateAll((els) => els.map((el) => el.value));
+  const asks = () => picker.locator('legend').innerText();
+  const line = async () => (await picker.locator('p').first().innerText()).replace(' Change group', '');
+  const status = () => page.locator('#place-status').textContent();
+  const another = picker.locator('[data-action="scenario-add"]');
+  assert.deepEqual([await asks(), await line(), await numbers(), await status()], ['Which missions did you complete?', 'Crew has done missions 1–3 of 66.', ['4', ''], 'Mission 4 completed!']);
+  assert.equal(await page.locator('#places').isVisible(), false, 'who played is there already');
+  // What's filled in is a guess: typing goes in its place.
+  await boxes.first().click();
+  await page.keyboard.type('7');
+  assert.deepEqual([await numbers(), await boxes.nth(1).getAttribute('placeholder'), await status()], [['7', ''], '7', 'Mission 7 completed!']);
+  await boxes.first().fill('67');
+  assert.equal(await status(), 'There’s no mission 67: they go from 1 to 66.');
+  await boxes.first().fill('');
+  assert.equal(await status(), 'Which missions did you complete? Type the number.');
+  await boxes.first().fill('4');
+  // Many at once: how far you got.
+  await boxes.nth(1).fill('12');
+  assert.equal(await status(), 'Missions 4–12 completed!');
+  await boxes.nth(1).fill('999999999');
+  assert.equal(await status(), 'There’s no mission 999999999: they go from 1 to 66.');
+  await boxes.nth(1).fill('3');
+  assert.equal(await status(), '4 to 3? Put the lowest number first.');
+  await boxes.nth(1).fill('6');
+  // Not in a row: a line of its own, with the one after that, or any other.
+  assert.equal(await another.innerText(), 'Not in a row?');
+  await another.click();
+  assert.deepEqual([await numbers(), await page.evaluate(() => document.activeElement.value), await status()], [['4', '6', '7', ''], '7', 'Missions 4–7 completed!']);
+  await page.keyboard.type('20');
+  assert.equal(await another.innerText(), '+ Add another');
+  await another.click();
+  assert.deepEqual([await numbers(), await status()], [['4', '6', '20', '', '21', ''], 'Missions 4–6 & 20–21 completed!']);
+  await boxes.nth(2).fill(''); // not that one
+  assert.equal(await status(), 'Missions 4–6 & 21 completed!');
+  // Someone is missing: a group of their own, unless you say it's the crew.
+  await takeOut(page, 'Eli');
+  assert.deepEqual([await line(), await numbers()], ['Ada & Ben haven’t done any of the 66 yet.', ['1', '']]);
+  assert.equal(await picker.locator('select').count(), 0);
+  await picker.locator('[data-action="scenario-group"]').click();
+  await picker.locator('select').selectOption({ label: 'Count it for Crew (Ada, Ben & Eli)' });
+  assert.deepEqual([await line(), await numbers()], ['Crew has done missions 1–3 of 66.', ['4', '']]);
+  await boxes.nth(1).fill('6');
+  await another.click();
+  await page.keyboard.type('9');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(await overflow(page), 0);
+  }
+  await page.click('#record-form button[type=submit]');
+  await page.waitForFunction(() => !location.hash.startsWith('#record'));
+  const last = async () => (await db.query(`select scenarios, scenario_group_id g, coop_won won from public.plays order by created_at desc limit 1`)).rows[0];
+  assert.deepEqual(await last(), { scenarios: [4, 5, 6, 9], g: 'c-crew', won: true });
+  // It opens as it was. And with characters to pick, who played is there for that.
+  await db.query(`update public.games set role_label = 'Character', roles = '{Frodo,Pippin}' where id = 'g-bomb'`);
+  await go(page, '#mygames');
+  await page.reload();
+  const played = page.locator('.pf-game[data-accent="g-bomb"]').first();
+  await played.locator('summary').first().click();
+  await played.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.deepEqual([await line(), await numbers()], ['Crew has done missions 1–6 & 9 of 66.', ['4', '6', '9', '']]);
+  assert.equal(await page.locator('#places .role-slot select:visible, #places .role-slot details:visible').count(), 2);
   assert.deepEqual(page.errors, []);
 });
 

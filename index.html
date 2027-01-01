@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-01.7">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-01.8">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-01.7",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.7",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.7",
-        "./js/config.js": "./js/config.js?v=2027-01-01.7",
-        "./js/db.js": "./js/db.js?v=2027-01-01.7",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.7"
+        "./js/store.js": "./js/store.js?v=2027-01-01.8",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.8",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.8",
+        "./js/config.js": "./js/config.js?v=2027-01-01.8",
+        "./js/db.js": "./js/db.js?v=2027-01-01.8",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.8"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-01.7"></script>
+  <script type="module" src="js/app.js?v=2027-01-01.8"></script>
 </head>
 <body>
   <header class="site-header">
@@ -140,7 +140,7 @@
           <div class="owner-options">
             <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="all" checked><span>Everyone for themselves</span></label>
             <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="teams"><span>In teams</span></label>
-            <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="game"><span>Together against the game</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="against" value="game"><span>Cooperative</span></label>
           </div>
         </div>
         <div class="ask teams-only">
@@ -154,6 +154,17 @@
               </div>
             </li>
           </ul>
+        </div>
+        <div class="ask coop-only" role="radiogroup" aria-label="How it ends">
+          <p class="exp-label">How it ends</p>
+          <div class="owner-options">
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="coopEnds" value="won" checked><span>Won or lost</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="coopEnds" value="scenarios"><span>Chapter by chapter</span></label>
+          </div>
+          <div class="scenario-line">
+            <input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric" placeholder="How many" aria-label="How many there are">
+            <input name="scenarioLabel" placeholder="Chapters" maxlength="20" autocomplete="off" aria-label="What they’re called">
+          </div>
         </div>
         <div class="ask not-coop" role="radiogroup" aria-label="How it ends">
           <p class="exp-label">How it ends</p>
@@ -214,16 +225,6 @@
             </div>
           </details>
           <div id="restriction-list" hidden></div>
-          <details class="plus-section" id="scenario-section">
-            <summary><span class="plus" aria-hidden="true"></span><span>Scenarios <em>missions, chapters…</em><span class="sum-count" data-count="scenarios"></span></span></summary>
-            <div class="plus-body">
-              <p>Numbered ones you work through, like the missions in Bomb Busters.</p>
-              <div class="plus-pair">
-                <label class="field"><span>Called</span><input name="scenarioLabel" placeholder="Scenario" maxlength="20" autocomplete="off"></label>
-                <label class="field"><span>How many</span><input type="number" name="scenarioCount" min="1" max="500" inputmode="numeric"></label>
-              </div>
-            </div>
-          </details>
         </div>
       </section>
       <section class="card form-part board-only">

@@ -634,7 +634,12 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 .ask .owner-opt:is(:has(input:focus-visible), :focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 #game-form:not(:has([name="against"][value="teams"]:checked)) .teams-only,
 #game-form:has([name="against"][value="game"]:checked) .not-coop,
+#game-form:not(:has([name="against"][value="game"]:checked)) .coop-only,
+#game-form:not(:has([name="coopEnds"][value="scenarios"]:checked)) .scenario-line,
 #game-form:has([name="against"][value="teams"]:checked) .way-choice { display: none; }
+.scenario-line { display: flex; gap: .4rem; margin-top: .15rem; } /* "66 Missions" */
+.scenario-line input:first-child { width: 7rem; }
+.scenario-line input:last-child { width: 11rem; min-width: 0; }
 .team-count { margin: 0 0 .8rem; }
 .team-count:empty { display: none; }
 /* What most games have is offered to tap (most points, the game beats you all), above the field for any other way */
@@ -925,7 +930,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 :is(.plus-section, .ask) .icon-btn { width: 1.9rem; height: 1.9rem; }
 :is(.plus-section, .ask) .link-btn { justify-self: start; }
 :is(.plus-section, .ask) .exp-list { margin: 0; gap: .3rem; }
-.plus-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .role-stats summary { cursor: pointer; font-weight: 700; font-size: .88rem; color: var(--blue); width: fit-content; }
 .role-stats .mini { margin-top: .5rem; }
 .mini .sub td { padding-top: .2rem; padding-bottom: .2rem; font-size: .82rem; color: var(--muted); }
@@ -1173,12 +1177,15 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .win-opt span { padding-inline: 1.1rem; }
 .place.unranked { color: var(--muted); border-style: dashed; }
 /* Scenario-driven games: the scenario picker and progress on the library card */
-/* Record form: tap the scenarios played this session */
-.sc-pick { position: relative; display: grid; place-items: center; }
-.sc-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.sc-pick:has(input:checked) { background: var(--yellow); border-color: var(--ink); color: var(--ink); box-shadow: var(--shadow-sm); }
-.sc-pick:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 1px; }
-.scenario-pick .sc-grid { margin-top: .2rem; }
+/* Record form: type the scenarios played this session */
+.scenario-pick p { margin: 0 0 .5rem; }
+.sc-numbers { display: grid; gap: .5rem; }
+.sc-run { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sc-run .link-btn { margin-left: .3rem; }
+.sc-number { width: 4.5rem; min-height: 2.6rem; padding: .3rem .6rem; font-weight: 700; }
+.scenario-pick .sc-group { margin: 0 0 .8rem; }
+/* Just the names of who played, which are there already: then it's only about the missions (who plays what stays) */
+#places.just-names:not(:has(.role-slot > *, #boxes-needed:not(:empty))) { display: none; }
 .sc-group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 12rem); gap: .6rem 1rem; align-items: end; }
 .sc-group select { width: 100%; }
 .sc-group .muted { grid-column: 1 / -1; margin: 0; }
@@ -1189,14 +1196,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .fact-label { color: var(--muted); font-weight: 600; }
 .fact-value { color: var(--ink); font-weight: 800; }
 @media (max-width: 560px) { .sc-group { grid-template-columns: 1fr; } }
-#scenario-picker:not(:empty) { display: grid; gap: .8rem; }
 .sc-campaign-box { display: grid; gap: .4rem; }
 .scenario-box > .sc-campaign-box + .sc-campaign-box { margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--line-soft); }
 .coop-list { grid-template-columns: auto max-content 1fr; }
-.sc-range { display: flex; align-items: center; gap: .5rem; }
-.sc-range select { width: 7rem; }
-.sc-range span { font-weight: 700; }
-.scenario-pick .muted { font-weight: 400; }
 .scenario-box { display: grid; gap: .45rem; }
 .sc-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .9rem; }
 .sc-bar { height: .7rem; border: 2px solid var(--ink); border-radius: 999px; background: #fff; overflow: hidden; }

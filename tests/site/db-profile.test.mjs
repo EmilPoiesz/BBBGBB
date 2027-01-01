@@ -861,10 +861,10 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   await page.waitForSelector('.lib-card');
   await page.locator('.lib-card[data-accent="g-wing"] [data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
-  const sections = ['#family-section', '#exp-section', '#roles-section', '#setup-section', '#scenario-section'];
+  const sections = ['#family-section', '#exp-section', '#roles-section', '#setup-section'];
   for (const sel of sections) assert.equal(await page.locator(sel).getAttribute('open'), null, `${sel}: folded`);
   const counts = await page.locator('#game-form .sum-count').evaluateAll((els) => Object.fromEntries(els.map((el) => [el.dataset.count, el.textContent])));
-  assert.deepEqual(counts, { family: ' · Woodland', expansions: ' · 2', roles: ' · 3 factions', setup: ' · 1 choice', scenarios: '' });
+  assert.deepEqual(counts, { family: ' · Woodland', expansions: ' · 2', roles: ' · 3 factions', setup: ' · 1 choice' });
   // Adding one keeps the count right.
   await page.click('#exp-section summary');
   await fillNew(page.locator('#exp-new'), 'Marauders');
@@ -882,7 +882,7 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   assert.deepEqual(page.errors, []);
 });
 
-test('editing a game: + opens roles, setup, scenarios, family and expansions; with nothing there you’re adding the first straight away', async () => {
+test('editing a game: + opens roles, setup, family and expansions; with nothing there you’re adding the first straight away', async () => {
   const page = await as(ada, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
   const open = async () => {
@@ -891,7 +891,7 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   };
   const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.name);
   await open();
-  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'roles-section', 'setup-section', 'scenario-section', 'exp-section']);
+  assert.deepEqual(await page.locator('.plus-section .plus').evaluateAll((els) => els.map((el) => el.closest('details').id)), ['family-section', 'roles-section', 'setup-section', 'exp-section']);
   await page.click('#roles-section .plus');
   assert.equal(await focused(), 'role-new');
   await page.keyboard.type('Red');
@@ -901,19 +901,17 @@ test('editing a game: + opens roles, setup, scenarios, family and expansions; wi
   await page.keyboard.type('Map');
   await fillNew(page.locator('.setup-new'), 'Autumn');
   await page.click('.setup-choice [data-action="add-to-list"]');
-  await page.click('#scenario-section .plus');
-  assert.equal(await focused(), 'scenarioLabel');
-  assert.equal(await overflow(page), 0);
-  await page.click('#scenario-section .plus');
-  assert.equal(await page.locator('#scenario-section').getAttribute('open'), null, '− closes it again');
   await page.click('#family-section .plus');
   assert.equal(await focused(), 'family');
+  assert.equal(await overflow(page), 0);
+  await page.click('#family-section .plus');
+  assert.equal(await page.locator('#family-section').getAttribute('open'), null, '− closes it again');
   await page.click('#exp-section .plus');
   assert.equal(await focused(), 'exp-new');
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' });
-  const saved = (await db.query(`select roles, setup, scenario_count from public.games where id = 'g-wing'`)).rows[0];
-  assert.deepEqual(saved, { roles: ['Red'], setup: [{ label: 'Map', options: ['Autumn'] }], scenario_count: null });
+  const saved = (await db.query(`select roles, setup from public.games where id = 'g-wing'`)).rows[0];
+  assert.deepEqual(saved, { roles: ['Red'], setup: [{ label: 'Map', options: ['Autumn'] }] });
   // With something there: opened to look at, and no keyboard popping up; and an empty choice left behind isn't saved.
   await open();
   await page.click('#roles-section .plus');

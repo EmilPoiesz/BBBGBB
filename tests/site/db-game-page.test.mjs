@@ -64,7 +64,7 @@ test('Edit opens a page with its own address; Cancel, Back and saving take you b
 test('leaving with something typed asks first; what’s only been looked at doesn’t', async () => {
   const page = await open('?db=test#mylibrary');
   await editButton(page).click();
-  for (const id of ['roles', 'setup', 'exp', 'scenario', 'family']) await page.click(`#${id}-section > summary`);
+  for (const id of ['roles', 'setup', 'exp', 'family']) await page.click(`#${id}-section > summary`);
   await page.click('.brand');
   await formGone(page);
   assert.deepEqual([await page.evaluate(() => location.hash), page.dialogs], ['#home', []], 'headings opened, nothing changed');
