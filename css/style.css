@@ -598,21 +598,19 @@ legend { padding: 0 .4rem; }
 .cards-pic svg { width: 88%; height: 88%; display: block; }
 .lib-kind { margin: -.4rem 0 1.25rem; }
 .seg em { font-style: normal; font-weight: 600; opacity: .6; margin-left: .15rem; }
-/* A game's form, a page of its own: a card for each part, one below the other */
-.game-form { display: flex; flex-direction: column; gap: 1.25rem; } /* (not a grid: the save bar couldn't stay in view) */
+/* A page with a form (how a game is played, your copy of it): a card for each part, one below the other */
+.paged-form { display: flex; flex-direction: column; gap: 1.25rem; } /* (not a grid: the save bar couldn't stay in view) */
 .form-part { min-width: 0; padding: 1.1rem 1.2rem 1.25rem; display: grid; gap: 1.1rem; align-content: start; }
 .form-votes { display: grid; gap: .75rem; }
-.form-votes:not(:has(> :not([hidden]))), .copy-part:not(:has(> :not([hidden]))) { display: none; }
+.form-votes:not(:has(> :not([hidden]))) { display: none; }
+.page-note { margin: .3rem 0 0; }
 /* Saving is always at hand */
 .form-save { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem .75rem; margin: -.5rem -.35rem 0; padding: .9rem .35rem .8rem; background: linear-gradient(transparent, var(--bg) .9rem); }
 .form-save .form-error { flex: 1 1 14rem; }
-body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
+body:has(> :is(#game-page, #copy-page):not([hidden])) .toast { bottom: 5rem; } /* above it */
+/* Adding a game: first which one, and that's all there is */
+#game-form[data-step="which"] > :not(.part-game, .form-save), #game-form[data-step="which"] > .part-game > :not(.game-kind, .name-field, .game-found, .suggest-note, #cards-note), #game-form[data-step="which"] #game-save { display: none; }
 @media (min-width: 900px) {
-  /* The picture beside the rest of what the game is; who has this copy beside what's in it */
-  #game-form:not([data-kind="cards"], [data-pictures="none"]) .part-game, .copy-part { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.5rem; }
-  .part-game > *, .part-game > .own-pic { grid-column: 1; }
-  #game-form:not([data-kind="cards"], [data-pictures="none"]) .part-game > .own-pic { grid-column: 2; grid-row: 2 / span 4; }
-  .copy-part > .part-head { grid-column: 1 / -1; }
   .part-game .form-grid.three { align-items: end; }
   .form-part .plus-section > summary { font-size: 1rem; }
   .form-part .plus-list { gap: .4rem; }
@@ -685,6 +683,10 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 .copy-row select { flex: 1 1 12rem; width: auto; min-width: 0; min-height: 2.4rem; padding: .3rem .5rem; font-size: .88rem; }
 .lib-notes { margin: 0; font-size: .88rem; color: var(--muted); }
 .lib-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; padding-top: .25rem; }
+/* In a family's card there's less room: still on one line. */
+.lib-sub .lib-actions { gap: .3rem; }
+.lib-sub .lib-actions .btn { padding-inline: .45rem; }
+@media (max-width: 380px) { .lib-sub .lib-actions .btn { padding-inline: .35rem; font-size: .82rem; } }
 .lib-remove { margin-left: auto; } /* in the corner, away from the others */
 
 .game-board { border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; background: #fff; }
@@ -720,8 +722,20 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 .gb-more .game-board { margin-top: .5rem; }
 .gb-none { margin: 0; font-size: .85rem; color: var(--muted); }
 
-/* A game's form: its picture */
-.image-picker { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: .85rem; align-items: start; }
+/* Your copy: its picture beside what it is and its colour, and under them what you can do with the picture */
+.copy-top { grid-template-columns: 104px minmax(0, 1fr); gap: 1rem 1.1rem; align-items: start; }
+.copy-about { display: grid; gap: .15rem; }
+.copy-about :is(h2, p) { margin: 0; }
+.copy-about .color-field { margin-top: .6rem; }
+.copy-about .link-btn { white-space: nowrap; }
+#own-box-options:empty { display: none; }
+#picture-home { grid-column: 1 / -1; }
+#picture-home:not(:has(> :not([hidden]))) { display: none; }
+#copy-form[data-pictures="none"] .own-pic { display: none; }
+#copy-form[data-pictures="none"] .copy-about { grid-column: 1 / -1; }
+#own-copy-who { display: grid; gap: .55rem; }
+#own-copy-who p { margin: 0; }
+#copy-remove { align-self: flex-start; }
 /* Tapping it opens what you can do with it: a small pencil in its corner says so, or the + when there's none */
 .image-preview {
   position: relative;
@@ -744,22 +758,18 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 }
 /* A picture: the whole box shows, uncut, in a frame of its own shape (a very tall one is capped), as on its card */
 .image-preview:has(img) { aspect-ratio: auto; place-content: stretch; padding: 0; border-style: solid; }
-.image-preview:has(img)::after, .thumb-btn::after { content: ''; position: absolute; right: .3rem; bottom: .3rem; width: 1.5rem; height: 1.5rem; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--pencil) center / 62% no-repeat var(--yellow); }
-.thumb-btn { flex: none; position: relative; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
-.thumb-btn::after { right: -.2rem; bottom: -.25rem; width: 1.1rem; height: 1.1rem; }
-.thumb-btn.none::after { background: linear-gradient(var(--ink) 0 0) center / .5rem 1.5px no-repeat, linear-gradient(var(--ink) 0 0) center / 1.5px .5rem no-repeat, var(--yellow); }
-:is(.image-preview, .thumb-btn):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-.box-picture { display: grid; gap: .45rem; padding-top: .3rem; }
+.image-preview:has(img)::after { content: ''; position: absolute; right: .3rem; bottom: .3rem; width: 1.5rem; height: 1.5rem; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--pencil) center / 62% no-repeat var(--yellow); }
+.image-preview:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .image-preview img { width: 100%; height: auto; max-height: 10rem; object-fit: contain; display: block; }
-/* A wide box: about as big as a tall one, across the top, with its buttons below */
-.image-picker:has(.image-preview.is-wide) { grid-template-columns: minmax(0, 1fr); }
+/* A wide box: about as big as a tall one */
+.copy-top:has(.is-wide) { grid-template-columns: minmax(0, 1fr); }
 .image-preview.is-wide { justify-self: start; width: min(100%, 13rem); }
-.image-controls { display: grid; gap: .5rem; justify-items: start; }
+@media (min-width: 700px) { .copy-top:has(.is-wide) { grid-template-columns: 13rem minmax(0, 1fr); } }
+.picture-options { display: grid; gap: .5rem; justify-items: start; }
+.picture-options > :is(.picture-search, input) { justify-self: stretch; max-width: 40rem; }
 .btn-row.tight { gap: .4rem; }
 .image-credit { margin: .35rem 0 0; font-size: .7rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
 .image-credit:empty { display: none; }
-/* Not about a copy of yours: nowhere to put a picture */
-#game-form[data-pictures="none"] .own-pic { display: none; }
 
 /* Finding a picture, inside the form */
 .picture-search {
@@ -816,7 +826,7 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 }
 .ps-foot { margin: 0; font-size: .82rem; color: var(--muted); }
 .ps-foot a { color: var(--blue); font-weight: 700; }
-.image-controls input[type="url"] { min-height: 2.4rem; padding: .35rem .6rem; }
+.picture-options input[type="url"] { min-height: 2.4rem; padding: .35rem .6rem; }
 fieldset.plain { border: 0; padding: 0; }
 fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .owner-options { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -892,7 +902,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-item.dragging .box-grip { cursor: grabbing; }
 .box-body { display: grid; gap: .45rem; padding: .1rem 0 .7rem; }
 .box-body p { margin: 0; }
-.box-search:empty { display: none; }
 .box-body .owner-options { gap: .3rem; align-items: center; }
 .box-body .inline-add[hidden] { display: none; }
 .box-body .owner-options .link-btn { margin-left: .2rem; font-size: .82rem; }
@@ -1029,11 +1038,17 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .place-row:has(.aim-link:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "player options" "role aim"; row-gap: .5rem; }
   .place-row > .role-slot { width: auto; }
 }
-.row-pic { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border: 1.5px solid var(--line-soft); border-radius: 8px; background: #fff; overflow: hidden; cursor: pointer; }
-.row-pic.none { border-style: dashed; background: none; color: var(--muted); font-weight: 700; }
-.row-pic.none::before { content: '+'; }
-#pic-now .pic { width: 6rem; height: 6rem; border: 2px solid var(--ink); border-radius: 12px; }
-#pic-now:empty, #pic-search-home:empty { display: none; }
+.row-pic { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border: 1.5px solid var(--line-soft); border-radius: 8px; background: #fff; overflow: hidden; }
+/* Your copy's pictures, to tap for another; what you can do with one is under it, across (the ones after it stay beside it: dense) */
+#picture-tiles { display: grid; gap: .3rem; }
+#picture-tiles .tile.none { position: relative; clip-path: none; } /* (when you record, that's picking none) */
+#picture-tiles .tiles { grid-auto-flow: dense; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); margin: 0 0 .5rem; }
+#picture-tiles .tile { font-family: inherit; color: inherit; }
+#picture-tiles .tile.none .pic { color: var(--muted); font-size: 1.1rem; font-weight: 700; }
+#picture-tiles .tile.none .pic::before { content: '+'; }
+#picture-tiles .tile[aria-expanded="true"] { border-color: var(--ink); background: var(--yellow); }
+#picture-tiles .tile:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+#picture-tiles .picture-options { grid-column: 1 / -1; padding: .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
 /* Recording: the setup, one choice at a time; the ones before it are chips, to tap for another */
 .setup-said { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -1338,7 +1353,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
   .win-opt span { padding: 0 1.1rem; }
   .role-slot { width: auto; }
-  .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
+  .copy-top { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }
   .form-grid.three { grid-template-columns: 1fr 1fr; }
   /* Long names wrap instead of being cut off or pushing cards wider than the screen */
@@ -1502,17 +1517,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tp-add-opt { font: inherit; font-weight: 700; color: var(--ink); background: #fff; cursor: pointer; }
 .tp-add-opt:hover { background: var(--yellow); }
 .tp-plus { font-weight: 800; color: var(--muted); }
-/* The game dialog for one library: whose copy, who co-owns it; a suggestion's note */
-#game-title:focus { outline: none; }
-.copy-part { display: grid; gap: inherit; }
+/* Arriving on one of these pages puts you at its title */
+:is(#game-title, #copy-title):focus { outline: none; }
 .part-head p { margin: .15rem 0 0; }
 #vote-note p { margin: 0; }
 #vote-note .diff + p { margin-top: .5rem; }
 #vote-note .diff { margin-bottom: 0; }
-.own-copy { display: grid; gap: .55rem; justify-items: start; }
-.own-copy p { margin: 0; }
-.own-copy-who { display: inline-flex; align-items: center; gap: .5rem; }
-.own-copy .owner-options { justify-self: stretch; }
 .suggest-note { margin: 0; padding: .7rem .9rem; border: 2px dashed var(--ink); border-radius: 12px; background: #fff; font-size: .9rem; }
 /* A game's colour: from its box, one of the set colours, or any */
 .color-options { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }

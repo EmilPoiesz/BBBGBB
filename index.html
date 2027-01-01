@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-01.8">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-01.9">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-01.8",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.8",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.8",
-        "./js/config.js": "./js/config.js?v=2027-01-01.8",
-        "./js/db.js": "./js/db.js?v=2027-01-01.8",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.8"
+        "./js/store.js": "./js/store.js?v=2027-01-01.9",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.9",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.9",
+        "./js/config.js": "./js/config.js?v=2027-01-01.9",
+        "./js/db.js": "./js/db.js?v=2027-01-01.9",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.9"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-01.8"></script>
+  <script type="module" src="js/app.js?v=2027-01-01.9"></script>
 </head>
 <body>
   <header class="site-header">
@@ -66,16 +66,17 @@
     <p class="loading">Shuffling the deck…</p>
   </main>
 
-  <!-- Adding a game or changing one (#game, #game/<id>): a page of its own, beside #view, so what's filled in stays while the rest is
-       drawn again (openGame and fillGameForm in js/app.js) -->
+  <!-- Two pages with a form, beside #view, so what's filled in stays while the rest is drawn again. What a game is, the same for everyone
+       who has it: #game to add one, #game/<id> to see how it's played, or change that. -->
   <main id="game-page" class="wrap" hidden>
     <div class="view-head">
       <div>
         <a class="back-link" id="game-back" href="#home"></a>
         <h1 id="game-title" tabindex="-1">Add a game</h1>
+        <p class="page-note muted" id="game-note" hidden></p>
       </div>
     </div>
-    <form id="game-form" class="game-form" novalidate aria-labelledby="game-title">
+    <form id="game-form" class="paged-form" novalidate aria-labelledby="game-title">
       <section class="card form-part part-game">
         <h2>The game</h2>
         <div class="seg game-kind" role="radiogroup" aria-label="Kind of game">
@@ -84,41 +85,11 @@
         </div>
         <p class="muted small cards-only" id="cards-note">Everyone has a deck of cards: add the ones you know how to play.</p>
         <p class="suggest-note" id="suggest-note" hidden></p>
-        <label class="field"><span>Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
+        <label class="field name-field"><span id="name-label">Name</span><input name="name" required maxlength="60" autocomplete="off"></label>
         <div class="game-found" id="game-found" aria-live="polite" hidden></div>
         <div class="form-grid two cards-only">
           <label class="field"><span>Decks needed</span><input type="number" name="decks" min="1" max="10" placeholder="1" inputmode="numeric"></label>
           <div class="field"><span>Jokers</span><label class="owner-opt jokers-opt"><input type="checkbox" name="jokers"><span>Uses jokers</span></label></div>
-        </div>
-        <div class="field board-only own-pic">
-          <span id="picture-label">Picture</span>
-          <div class="image-picker">
-            <div>
-              <button type="button" class="image-preview" id="image-preview" data-action="picture-options" aria-expanded="false" aria-controls="image-controls"></button>
-              <p class="image-credit" id="image-credit"></p>
-            </div>
-            <div class="image-controls" id="image-controls" hidden>
-              <button type="button" class="btn small primary" data-action="find-pictures">Find a picture</button>
-              <div class="btn-row tight">
-                <label class="btn small">Take photo<input type="file" id="image-camera" class="visually-hidden" accept="image/*" capture="environment"></label>
-                <label class="btn small">Upload<input type="file" id="image-file" class="visually-hidden" accept="image/*"></label>
-                <button type="button" class="btn small" data-action="paste-picture">Paste</button>
-                <button type="button" class="btn small ghost danger" data-action="clear-image">Remove</button>
-              </div>
-              <input type="url" name="imageUrl" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
-            </div>
-          </div>
-          <div id="picture-home">
-          <div class="picture-search" id="picture-search" hidden>
-            <div class="ps-bar">
-              <input type="search" id="picture-query" placeholder="Game name" autocomplete="off" aria-label="Search for a picture">
-              <button type="button" class="btn small" data-action="search-pictures">Search</button>
-            </div>
-            <p class="ps-status" id="picture-status" aria-live="polite"></p>
-            <div id="picture-results"></div>
-            <p class="ps-foot">Not there? Take a photo of your own, or upload or paste one you may use. <a href="privacy.html#pictures" target="_blank" rel="noopener">About pictures</a></p>
-          </div>
-          </div>
         </div>
         <div class="form-grid three">
           <label class="field"><span>Min players</span><input type="number" name="minPlayers" min="1" max="30" inputmode="numeric"></label>
@@ -242,26 +213,10 @@
           </div>
         </details>
       </section>
-      <section class="card form-part copy-part">
-        <div class="part-head board-only" id="copy-head" hidden>
-          <h2>This copy</h2>
-          <p class="muted small">Just this box: other people’s copies stay as they are.</p>
-        </div>
-        <fieldset class="plain board-only" id="owner-fieldset">
-          <legend>Owned by</legend>
-          <div class="own-copy" id="own-copy" hidden></div>
-          <div class="owner-options" id="owner-options"></div>
-          <div class="copy-options" id="copy-options" hidden></div>
-        </fieldset>
-        <fieldset class="plain board-only" id="own-boxes" hidden>
-          <legend>Expansions in this box</legend>
-          <div class="owner-options" id="own-box-options"></div>
-        </fieldset>
-        <div class="field color-field">
-          <span>Colour <em>(its card’s band and edge)</em></span>
-          <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
-        </div>
-        <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="House rules, missing pieces…"></textarea></label>
+      <section class="card form-part cards-only">
+        <h2>How you play it</h2>
+        <label class="field"><span>Notes <em>(optional)</em></span><textarea name="notes" rows="2" maxlength="200" placeholder="Rules, scoring, house rules…"></textarea></label>
+        <div id="cards-look"></div>
       </section>
       <div class="form-votes">
         <div class="suggest-note" id="vote-note" aria-live="polite" hidden></div>
@@ -269,8 +224,88 @@
       </div>
       <div class="form-save">
         <p class="form-error" id="game-error" role="alert"></p>
-        <button type="button" class="btn ghost" data-action="close-game">Cancel</button>
+        <button type="button" class="btn ghost" data-action="close-form">Cancel</button>
         <button type="submit" class="btn primary" id="game-save">Save game</button>
+      </div>
+    </form>
+  </main>
+
+  <!-- Your copy of a game (#copy/<id>): what you have and how it looks. What the game is, is on its own page (#game/<id>). -->
+  <main id="copy-page" class="wrap" hidden>
+    <div class="view-head">
+      <div>
+        <a class="back-link" id="copy-back" href="#home"></a>
+        <h1 id="copy-title" tabindex="-1">My copy</h1>
+        <p class="page-note muted" id="copy-note" hidden></p>
+      </div>
+    </div>
+    <form id="copy-form" class="paged-form" novalidate aria-labelledby="copy-title">
+      <section class="card form-part copy-top">
+        <button type="button" class="image-preview own-pic" id="image-preview" data-action="picture-options" data-what="game" aria-expanded="false" aria-controls="picture-options"></button>
+        <div class="copy-about">
+          <h2 id="copy-name"></h2>
+          <p class="muted small" id="copy-facts"></p>
+          <div id="copy-look">
+            <div class="field color-field" id="color-field">
+              <span>Colour</span>
+              <div class="color-options" id="color-options" role="radiogroup" aria-label="Colour"></div>
+            </div>
+          </div>
+        </div>
+        <div id="picture-home">
+          <!-- What you can do with a picture: under the one you tapped -->
+          <div class="picture-options" id="picture-options" hidden>
+            <p class="image-credit" id="image-credit"></p>
+            <div class="btn-row tight">
+              <button type="button" class="btn small primary" data-action="find-pictures">Find a picture</button>
+              <label class="btn small">Take photo<input type="file" id="image-camera" class="visually-hidden" accept="image/*" capture="environment"></label>
+              <label class="btn small">Upload<input type="file" id="image-file" class="visually-hidden" accept="image/*"></label>
+              <button type="button" class="btn small" data-action="paste-picture">Paste</button>
+              <button type="button" class="btn small ghost danger" data-action="clear-image">Remove</button>
+            </div>
+            <input type="url" id="image-url" placeholder="…or paste a link to a picture" autocomplete="off" aria-label="Picture link">
+            <div class="picture-search" id="picture-search" hidden>
+              <div class="ps-bar">
+                <input type="search" id="picture-query" placeholder="Game name" autocomplete="off" aria-label="Search for a picture">
+                <button type="button" class="btn small" data-action="search-pictures">Search</button>
+              </div>
+              <p class="ps-status" id="picture-status" aria-live="polite"></p>
+              <div id="picture-results"></div>
+              <p class="ps-foot">Not there? Take a photo of your own, or upload or paste one you may use. <a href="privacy.html#pictures" target="_blank" rel="noopener">About pictures</a></p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="card form-part" id="own-boxes">
+        <h2 id="own-boxes-title">Expansions I have</h2>
+        <div class="owner-options" id="own-box-options"></div>
+        <div class="add-row">
+          <button type="button" class="add-tile" data-action="add-open">+ Add an expansion</button>
+          <div class="inline-add" hidden>
+            <input id="own-box-new" class="list-new" placeholder="E.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion name">
+            <button type="button" class="btn small" data-action="own-box-add">Add</button>
+          </div>
+        </div>
+      </section>
+      <section class="card form-part own-pic" id="copy-pictures">
+        <details class="plus-section whole-card">
+          <summary><span class="plus" aria-hidden="true"></span><h2>Pictures <em id="pictures-what"></em><span class="sum-count" id="pictures-count"></span></h2></summary>
+          <div class="plus-body" id="picture-tiles"></div>
+        </details>
+      </section>
+      <section class="card form-part" id="own-copy">
+        <h2 id="own-copy-title">Shared with</h2>
+        <div id="own-copy-who"></div>
+      </section>
+      <section class="card form-part">
+        <h2 id="copy-notes-title">Notes</h2>
+        <textarea name="notes" rows="2" maxlength="200" placeholder="House rules, missing pieces…" aria-labelledby="copy-notes-title"></textarea>
+      </section>
+      <button type="button" class="btn small ghost danger" id="copy-remove" data-action="remove-from-library"></button>
+      <div class="form-save">
+        <p class="form-error" id="copy-error" role="alert"></p>
+        <button type="button" class="btn ghost" id="copy-cancel" data-action="close-form">Cancel</button>
+        <button type="submit" class="btn primary" id="copy-save">Save</button>
       </div>
     </form>
   </main>
@@ -281,23 +316,6 @@
       BBBGBB · Lowest score wins · May the dice be ever in your favour · <a href="privacy.html">Privacy</a>
     </div>
   </footer>
-
-  <!-- A role's or character's picture (the square in front of its name) -->
-  <dialog id="pic-dialog" class="dialog" aria-labelledby="pic-title">
-    <form method="dialog" class="form">
-      <h2 id="pic-title"></h2>
-      <div id="pic-now"></div>
-      <p class="image-credit" id="pic-credit"></p>
-      <div class="btn-row tight">
-        <button type="button" class="btn small primary" data-action="row-picture-find">Find a picture</button>
-        <label class="btn small">Upload<input type="file" id="pic-file" class="visually-hidden" accept="image/*"></label>
-        <button type="button" class="btn small" data-action="row-picture-paste">Paste</button>
-        <button type="button" class="btn small ghost danger" data-action="row-picture-clear">Remove</button>
-      </div>
-      <div id="pic-search-home"></div>
-      <div class="dialog-actions"><button class="btn ghost" value="done">Done</button></div>
-    </form>
-  </dialog>
 
   <dialog id="player-dialog" class="dialog" aria-labelledby="player-dialog-title">
     <form id="player-form" class="form" novalidate>

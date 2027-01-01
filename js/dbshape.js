@@ -71,9 +71,9 @@ export function picturesOf(game) {
 /** Expansions as they're saved for everyone: without your pictures. */
 export const withoutPictures = (boxes) => (boxes ?? []).map(({ image, credit, ...b }) => b);
 /** Expansions with these pictures (see picturesOf). */
-export const withPictures = (boxes, pictures) => withoutPictures(boxes).map((b) => ({ ...b, ...pictures[pictureKeys.box(b.id)] }));
+const withPictures = (boxes, pictures) => withoutPictures(boxes).map((b) => ({ ...b, ...pictures[pictureKeys.box(b.id)] }));
 /** The fields that put these pictures on a game. (One of an expansion that's gone isn't shown, but it's still there.) */
-function picturesOnGame(game, pictures) {
+export function picturesOnGame(game, pictures) {
   const names = Object.entries(pictures).filter(([what]) => what.startsWith('name:')).map(([what, p]) => [what.slice(5), p]);
   return {
     ...(game.boxes && { boxes: withPictures(game.boxes, pictures) }),

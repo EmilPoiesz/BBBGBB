@@ -4,7 +4,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { db, ada, ben, as, adminVotesToo, givePictures } from '../helpers/site-db.mjs';
-import { addPlayer, countFor, fillNew, go, overflow, playing, setupAsked, setupPick, setupSaid, skipSetup, takeOut, toast, whoPlayed } from '../helpers/site.mjs';
+import { addPlayer, countFor, fillNew, go, newGame, openCopy, overflow, playing, saveCopy, setupAsked, setupPick, setupSaid, skipSetup, takeOut, toast, whoPlayed } from '../helpers/site.mjs';
 
 const BOXES = [
   { id: 'xr', name: 'Riverfolk', roles: ['Riverfolk Company', 'Lizard Cult'], players: 6 },
@@ -45,6 +45,8 @@ const add = async (page, name, what, ...names) => {
     await page.keyboard.press('Enter');
   }
 };
+/** On your copy's page: one of its pictures, to tap. */
+const picture = (page, name) => page.locator('#picture-tiles .tile', { has: page.locator(':scope > span:last-child', { hasText: new RegExp(`^${name}$`) }) });
 const removeAdded = (page, name, what) => box(page, name).locator(`[data-action="box-row-remove"][aria-label="Remove ${what}"]`).click();
 /** Something on a list, in a section of the form or on an expansion: tapped, its panel. What goes with it is there, as it reads. */
 const lineOf = (scope, name) => scope.locator(`.has-panel:has(> .row-line > [aria-label="Remove ${name}"])`).first();
@@ -77,20 +79,19 @@ const request = (page, name = 'Hive') => page.locator('.pf-votes .pf-request', {
 let page;
 beforeEach(async () => (page = null));
 
-test('editing a game: each expansion with its picture and what it adds, one open at a time; and which are in your box', async () => {
+test('editing a game: each expansion with what it adds, one open at a time; which are in your box, and their pictures, are on your copy', async () => {
   await root([{ id: 'xr', name: 'Riverfolk' }, { id: 'xu', name: 'Underworld' }], { ada: ['Riverfolk', 'Underworld'] });
   page = await as(ada, '?db=test#mylibrary');
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
-  assert.deepEqual(await page.locator('.box-item summary small').allInnerTexts(), Array(2).fill('Tap for its picture and what it adds'));
+  assert.deepEqual(await page.locator('.box-item summary small').allInnerTexts(), Array(2).fill('Tap for what it adds'));
   await open(page, 'Riverfolk');
   // They were on the game's own list (from before it had expansions): typed here, they move.
   await add(page, 'Riverfolk', 'faction', 'riverfolk company', 'Lizard Cult');
   assert.deepEqual(await added(page, 'Riverfolk'), { Faction: ['Riverfolk Company', 'Lizard Cult'] });
   await box(page, 'Riverfolk').locator('[data-box-field="players"]').fill('6');
-  await box(page, 'Riverfolk').locator('[data-box-field="file"]').setInputFiles({ name: 'box.png', mimeType: 'image/png', buffer: PNG });
-  await box(page, 'Riverfolk').locator('summary .box-img').waitFor();
-  assert.equal(await flat(box(page, 'Riverfolk').locator('summary')), 'Riverfolk New: 2 factions · up to 6 players');
+  await page.keyboard.press('Tab');
+  assert.equal(await flat(box(page, 'Riverfolk').locator('summary')), 'Ri Riverfolk New: 2 factions · up to 6 players');
   // Another one folds the first; what comes with the first isn't offered here.
   await open(page, 'Underworld');
   assert.equal(await page.locator('.box-item[open]').count(), 1);
@@ -105,7 +106,6 @@ test('editing a game: each expansion with its picture and what it adds, one open
   // A third, not owned; and on the list of factions, whose is whose.
   await fillNew(page.locator('#exp-new'), 'Homeland');
   await page.keyboard.press('Enter');
-  await page.locator('#own-boxes .owner-opt', { hasText: 'Homeland' }).click();
   await page.click('#roles-section > summary');
   await page.click('#setup-section > summary');
   assert.deepEqual(await own(page), { Roles: ['Marquise de Cat', 'Eyrie', 'Lilypad Diaspora', 'Riverfolk: Riverfolk Company, Lizard Cult', 'Underworld: Underground Duchy, Corvid Conspiracy'], Map: ['Autumn', 'Marsh', 'Underworld: Lake'] });
@@ -122,7 +122,6 @@ test('editing a game: each expansion with its picture and what it adds, one open
   await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   const saved = await game();
-  assert.match((await pictures('g-root'))[`box:${saved.boxes[0].id}`], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
   assert.deepEqual(saved.boxes.map(({ id, ...b }) => b), [
     { name: 'Riverfolk', roles: ['Riverfolk Company', 'Lizards'], players: 6 },
     { name: 'Underworld', roles: ['Underground Duchy', 'Corvid Conspiracy'], setup: { Map: ['Lake'] } },
@@ -131,8 +130,26 @@ test('editing a game: each expansion with its picture and what it adds, one open
   assert.equal(saved.roles.at(-1), 'Corvid Conspiracy');
   // The card: the ones in her box, and for how many it is with them.
   assert.deepEqual(await card(page).locator('.box-row li > span:last-child').allInnerTexts(), ['Riverfolk', 'Underworld']);
-  assert.equal(await card(page).locator('.box-row .box-img').count(), 1);
   assert.equal(await card(page).locator('.chip').first().innerText(), '2–6 players');
+  // Her copy: Homeland too now, and a picture of the Riverfolk box.
+  await openCopy(page, 'g-root');
+  assert.deepEqual(await page.locator('#own-box-options input').evaluateAll((els) => els.map((el) => el.checked)), [true, true, false]);
+  await page.locator('#own-box-options .owner-opt', { hasText: 'Homeland' }).click();
+  await page.click('#copy-pictures summary');
+  await picture(page, 'Riverfolk').click();
+  await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
+  await picture(page, 'Riverfolk').locator('img').waitFor();
+  assert.equal(await overflow(page), 0);
+  await saveCopy(page);
+  assert.match((await pictures('g-root'))['box:xr'], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
+  assert.deepEqual(await game(), saved, 'nothing about the game itself');
+  assert.deepEqual(await card(page).locator('.box-row li > span:last-child').allInnerTexts(), ['Riverfolk', 'Underworld', 'Homeland']);
+  assert.equal(await card(page).locator('.box-row .box-img').count(), 1);
+  // And on the game's own page it's only shown.
+  await card(page).locator('[data-action="edit-game"]').click();
+  await page.click('#exp-section > summary');
+  assert.equal(await box(page, 'Riverfolk').locator('.box-thumb img').count(), 1);
+  assert.equal(await page.locator('#game-form input[type="file"]').count(), 0);
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 
@@ -156,7 +173,6 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await letGo();
   assert.deepEqual(await names(), ['Homeland', 'Riverfolk', 'Underworld']);
-  assert.deepEqual(await page.locator('#own-box-options .box-tick > span:last-child').allInnerTexts(), ['Homeland', 'Riverfolk', 'Underworld']);
   // With a mouse, letting go beside the grip; with the keyboard. None of it opens one; tapping the row does.
   await page.mouse.move(...Object.values(await at('Homeland')));
   await page.mouse.down();
@@ -234,7 +250,6 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   // A heading takes its own along.
   await drag(page.locator('.box-group[data-type="Hirelings"] .group-grip'), page.locator('.box-group[data-type="Decks"] h4'), -4);
   assert.deepEqual(Object.keys(await list()), ['Main', 'Hirelings', 'Decks']);
-  assert.deepEqual(await page.locator('#own-box-options .type-label').allTextContents(), ['Main', 'Hirelings', 'Decks']);
   assert.equal(await page.locator('.box-item[open]').count(), 0);
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
@@ -242,6 +257,9 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes, [...BOXES, { ...all[4], type: 'Hirelings' }, { ...all[5], type: 'Hirelings' }, { ...deck, type: 'Decks', setup: { Deck: ['Exiles & Partisans'] } }]);
   assert.deepEqual(await card(page).locator('.exp-line').evaluateAll((els) => els.map((el) => [el.querySelector('.exp-label').textContent, el.querySelectorAll('li').length])), [['Expansions', 3], ['Hirelings', 2], ['Decks', 1]]);
+  await openCopy(page, 'g-root');
+  assert.deepEqual(await page.locator('#own-box-options .type-label').allTextContents(), ['Main', 'Hirelings', 'Decks'], 'the same on her copy');
+  await page.click('#copy-page [data-action="close-form"]');
   assert.equal(await overflow(page), 0);
   // Recording: the hirelings to tick, under their heading; the deck is one to pick, and then says it all.
   await go(page, '#record');
@@ -703,6 +721,7 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   const save = async () => {
     await page.click('#game-save');
     await page.waitForSelector('#game-page', { state: 'hidden' });
+    await page.locator('#toast.show', { hasText: 'updated.' }).waitFor();
   };
   const type = async (...names) => {
     for (const name of names) {
@@ -762,6 +781,9 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   ]);
 
   // Recording: asked in everyone's row, below their faction and what goes with that.
+  await openCopy(page, 'g-root');
+  await page.locator('#own-box-options .owner-opt', { hasText: 'Invaders' }).click();
+  await saveCopy(page);
   await go(page, '#record');
   await page.selectOption('#record-game', 'g-root');
   await onlyAdaAndBen(page);
@@ -833,47 +855,58 @@ test('a choice for every player, in a game nothing like Root: added, recorded wi
   assert.deepEqual(page.errors, []);
 });
 
-test('pictures of factions and characters: a square in front of each name, to find, upload or paste one; it goes with the name', async () => {
+test('pictures of factions and characters: on your copy, to find, upload or paste one; in front of the names on the game’s page; one goes with the name', async () => {
   await vagabonds(['Homeland']);
   page = await as(ada, '?db=test#mylibrary');
+  page.setDefaultTimeout(5000);
+  await openCopy(page, 'g-root');
+  assert.equal(await page.locator('#pictures-what').textContent(), 'of expansions, factions, characters & captains');
+  await page.click('#copy-pictures summary');
+  const upload = async (name) => {
+    await picture(page, name).click();
+    await page.locator('#picture-options').waitFor();
+    await page.setInputFiles('#image-file', { name: 'face.png', mimeType: 'image/png', buffer: PNG });
+    await picture(page, name).locator('img').waitFor();
+    assert.equal(await page.locator('#picture-options').isVisible(), false);
+  };
+  const tiles = () => page.locator('#picture-tiles .tiles').evaluateAll((els) => els.map((el) => [el.previousElementSibling.textContent, [...el.querySelectorAll('.tile')].map((x) => x.lastElementChild.textContent)]));
+  // What her box has. The Thief is a character and, with Homeland, a captain: one picture.
+  const all = [['Expansions', ['Homeland']], ['Factions', ['Eyrie', 'Vagabond', 'Knaves']], ['Characters', ['Thief', 'Tinker']], ['Captains', ['Jailor', 'Cheat', 'Ronin']]];
+  assert.deepEqual(await tiles(), all);
+  for (const name of ['Eyrie', 'Thief', 'Ronin']) await upload(name);
+  assert.equal(await page.locator('#pictures-count').textContent(), ' · 3');
+  // Without Homeland there's nothing of it to have a picture of, but for what there's a picture of already.
+  await page.locator('#own-box-options .owner-opt', { hasText: 'Homeland' }).click();
+  assert.deepEqual(await tiles(), [['Factions', ['Eyrie', 'Vagabond']], ['Characters', ['Thief', 'Tinker']], ['Captains', ['Ronin']]]);
+  await page.locator('#own-box-options .owner-opt', { hasText: 'Homeland' }).click();
+  assert.deepEqual(await tiles(), all);
+  // Without one again.
+  await picture(page, 'Ronin').click();
+  assert.match(await page.locator('#image-credit').textContent(), /^Only you see it$/);
+  await page.click('[data-action="clear-image"]');
+  assert.equal(await picture(page, 'Ronin').locator('img').count(), 0);
+  assert.equal(await page.locator('#pictures-count').textContent(), ' · 2');
+  // Looked for with the game's name, right under the one you tapped; another one moves it there.
+  await picture(page, 'Cheat').click();
+  await page.click('[data-action="find-pictures"]');
+  assert.equal(await page.locator('#picture-query').inputValue(), 'Root Cheat');
+  assert.equal(await picture(page, 'Cheat').evaluate((el) => el.nextElementSibling.id), 'picture-options');
+  await picture(page, 'Jailor').click();
+  assert.deepEqual([await picture(page, 'Jailor').evaluate((el) => el.nextElementSibling.id), await page.locator('#picture-search').isVisible(), await picture(page, 'Cheat').getAttribute('aria-expanded')], ['picture-options', false, 'false']);
+  assert.equal(await overflow(page), 0);
+  await saveCopy(page);
+  assert.deepEqual(Object.keys(await pictures('g-root')), ['name:Eyrie', 'name:Thief']);
+  // On the game's page they're in front of the names, just to look at. Another name takes its picture along.
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#roles-section > summary');
-  const square = (scope, name) => page.locator(scope).locator(`.row-pic[aria-label="Picture of ${name}"]`);
-  const upload = async (square) => {
-    await square.click();
-    await page.waitForSelector('#pic-dialog[open]');
-    await page.locator('#pic-file').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: PNG });
-    await page.waitForSelector('#pic-dialog', { state: 'hidden' });
-  };
-  await upload(square('#role-list', 'Eyrie'));
-  assert.equal(await square('#role-list', 'Eyrie').locator('img').count(), 1);
-  assert.equal(await page.locator('#setup-list .row-pic').count(), 0, 'only for what a player picks');
-  // The Thief is a character and, on Homeland, a captain: one picture.
-  await page.locator('#roles-section .row-has').first().click();
-  await upload(square('#role-list', 'Thief').first());
-  await page.click('#exp-section > summary');
-  await open(page, 'Homeland');
-  await box(page, 'Homeland').locator('.row-has').click();
-  const inBox = (name) => square('.box-item[open]', name);
-  assert.deepEqual([await inBox('Thief').locator('img').count(), await inBox('Ronin').locator('img').count()], [1, 0]);
-  await upload(inBox('Ronin'));
-  assert.equal(await inBox('Ronin').locator('img').count(), 1);
-  assert.equal(await overflow(page), 0);
-  // Another name takes its picture along; and without one again.
+  const square = (name) => page.locator(`#role-list li[data-row]:has(> .row-line > [aria-label="Remove ${name}"]) > .row-line > .row-pic`);
+  assert.deepEqual([await square('Eyrie').locator('img').count(), await square('Vagabond').locator('img').count(), await square('Vagabond').textContent()], [1, 0, 'Va']);
+  assert.equal(await page.locator('#setup-list .row-pic, button.row-pic').count(), 0);
   await page.locator('#role-list input').first().fill('Eyrie Dynasties');
-  await box(page, 'Homeland').locator('.row-has').click(); // (you were at the Eyrie)
-  await inBox('Ronin').click();
-  assert.equal(await page.locator('#pic-title').textContent(), 'Ronin');
-  await page.click('[data-action="row-picture-clear"]');
-  assert.equal(await inBox('Ronin').locator('img').count(), 0);
-  // Looked for with the game's name; the search goes back to the game's own picture after.
-  await inBox('Cheat').click();
-  await page.click('[data-action="row-picture-find"]');
-  assert.equal(await page.locator('#pic-dialog #picture-query').inputValue(), 'Root Cheat');
-  await page.locator('#pic-dialog button[value="done"]').click();
-  await page.waitForSelector('#picture-home #picture-search', { state: 'attached' });
+  assert.equal(await overflow(page), 0);
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' });
+  await page.locator('#toast.show', { hasText: 'Root updated.' }).waitFor();
   const saved = await pictures('g-root');
   assert.deepEqual(Object.keys(saved), ['name:Eyrie Dynasties', 'name:Thief']);
   assert.match(saved['name:Thief'], /^data:image\/jpeg;base64,/);
@@ -1271,8 +1304,10 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await page.waitForSelector('#toast.show:has-text("Root updated.")');
   assert.deepEqual((await game()).boxes.map((b) => b.name), ['Riverfolk', 'Underworld', 'Homeland']);
   // A new name: a vote, and until then his copy has it under the old one.
+  await openCopy(page, 'g-root');
+  for (const name of ['Riverfolk', 'Homeland']) await page.locator('#own-box-options .owner-opt', { hasText: name }).click();
+  await saveCopy(page);
   await card(page).locator('[data-action="edit-game"]').click();
-  await page.locator('#own-boxes .owner-opt', { hasText: 'Riverfolk' }).click();
   await page.click('#exp-section > summary');
   await open(page, 'Riverfolk');
   await box(page, 'Riverfolk').locator('[data-box-field="name"]').fill('The Riverfolk');
@@ -1327,14 +1362,14 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   const setColour = await accent(page);
   assert.equal(await card(page).locator('.lib-thumb').innerText(), 'Ro');
   const asked = await finder(page);
-  await edit(page);
-  assert.match(await page.locator('#picture-label').innerText(), /only you see it/);
+  await openCopy(page, 'g-root');
   // What you can do with a picture is there once you tap it, and gone again with another one picked.
-  const options = page.locator('#image-controls');
-  const picture = page.getByRole('button', { name: 'Add a picture', exact: true });
-  assert.deepEqual([await options.isVisible(), await picture.getAttribute('aria-expanded')], [false, 'false']);
-  await picture.click();
-  assert.deepEqual([await picture.getAttribute('aria-expanded'), (await options.locator('.btn:visible').allInnerTexts()).join()], ['true', 'Find a picture,Take photo,Upload,Paste'], 'nothing to remove yet');
+  const options = page.locator('#picture-options');
+  const big = page.getByRole('button', { name: 'Add a picture', exact: true });
+  assert.deepEqual([await options.isVisible(), await big.getAttribute('aria-expanded')], [false, 'false']);
+  await big.click();
+  assert.deepEqual([await big.getAttribute('aria-expanded'), (await options.locator('.btn:visible').allInnerTexts()).join()], ['true', 'Find a picture,Take photo,Upload,Paste'], 'nothing to remove yet');
+  assert.equal(await page.locator('#image-credit').textContent(), 'Only you see it');
   await page.click('[data-action="find-pictures"]');
   await page.waitForSelector('.ps-item');
   assert.deepEqual(await page.locator('.ps-item').evaluateAll((all) => all.map((el) => el.title)), [
@@ -1344,33 +1379,25 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
   assert.equal(await overflow(page), 0);
   await page.locator('.ps-item').first().click();
   await page.waitForSelector('#image-preview img');
-  assert.match(await page.locator('#image-credit').textContent(), /by Kim K \(CC BY-SA 4\.0/);
   await options.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#picture-search').isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Change the picture', 'the keyboard goes on from there');
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('[data-action="clear-image"]').isVisible(), true);
+  assert.match(await page.locator('#image-credit').textContent(), /^Only you see it · .*by Kim K \(CC BY-SA 4\.0/);
   await page.keyboard.press('Enter');
   assert.equal(await options.isVisible(), false, 'tapped again: gone');
   // And one for Riverfolk, and for a faction.
-  await page.click('#exp-section > summary');
-  assert.equal(await page.locator('.thumb-btn').count(), 0, 'folded, tapping the picture opens the expansion');
-  await open(page, 'Riverfolk');
-  const find = box(page, 'Riverfolk').locator('[data-action="box-find"]');
-  assert.equal(await find.isVisible(), false);
-  await page.getByRole('button', { name: 'Add the picture of Riverfolk' }).click();
-  assert.equal(await box(page, 'Riverfolk').evaluate((el) => el.open), true, 'it stays open');
-  await find.click();
-  await page.locator('.box-search .ps-item').first().click();
-  await page.waitForFunction(() => document.querySelector('.box-item[open] .box-thumb img'));
-  assert.equal(await find.isVisible(), false);
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Change the picture of Riverfolk');
-  assert.equal(await overflow(page), 0);
-  await page.click('#roles-section > summary');
-  await page.locator('#role-list .row-pic[aria-label="Picture of Marquise de Cat"]').click();
-  await page.click('[data-action="row-picture-find"]');
-  await page.locator('#pic-dialog .ps-item').first().click();
-  await page.waitForSelector('#pic-dialog', { state: 'hidden' });
+  await page.click('#copy-pictures summary');
+  for (const name of ['Riverfolk', 'Marquise de Cat']) {
+    assert.equal(await options.isVisible(), false);
+    await page.getByRole('button', { name: `Add the picture of ${name}`, exact: true }).click();
+    await page.click('[data-action="find-pictures"]');
+    await page.locator('#picture-tiles .ps-item').first().click();
+    await picture(page, name).locator('img').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), `Change the picture of ${name}`);
+    assert.equal(await overflow(page), 0);
+  }
   // Then a photo of her own instead, all red: that's the card's colour too.
   const red = await page.evaluate(() => {
     const c = Object.assign(document.createElement('canvas'), { width: 200, height: 200 });
@@ -1379,9 +1406,10 @@ test('finding a picture: only free photos, with who made them; it’s on your ca
     x.fillRect(0, 0, 200, 200);
     return c.toDataURL('image/png').split(',')[1];
   });
+  await page.click('#image-preview');
   await page.setInputFiles('#image-file', { name: 'red.png', mimeType: 'image/png', buffer: Buffer.from(red, 'base64') });
   await page.waitForFunction(() => document.querySelector('#color-options .color-label').textContent === 'From the box');
-  await saveGame(page);
+  await saveCopy(page);
   assert.equal((await game()).image, null);
   assert.deepEqual(Object.keys(await pictures('g-root')), ['box:xr', 'game', 'name:Marquise de Cat']);
   await page.waitForFunction((was) => ![...document.querySelectorAll('.lib-card')].some((el) => el.style.getPropertyValue('--accent') === was && el.innerText.includes('Root')), setColour);
@@ -1407,19 +1435,20 @@ test('a game that isn’t yours has nowhere to put a picture; and no photos to r
   await db.value(ben.id, `select public.own_game('g-root')`);
   await db.value(ada.id, `select public.leave_copy('g-root')`);
   page = await as(ada, '?db=test#library');
-  await card(page).locator('[data-action="edit-game"], [data-action="suggest-change"]').first().click();
-  await page.waitForSelector('#game-page:not([hidden])');
+  // She looks after Cleo's copy, who hasn't joined: what's in the box, without pictures. And on the game's page, nothing to show.
+  await openCopy(page, 'g-root');
+  assert.equal(await page.locator('#copy-title').textContent(), 'Cleo’s copy of Root');
+  for (const sel of ['#image-preview', '#copy-pictures', '#picture-options']) assert.equal(await page.locator(sel).isVisible(), false, sel);
+  await page.click('#copy-page [data-action="close-form"]');
+  await edit(page);
   await page.click('#roles-section > summary');
   await page.click('#exp-section > summary');
-  await open(page, 'Riverfolk');
-  for (const sel of ['#picture-label', '#image-preview', '.thumb-btn', '[data-action="box-find"]', '#roles-section .row-pic', '#box-list .row-pic']) {
-    assert.equal(await page.locator(sel).first().isVisible(), false, sel);
-  }
+  assert.equal(await page.locator('.row-pic').count(), 0);
   assert.deepEqual(page.errors, []);
   await db.value(ada.id, `select public.own_game('g-root')`);
   page = await as(ada, '?db=test#mylibrary');
   await finder(page, { photos: false });
-  await edit(page);
+  await openCopy(page, 'g-root');
   await page.click('#image-preview');
   await page.click('[data-action="find-pictures"]');
   await page.waitForFunction(() => document.querySelector('#picture-status').textContent.startsWith('Couldn’t reach the photo search'));
@@ -1449,7 +1478,7 @@ test('a new name that goes to a vote: your picture is there before and after', a
   await edit(page);
   await page.click('#roles-section > summary');
   await page.click('#exp-section > summary');
-  assert.equal(await page.locator('#role-list .row-pic[aria-label="Picture of Eyrie Dynasties"] img').count(), 1);
+  assert.equal(await page.locator('#role-list li[data-row]:has(> .row-line > [aria-label="Remove Eyrie Dynasties"]) .row-pic img').count(), 1);
   assert.equal(await box(page, 'The Riverfolk').locator('.box-thumb img').count(), 1);
   assert.deepEqual(page.errors, []);
 });
@@ -1458,21 +1487,23 @@ test('a new game with a photo of your own, and taking it off again', async () =>
   page = await as(ada, '?db=test#mylibrary');
   await page.locator('[data-action="add-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
-  await page.fill('#game-form [name="name"]', 'Everdell');
+  await newGame(page, 'Everdell');
+  await page.click('#game-save');
+  await page.waitForSelector('#copy-page:not([hidden])');
+  await page.click('#image-preview');
   await page.setInputFiles('#image-file', { name: 'box.png', mimeType: 'image/png', buffer: PNG });
   await page.waitForSelector('#image-preview img');
-  await saveGame(page);
+  await saveCopy(page);
   const { id, image } = (await db.query(`select id, image from public.games where name = 'Everdell'`)).rows[0];
   assert.equal(image, null);
   assert.match((await pictures(id)).game, /^data:image\/jpeg;base64,/);
   const everdell = page.locator('.lib-card', { hasText: 'Everdell' });
   assert.equal(await everdell.locator('.lib-thumb img').count(), 1);
-  await everdell.locator('[data-action="edit-game"]').click();
-  await page.waitForSelector('#game-page:not([hidden])');
+  await openCopy(page, id);
   await page.click('#image-preview');
   await page.click('[data-action="clear-image"]');
-  assert.deepEqual([await page.locator('#image-controls').isVisible(), await page.locator('#image-preview').innerText()], [false, 'Add a picture']);
-  await saveGame(page);
+  assert.deepEqual([await page.locator('#picture-options').isVisible(), await page.locator('#image-preview').innerText()], [false, 'Add a picture']);
+  await saveCopy(page);
   assert.deepEqual(await pictures(id), {});
   assert.equal(await everdell.locator('.lib-thumb img').count(), 0);
   assert.deepEqual(page.errors, []);

@@ -133,7 +133,7 @@ Someone who signs in without an invite starts their own player (`start_player`: 
 
 ## Finding games
 
-A game someone has already added doesn't need typing in again ([migration](../supabase/migrations/20261231000006_find_games.sql)). As a new game's name is typed (2 letters or more), `search_games` looks through every board game on the site, including ones added by people you don't play with, and returns what each is (name, players, time, family, co-op, how many own it), at most 8, never who owns it or its notes. **Add to my library** (`own_game`) adds a copy of that same game for you, or for someone you look after: one Azul for everyone, so results and Game night find it under one name. Card games aren't in it: everyone signed in has those already, so the site looks through them itself, and **I know it** is the same `own_game`.
+A game someone has already added doesn't need typing in again ([migration](../supabase/migrations/20261231000006_find_games.sql)). As a new game's name is typed (2 letters or more), `search_games` looks through every board game on the site, including ones added by people you don't play with, and returns what each is (name, players, time, family, co-op, how many own it), at most 8, never who owns it or its notes. **I have it** (`own_game`) adds a copy of that same game for you, or for someone you look after, and opens that copy's page (you don't see a game's details, like its expansions, before it's in your library): one Azul for everyone, so results and Game night find it under one name. Card games aren't in it: everyone signed in has those already, so the site looks through them itself, and **I know it** is the same `own_game`.
 
 ## Requests about someone else's games
 
@@ -166,15 +166,16 @@ The migration moved the notes, expansions and colours of every board game to eac
 
 **Apply this migration before publishing the site that goes with it** (the nightly backup reads the new tables too). The site before it works on the new database (it shows no notes or expansions until it's updated); the new site on the old one shows none either, and can't save them.
 
-## The game's form
+## A game and a copy of it
 
-Adding a game (`#game`) and changing one (`#game/<id>`) is a page of its own, not a dialog: there's a lot to say about a game like Root.
+What a game is and how it's played (`games`) and what someone has of it (`copies`, `copy_owners`, `copy_pictures`) are two things in the database, and on the site each has a page: `#game/<id>` (or `#game` to add one) and `#copy/<id>`. Neither says or saves anything about the other. The one exception: an expansion you have that isn't on the game's list yet goes on it when you save your copy (adding takes no vote). Card games have no copy page: what a copy holds of one is how you play it, so that's on the game's page (see Card games, below).
 
-- **It's in `index.html`**, as `#game-page` beside `#view`. Every other page is drawn into `#view` again and again; this one is filled in once, when you come to it (`fillGameForm`), so what you've typed stays. `render` shows one of the two.
-- **Opening it** is `openGame(id, kind, owner, { suggest, facts })`. What it's for goes along in `formAsked`; opened by its address alone (a reload, Back), `showGameForm` works it out: a copy that's yours or that you look after, else what the game is, to edit or to suggest a change to.
-- **Leaving it:** saving and Cancel go back to the page you came from, as far down as you were (`leaveGameForm`; in its place in the browser's history, so Back doesn't open it again). Any other way out asks first when something was changed (`mayLeaveForm` compares `formNow` with how it opened).
+- **They're forms in `index.html`**, `#game-page` and `#copy-page` beside `#view`. Every other page is drawn into `#view` again and again; these are filled in once, when you come to them (`fillGameForm`, `fillCopy`), so what you've typed stays. `FORMS` has both, and `render` shows one of the three.
+- **Opening one** is `openGame(id, { kind, owner, suggest })` or `openCopy(id, { owner, fresh })`. What it's for goes along in `formAsked`; opened by its address alone (a reload, Back) it works that out. For the game: to change it, or when it isn't yours to suggest a change to it (`formMode`). For the copy (`copyOwner`): that of the library you're in, yours, or else another player's you look after; when there's none, `#copy/<id>` goes to `#game/<id>`. Without the database it's about everyone's copies.
+- **Leaving it:** saving and Cancel go back to the page you came from, as far down as you were (`leaveForm`; in its place in the browser's history, so Back doesn't open it again). Any other way out asks first when something was changed (`mayLeaveForm` compares it with how it opened).
+- **Adding a game** has two steps in the same form (`data-step`): `which` only asks its name and shows what's here already (`searchGamesAsTyped`), and `new` is the rest of it. Either way it ends on the copy's page (`gameAdded`), or back where you were recording a game.
 - **Meanwhile** live updates wait, as they do for a dialog (`refreshWhenFree`), and are loaded when you leave.
-- **A card for each part**, one below the other. With room for it (900px) what's in a card goes side by side, and the headings with something under them are open. On a phone they're folded and say what's there.
+- **A card for each part**, one below the other. With room for it (900px) the headings with something under them are open. On a phone they're folded and say what's there.
 
 ## Expansions
 
@@ -225,11 +226,12 @@ Box art and faction art belong to their publishers, so a picture you add stays w
 
 - **On your copy:** `copy_pictures` (`copy_id`, `what`, `image`, `credit`). `what` is `game` (the box), `box:<id>` (an expansion) or `name:<name>` (a faction, character or captain; one that's both has one). The row-level security policy lets only the owners of that copy read or write them: not the people you play with (who do see the copy's other details), and not the group's admin. Whoever runs the database can open any table, as always.
 - **The colour** (`gameColor` in `js/app.js`): the one picked for the copy, else worked out from your picture of the box (`learnBoxColors`, in the browser), else the game's set colour, which comes from its id and so is the same for everyone.
-- **What you see** (`pictureHTML`, `gameThumbHTML`): your picture, else the initials on that colour. Without a copy of your own there's nowhere to put a picture, and the form doesn't offer it (`setOwnPictures`).
+- **What you see** (`pictureHTML`, `gameThumbHTML`): your picture, else the initials on that colour. Without a copy of your own there's nowhere to put a picture: the page of a copy you look after has none (`data-pictures`).
+- **Changing them** is on your copy's page: the box on top, the rest under Pictures (`picturable`: of the expansions ticked there, and what players pick that comes with those or with the game itself). There's one panel with what you can do with a picture (`#picture-options`), which goes under the one you tapped (`showPictureOptions`). The game's page shows them in front of the names, and can't change them (`rowPicHTML`).
 - **In the site's document** your pictures are on the game, where the views look for them (`image`, `pictures`, `boxes[].image`): `documentFromRows` puts them there, `rowsFromDocument` and `splitFacts` leave them out, and `pictureChanges` says what to save.
 - **Saving** goes through `save_with_pictures`: the changes and the pictures together, or neither. Pictures aren't in the change log or in votes. A trigger on `games` (`games_no_pictures`) refuses one there, so a page from before this can't share one either.
 - **When a copy changes hands:** two copies that become one keep the pictures of both (`fold_copy`; for the same thing, those of the copy that stays). They go when the copy does.
-- **A new name:** saving one yourself takes your picture along. If it goes to a vote, yours is kept under both names. Someone else's picture stays under the old name, and they add it again.
+- **A new name:** saving one yourself takes your picture along (`picturesFollow`). If it goes to a vote, yours is kept under both names. Someone else's picture stays under the old name, and they add it again.
 - **Finding one** (`js/pictures.js`): photos from Wikimedia Commons and Openverse, only those free to use for anything, with who made them. `creditsHTML` names them at the bottom of the game's page.
 - **The pictures there were** went to the copy of whoever added them, as far as the change log said, else the admin's; the others are gone. They were taken out of the votes and the change log too (`pictures_to_copies`). Restoring a backup from before runs it again. The encrypted backups from before are still in the repository's history, pictures and all.
 

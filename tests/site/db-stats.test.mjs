@@ -164,20 +164,18 @@ test('a co-op game and its best score; many people: the five you play with most,
   assert.deepEqual(page.errors, []);
 });
 
-test('My stats: a button next to Edit on each game you’ve played, Remove in the corner; no switch', async () => {
+test('a game in your library: My copy, How it’s played, and My stats once you’ve played it; no switch', async () => {
   await db.query(`update public.games set family = 'Tiles' where id in ('g-azul', 'g-wing')`); // the narrowest cards: inside a family's
   const page = await as(ada, '?db=test#mylibrary');
   await page.waitForSelector('.lib-card');
   const card = (game) => page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: game }) });
   const buttons = (game) => card(game).locator('.lib-actions > *').allTextContents();
-  assert.deepEqual(await buttons('Azul'), ['Edit', 'My stats', 'Remove']);
-  assert.deepEqual(await buttons('Wingspan'), ['Edit', 'Remove'], 'not played yet');
+  assert.deepEqual(await buttons('Azul'), ['My copy', 'How it’s played', 'My stats']);
+  assert.deepEqual(await buttons('Wingspan'), ['My copy', 'How it’s played'], 'not played yet');
   assert.equal(await page.locator('#lib-stats, .pf-switch, .game-board, .role-stats').count(), 0, 'the rest is on the game’s page');
-  for (const game of ['Azul', 'Wingspan']) {
-    const [row, edit, remove] = await Promise.all(['.lib-actions', '[data-action="edit-game"]', '[data-action="remove-game"]'].map((sel) => card(game).locator(sel).boundingBox()));
-    assert.ok(Math.abs(remove.x + remove.width - (row.x + row.width)) < 1, `${game}: in the right corner`);
-    assert.equal(remove.y, edit.y, `${game}: on one line`);
-  }
+  await page.setViewportSize({ width: 360, height: 700 });
+  const tops = await card('Azul').locator('.lib-actions > *').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  assert.equal(new Set(tops).size, 1, 'on one line');
   assert.equal(await overflow(page), 0);
   await card('Azul').locator('.lib-actions a').click();
   await page.waitForSelector('.st-game');

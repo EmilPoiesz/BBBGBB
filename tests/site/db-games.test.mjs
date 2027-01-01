@@ -141,8 +141,8 @@ test('buttons follow the rules: a member edits only their own games and players 
   await go(admin, '#player/p-ben');
   assert.deepEqual(await actions(admin), ['Unlink login', 'Remove friend']);
   await go(admin, '#library');
-  await admin.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-game"]').click();
-  const benChip = admin.locator('#owner-options label.owner-opt', { hasText: 'Ben' }).locator('input');
+  await admin.locator('.lib-card', { hasText: 'Azul' }).locator('[data-action="edit-copy"]').click();
+  const benChip = admin.locator('#own-copy label.owner-opt', { hasText: 'Ben' }).locator('input');
   assert.equal(await benChip.isChecked(), true);
   assert.equal(await benChip.isDisabled(), true, 'Ben looks after his own library');
   assert.deepEqual([...page.errors, ...admin.errors], []);

@@ -127,7 +127,21 @@ export async function fillNew(input, text) {
   await input.fill(text);
 }
 
-/** The text of the last toast. */
+/** Adding a game that isn't on the site yet, from "Which game?": its name, and on to how it's played. */
+export async function newGame(page, name) {
+  await page.fill('#game-form [name="name"]', name);
+  await page.click('#game-found [data-action="new-game"]');
+}
+/** Your copy of a game (or that of whoever's library you're in), from its card. */
+export async function openCopy(page, game) {
+  await page.click(`[data-action="edit-copy"][data-id="${game}"]`);
+  await page.waitForSelector('#copy-page:not([hidden])');
+}
+export async function saveCopy(page) {
+  await page.click('#copy-save');
+  await page.waitForSelector('#copy-page', { state: 'hidden' });
+}
+
 /** "How it's played and won" in a game's form: tap one of the answers, by what it says. */
 export const answer = (page, text) => page.locator('#game-form .ask .owner-opt:visible', { hasText: text }).click();
 /** There: it's won on points ("Most points" or "Fewest points"). */
@@ -136,6 +150,7 @@ export async function wonOn(page, points) {
   await answer(page, points);
 }
 
+/** The text of the last toast. */
 export const toast = (page) => page.locator('#toast').textContent();
 
 /** Record a game, with a game chosen: who the form says played, in the open list or as the line it folds to. */

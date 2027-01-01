@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { startServer, launch, openPage, answer, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { startServer, launch, openPage, answer, go, newGame, openCopy, overflow, saveCopy, toast, recordGame } from '../helpers/site.mjs';
 import { FIXTURE } from '../helpers/database.mjs';
 import { computeStandings } from '../../js/scoring.js';
 
@@ -118,14 +118,25 @@ test('the library: copies, families and card games', async () => {
   // A family is one card, with a sub-card for each of its games.
   const family = page.locator('.fam-card', { has: page.locator('.fam-name', { hasText: 'Bohnanza' }) });
   assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne']);
+  // Everyone's copies, on their own page: who has it, and who shares one.
+  await openCopy(page, 'g-wing');
+  assert.equal(await page.locator('#copy-title').textContent(), 'Copies of Wingspan');
+  await page.locator('#owner-options label', { hasText: 'Ben' }).click();
+  await page.locator('[data-copy-owner="p-ben"]').selectOption({ label: 'Shares with Ada' });
+  await page.fill('#copy-form [name="notes"]', 'With the birds');
+  await saveCopy(page);
+  assert.equal(await toast(page), 'Wingspan updated.');
+  assert.deepEqual((await card('Wingspan').locator('.copy-list li > span:last-child').allTextContents()).sort(), ['Ada & Ben', 'Dev']);
+  assert.match(await card('Wingspan').innerText(), /With the birds/);
   await page.click('[data-action="add-game"]');
-  await page.fill('#game-form [name="name"]', 'Ladybohn');
+  await newGame(page, 'Ladybohn');
   assert.equal(await page.locator('#family-section').getAttribute('open'), null, 'the family starts folded');
   await page.click('#family-section summary');
   await page.fill('#game-form [name="family"]', 'bohnanza'); // joins Bohnanza, whatever the capitals
   assert.equal(await page.locator('#family-section .sum-count').textContent(), ' · bohnanza', 'its heading says what’s in it');
   await page.click('#game-form button[type="submit"]');
-  await page.waitForSelector('#game-page', { state: 'hidden' });
+  await page.click('#copy-cancel');
+  await page.waitForSelector('#copy-page', { state: 'hidden' });
   assert.equal(await page.locator('.fam-card').count(), 1, 'still one card for the family');
   assert.deepEqual(await family.locator('.lib-sub .lib-name').allTextContents(), ['Al Cabohne', 'Ladybohn']);
   assert.match(await family.locator('.fam-head').innerText(), /Family\s+2 games\s+1 play/);
