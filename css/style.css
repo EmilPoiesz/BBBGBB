@@ -634,7 +634,7 @@ body:has(> :is(#game-page, #copy-page):not([hidden])) .toast { bottom: 5rem; } /
 #game-form:has([name="against"][value="game"]:checked) .not-coop,
 #game-form:not(:has([name="against"][value="game"]:checked)) .coop-only,
 #game-form:not(:has([name="coopEnds"][value="scenarios"]:checked)) .scenario-line,
-#game-form:has([name="against"][value="teams"]:checked) .way-choice { display: none; }
+#game-form:has([name="against"][value="teams"]:checked) .joins-row { display: none; }
 .scenario-line { display: flex; gap: .4rem; margin-top: .15rem; } /* "66 Missions" */
 .scenario-line input:first-child { width: 7rem; }
 .scenario-line input:last-child { width: 11rem; min-width: 0; }

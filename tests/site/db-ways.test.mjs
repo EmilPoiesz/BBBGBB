@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fillNew, gamePage, go, overflow, playing, setupPick, skipSetup, wonOn } from '../helpers/site.mjs';
+import { answer, fillNew, gamePage, go, overflow, playing, setupPick, skipSetup, wonOn } from '../helpers/site.mjs';
 import { REPO } from '../helpers/database.mjs';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
 
@@ -854,5 +854,146 @@ test('any game: what one player can’t have both of is about each player; what 
   await tapPlace(page, 'Ben', 1);
   assert.deepEqual(await places(page), { Ada: 2, Ben: 1, Cleo: 2 });
   assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+/** In a game played in teams: a team's row, and the form of the game it's about. */
+const teamRow = (page, team) => page.locator(`.team-row[data-team="${team}"]`);
+const teamAsks = (page) => page.locator('.team-row').evaluateAll((rows) => Object.fromEntries(rows.map((el) => [el.dataset.team, el.querySelector('.aim-link').hidden ? '' : el.querySelector('.aim-link').textContent])));
+const editWing = async (page, fill) => {
+  await go(page, '#mylibrary');
+  await (await gamePage(page, 'g-wing')).locator('[data-action="edit-game"]').click();
+  await page.waitForSelector('#game-page:not([hidden])');
+  await fill();
+  await page.click('#game-save');
+  await page.waitForSelector('#game-page', { state: 'hidden' });
+};
+const wingSetup = async () => (await db.query(`select setup, sides from public.games where id = 'g-wing'`)).rows[0];
+
+test('in teams: points for both sides, and a way to win for each of its own; asked in the team’s row, shown, counted and edited', async () => {
+  const page = await open('?db=test#mylibrary');
+  await editWing(page, async () => {
+    await answer(page, 'In teams');
+    for (const team of ['Shadow', 'Free Peoples']) {
+      await fillNew(page.locator('#team-new'), team);
+      await page.keyboard.press('Enter');
+    }
+    await wonOn(page, 'Most points');
+    for (const [i, [way, team]] of [['Ring victory', 'Free Peoples'], ['Corruption', 'Shadow']].entries()) {
+      await fillNew(page.locator('#way-new'), way);
+      await page.keyboard.press('Enter');
+      const panel = await wayPanel(page, i);
+      assert.equal(await panel.locator('[data-action="way-joins"]').isVisible(), false, 'a team joins nobody');
+      await panel.locator('[data-action="row-restriction"]').click();
+      await panel.locator('.restriction-that').selectOption({ label: `${team} (team)` });
+      assert.deepEqual(await restrictions(panel), [`requires ${team} (team)`], 'whose it is, for a start');
+    }
+    // Looked at the other answers, and back: still there.
+    await answer(page, 'Everyone for themselves');
+    assert.doesNotMatch(await (await wayPanel(page, 0)).locator('.restriction-that').evaluate((el) => [...el.options].filter((x) => !x.selected).map((x) => x.textContent).join()), /team/);
+    await answer(page, 'In teams');
+    assert.equal(await overflow(page), 0);
+  });
+  const needs = (way, team) => entry('needs', [way, team], [way, 'Teams']);
+  assert.deepEqual(await wingSetup(), { sides: ['Shadow', 'Free Peoples'], setup: [{ label: 'Ring victory', options: [], win: {} }, { label: 'Corruption', options: [], win: {} }, needs('Ring victory', 'Free Peoples'), needs('Corruption', 'Shadow')] });
+
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Wingspan' });
+  await playing(page, ['Ada', 'Ben', 'Cleo']);
+  for (const [name, team] of [['Ada', 'Free Peoples'], ['Ben', 'Shadow'], ['Cleo', 'Free Peoples']]) await tapPlace(page, name, team);
+  assert.equal(await page.locator('#place-grid .aim-link:visible').count(), 0, 'it’s the team’s, not each player’s');
+  assert.deepEqual(await teamAsks(page), { Shadow: 'Not on points?', 'Free Peoples': 'Not on points?' });
+  await teamRow(page, 'Shadow').locator('.points-in').fill('6');
+  await teamRow(page, 'Free Peoples').locator('.points-in').fill('2');
+  assert.equal(await status(page), 'The win goes to Shadow: Ben!');
+  // One tap: what it was, and that they won.
+  await teamRow(page, 'Free Peoples').locator('.aim-link').click();
+  assert.equal(flat(await teamRow(page, 'Free Peoples').locator('.aim-slot').innerText()).toLowerCase(), 'ring victory', 'the only one of theirs');
+  assert.equal(await status(page), 'The win goes to Free Peoples: Ada & Cleo!');
+  assert.equal(await teamRow(page, 'Free Peoples').locator('.points-in').inputValue(), '2', 'their points stay');
+  await teamRow(page, 'Free Peoples').locator('.aim-link').click();
+  assert.equal(await status(page), 'The win goes to Shadow: Ben!', 'after all: by the points again');
+  // Or the other way round: who won, and it asks how.
+  await teamRow(page, 'Shadow').locator('.win-opt').click();
+  await teamRow(page, 'Free Peoples').locator('.win-opt').click();
+  assert.match(flat(await page.locator('#points-note').innerText()), /How did Free Peoples win\? Ring victory/i);
+  await page.locator('#points-note button', { hasText: 'Ring victory' }).click();
+  assert.equal(flat(await page.locator('#points-note').innerText()), '');
+  assert.equal(await overflow(page), 0);
+  await save(page);
+  const ring = { way: 'Ring victory' };
+  assert.deepEqual((await latest()).results, { Ada: [1, 2, ring], Ben: [2, 6, null], Cleo: [1, 2, ring] });
+
+  await go(page, '#stats/g-wing');
+  const table = page.locator('.role-stats', { hasText: 'By way to win' });
+  await table.locator('summary').click();
+  const before = await table.locator('tr').evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((c) => c.textContent).join(' ')));
+  assert.equal(before.at(-1), 'Ring victory 1 1', 'a team’s counts once');
+  await page.locator('.pf-games details summary').first().click();
+  assert.match(flat(await page.locator('.pf-games .team-list').first().innerText()), /Free Peoples .*Ada.* Cleo Ring victory · 2 points/);
+  // Editing: as it was. And then it was the Shadow, by its own.
+  await page.locator('.pf-game-more [data-action="edit-result"]').first().click();
+  await page.waitForSelector('#record-form');
+  assert.deepEqual([await status(page), await teamAsks(page)], ['The win goes to Free Peoples: Ada & Cleo!', { Shadow: 'Not on points?', 'Free Peoples': 'On points after all' }]);
+  await teamRow(page, 'Free Peoples').locator('.aim-link').click();
+  await teamRow(page, 'Shadow').locator('.aim-link').click();
+  await save(page);
+  assert.deepEqual((await latest()).results, { Ada: [2, 2, null], Ben: [1, 6, { way: 'Corruption' }], Cleo: [2, 2, null] });
+  // Another name for a team: its way to win goes along.
+  await editWing(page, () => page.locator('#team-list input').first().fill('The Shadow'));
+  assert.deepEqual((await wingSetup()).setup.at(-1), needs('Corruption', 'The Shadow'));
+  // Not in teams after all: then nothing about them is kept.
+  await editWing(page, () => answer(page, 'Everyone for themselves'));
+  assert.deepEqual((await wingSetup()).setup.map((c) => c.label), ['Ring victory', 'Corruption']);
+  assert.deepEqual([...page.errors, ...page.dialogs], []);
+});
+
+test('in teams, more than two: a way that excludes points comes last unless it worked; what a faction or a team requires', async () => {
+  const setup = [
+    { label: 'Dominance', options: [], win: {} },
+    { label: 'Coalition', options: [], win: { shares: true } },
+    noPoints('Dominance'),
+    entry('needs', ['Dominance', 'Wolves'], ['Dominance', '']),
+  ];
+  await db.query(`update public.games set team_size = 2, scores_points = true, roles = '{Wolves,Bears}', setup = $1 where id = 'g-wing'`, [JSON.stringify(setup)]);
+  const page = await open('?db=test#record');
+  await page.selectOption('#record-game', { label: 'Wingspan' });
+  await playing(page, ['Ada', 'Ben', 'Cleo', 'Dev']);
+  await page.locator('#team-count label', { hasText: '3' }).click();
+  for (const [name, team] of [['Ada', 'A'], ['Ben', 'B'], ['Cleo', 'C'], ['Dev', 'A']]) await tapPlace(page, name, team);
+  await faction(page, 'Ada', 'Bears');
+  await faction(page, 'Dev', 'Wolves');
+  await faction(page, 'Ben', 'Bears');
+  const chips = (team) => teamRow(page, team).locator('.aim-slot .owner-opt').allTextContents();
+  await teamRow(page, 'B').locator('.aim-link').click();
+  assert.match(flat(await teamRow(page, 'B').locator('.aim-slot').innerText()), /^coalition$/i, 'no Wolves in it, so only that, and with nobody');
+  await teamRow(page, 'B').locator('.aim-link').click();
+  await teamRow(page, 'A').locator('.aim-link').click();
+  assert.deepEqual(await chips('A'), ['Dominance', 'Coalition'], 'one of them is');
+  await teamRow(page, 'A').locator('.aim-slot .owner-opt', { hasText: 'Dominance' }).click();
+  assert.equal(await teamRow(page, 'A').locator('.points-in').isVisible(), false);
+  await teamRow(page, 'B').locator('.points-in').fill('10');
+  await teamRow(page, 'C').locator('.points-in').fill('20');
+  const teamPlaces = () => page.locator('.team-row').evaluateAll((rows) => rows.map((el) => Number(el.querySelector('.place-opt input:checked')?.value ?? 0)));
+  assert.deepEqual(await teamPlaces(), [3, 2, 1], 'last');
+  await teamRow(page, 'A').locator('label.place-opt').first().click();
+  assert.deepEqual(await teamPlaces(), [1, 3, 2], 'it worked');
+  assert.equal(await overflow(page), 0);
+  await save(page);
+  const dominance = { way: 'Dominance' };
+  assert.deepEqual((await latest()).results, { Ada: [1, null, dominance], Ben: [3, 10, null], Cleo: [2, 20, null], Dev: [1, null, dominance] });
+  // A faction that's only for one of the teams: saving asks.
+  await db.query(`update public.games set sides = '{Shadow,Free Peoples}', setup = $1 where id = 'g-wing'`, [JSON.stringify([entry('needs', ['Wolves', 'Shadow'], ['', 'Teams']), entry('apart', ['Bears', 'Shadow'], ['', 'Teams'])])]);
+  await page.reload();
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Wingspan' });
+  await playing(page, ['Ada', 'Ben']);
+  await tapPlace(page, 'Ada', 'Free Peoples');
+  await tapPlace(page, 'Ben', 'Shadow');
+  await faction(page, 'Ada', 'Wolves');
+  await faction(page, 'Ben', 'Bears');
+  await teamRow(page, 'Shadow').locator('.win-opt').click();
+  await save(page);
+  assert.equal(page.dialogs.at(-1), 'Ben is noted as Bears and is in Shadow, but those can’t go together.\nAda is noted as Wolves, but isn’t in Shadow.\n\nSave it anyway?');
   assert.deepEqual(page.errors, []);
 });

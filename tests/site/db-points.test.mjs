@@ -364,7 +364,7 @@ test('how it’s played and won: only what applies is there; the rest stays as i
     assert.deepEqual(await chosen(), ['Everyone for themselves', 'Winners and losers']);
     await answer(page, 'In teams');
     assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'How it ends', 'Ways to win']);
-    assert.equal(await page.locator('#way-list > .add-row').isVisible(), false, 'a team wins on points, or as it does');
+    assert.equal(await page.locator('#way-list > .add-row').isVisible(), true, 'a team can win another way as well');
     await answer(page, 'Cooperative');
     assert.deepEqual([await asked(), await chosen()], [['Who plays against whom', 'How it ends'], ['Cooperative', 'Won or lost']]);
     await answer(page, 'Everyone for themselves');
