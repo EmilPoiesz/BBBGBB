@@ -529,7 +529,8 @@ legend { padding: 0 .4rem; }
 .fav-btn.on svg { fill: var(--red); }
 .fav-theirs { cursor: default; }
 .fav-theirs:hover svg { transform: none; }
-.lib-card:has(.fav-btn) .lib-name { padding-right: 2.2rem; } /* room for the heart beside the name; the lines below get the full width */
+/* Room for the heart beside the first line: the name, or what's there on a page that has the name already (not under a wide picture) */
+.lib-card:has(.fav-btn) .lib-name, .lib-card:not(.wide-pic):has(.fav-btn) .lib-info > :first-child { padding-right: 2.2rem; }
 /* In the list: one for each game or family, all as high, to tap */
 .lib-entry { color: inherit; text-decoration: none; }
 .lib-entry:hover { background: var(--paper-2); }

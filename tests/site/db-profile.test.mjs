@@ -155,6 +155,19 @@ test('favorites: the heart fills, favorites sort first, and your page lists them
   const heart = async (id) => (await gamePage(page, id)).locator('.fav-btn');
   assert.deepEqual(await page.locator('.lib-card .lib-name').allTextContents(), ['Azul', 'Wingspan'], 'no favorites yet: most played first');
   assert.equal(await (await heart('g-wing')).getAttribute('aria-pressed'), 'false');
+  // Beside what's on the first line there, not over it; also on a narrow phone.
+  for (const width of [320, 345, 390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const over = await page.locator('.lib-card').evaluate((card) => {
+      const h = card.querySelector('.fav-btn svg').getBoundingClientRect();
+      return [...card.querySelectorAll('.chip, .lib-info .avatar, .lib-info li')].filter((el) => {
+        const b = el.getBoundingClientRect();
+        return b.right > h.left && b.left < h.right && b.bottom > h.top && b.top < h.bottom;
+      }).map((el) => el.textContent.trim());
+    });
+    assert.deepEqual([over, await overflow(page)], [[], 0], `${width} wide`);
+  }
+  await page.setViewportSize({ width: 345, height: 700 });
   await (await heart('g-wing')).click();
   await page.waitForTimeout(300);
   assert.equal(await (await heart('g-wing')).getAttribute('aria-pressed'), 'true');
