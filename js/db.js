@@ -111,7 +111,7 @@ function failure(error, doing) {
       'denied'
     );
   }
-  if (error?.message === 'Failed to fetch' || /network/i.test(error?.message ?? '')) {
+  if (/Failed to fetch|Load failed|network/i.test(error?.message ?? '')) {
     return new DbError(`Couldn’t reach the database to ${doing}. Check your connection and try again.`);
   }
   return new DbError(`Couldn’t ${doing}: ${error?.message ?? 'unknown error'}`);

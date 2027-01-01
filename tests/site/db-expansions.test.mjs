@@ -255,7 +255,7 @@ test('types: decks, hirelings… under their own heading, set by a tap or by dra
   assert.deepEqual(await page.locator('[data-role="expansion"]').evaluateAll((els) => els.map((el) => el.value)), ['Riverfolk Hirelings', 'Marauder Hirelings']);
   assert.deepEqual(await page.locator('.setup-step .box-tick > span:last-child').allInnerTexts(), ['Riverfolk', 'Marauder'], 'the heading says the rest');
   await page.locator('.setup-step .box-tick', { hasText: 'Marauder' }).click();
-  await page.click('[data-action="setup-next"]:text-is("Done")');
+  await page.click('[data-action="setup-next"]:text-is("Next")');
   assert.deepEqual((await setupSaid(page)).at(-1), 'Expansions: Marauder Hirelings');
   assert.equal(await page.locator('#boxes-needed').textContent(), 'Played with Underworld.');
   await pickPlace(page, 'Ada', 1);
@@ -434,7 +434,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   await playing(page, ['Ada', 'Ben', 'Cleo']); // Cleo was there too; no, she wasn't
   await onlyAdaAndBen(page);
   assert.equal((await setupAsked(page))[0], 'Hirelings', 'still there');
-  assert.equal(await next.textContent(), 'Done');
+  assert.equal(await next.textContent(), 'Next');
   await next.click();
   assert.deepEqual([await setupAsked(page), await setupSaid(page)], [[], ['Map: not noted', 'Landmarks: none', 'Hirelings: Flame Bearers, Popular Bnad']]);
   await pickPlace(page, 'Ada', 1);

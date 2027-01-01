@@ -1586,6 +1586,7 @@ summary.pl-line::-webkit-details-marker { display: none; }
 .pf-facts .game-choices { margin-top: 0; }
 .pf-game-more .notes { margin-top: .7rem; }
 .pf-game-actions { display: flex; justify-content: flex-end; gap: .35rem; padding-top: .7rem; }
+.pf-to-stats { margin-right: auto; } /* somewhere to go, apart from what changes the game */
 .pf-together { font-weight: 700; font-size: .9rem; }
 /* Not joined yet: a row per player (tap for their page) with Invite beside it */
 .pf-notjoined { margin-top: .2rem; text-decoration: none; }

@@ -50,7 +50,7 @@ test('a tournament’s page: its games, players and what you may do; old Leaderb
   assert.deepEqual(page.errors, []);
 });
 
-test('recording: saved as Ada’s, logged, and a second identical one is questioned', async () => {
+test('recording: saved as Ada’s, logged, and the same game again right after is just another one', async () => {
   const page = await as(ada);
   const before = await playCount('g-root');
   await recordGame(page, { tournament: 'Weekend', game: 'Root', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });
@@ -60,11 +60,43 @@ test('recording: saved as Ada’s, logged, and a second identical one is questio
   assert.equal(mine.mine, true);
   assert.match((await db.query('select summary from public.changes order by id desc limit 1')).rows[0].summary, /^Record Root .* Cleo wins$/);
 
-  page.answer = false; // "Record it again anyway?" → no
   await recordGame(page, { tournament: 'Weekend', game: 'Root', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });
-  assert.match(page.dialogs.at(-1), /You recorded Root with the same players \d+ minutes? ago\. Record it again anyway\?/);
-  assert.equal(await playCount('g-root'), before + 1);
-  assert.deepEqual(page.errors, []);
+  assert.match(await toast(page), /Saved! Cleo wins Root/);
+  assert.equal(await playCount('g-root'), before + 2);
+  const latest = page.locator('.tp-game', { hasText: 'Root' }).first();
+  await latest.locator(':scope > details > summary').click();
+  assert.deepEqual(await latest.locator('.pf-game-actions > *').allTextContents(), ['Edit', 'Delete'], 'no My stats: Ada didn’t play');
+  assert.deepEqual([page.dialogs, page.errors], [[], []], 'nothing asked');
+});
+
+test('a save whose answer got lost: saving it again is the same game, with what you changed since, not a second one', async () => {
+  const page = await as(ada, '?db=test#record');
+  const before = await playCount('g-azul');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  await playing(page, ['Ada', 'Ben']);
+  const place = (name, n) => page.locator('#place-grid .place-row', { hasText: name }).locator(`label.place-opt:has(input[value="${n}"])`).click();
+  await place('Ada', 1);
+  await place('Ben', 2);
+  await page.route('**/rest/v1/rpc/load_all', (route) => route.abort(), { times: 1 }); // saved, but the phone doesn't hear back
+  await page.click('#record-form button[type=submit]');
+  await page.waitForSelector('#toast.show.error');
+  assert.match(await toast(page), /Check your connection and try again/);
+  assert.equal(await playCount('g-azul'), before + 1);
+  await page.fill('#record-form textarea', 'On the train');
+  await page.click('#record-form button[type=submit]');
+  await page.waitForFunction(() => !location.hash.startsWith('#record'));
+  assert.match(await toast(page), /Saved! Ada wins Azul/);
+  assert.equal(await playCount('g-azul'), before + 1);
+  assert.equal((await db.query(`select notes from public.plays where game_id = 'g-azul' order by created_at desc limit 1`)).rows[0].notes, 'On the train');
+  // The next one is a game of its own.
+  await go(page, '#record');
+  await page.selectOption('#record-game', { label: 'Azul' });
+  await place('Ada', 2);
+  await place('Ben', 1);
+  await page.click('#record-form button[type=submit]');
+  await page.waitForFunction(() => !location.hash.startsWith('#record'));
+  assert.equal(await playCount('g-azul'), before + 2);
+  assert.deepEqual(page.dialogs, []);
 });
 
 test('editing in History, and a stale edit refused', async () => {
@@ -96,7 +128,7 @@ test('editing in History, and a stale edit refused', async () => {
 test('buttons follow the rules: a member edits only their own games and players without a login', async () => {
   const page = await as(ben);
   await go(page, '#tournament/t-weekend');
-  assert.equal(await page.locator('.tp-game .pf-game-actions').count(), 0, 'imported games are for admins');
+  assert.equal(await page.locator('.tp-game .pf-game-actions button').count(), 0, 'imported games are for admins');
   const actions = (p) => p.locator('.pf-actions button').allTextContents();
   await go(page, '#player/p-ada');
   assert.deepEqual(await actions(page), ['Remove friend'], 'Ada has joined: hers to change; he may only take her off his lists');
@@ -161,6 +193,7 @@ test('a new game: which game, then who played (or someone new), then how it ende
   await page.waitForSelector('.who-opt:has-text("Gus")');
   assert.deepEqual((await whoPlayed(page)).sort(), ['Ada', 'Ben', 'Cleo', 'Gus']);
   assert.equal(await overflow(page), 0);
+  assert.equal(await done.textContent(), 'Next', 'there’s more to come');
   await done.click();
   assert.deepEqual([await whoPlayed(page), await cells()], [['Ada', 'Ben', 'Cleo', 'Gus'], ['Ada', 'Ben', 'Cleo', 'Gus']]);
   assert.equal(await overflow(page), 0);

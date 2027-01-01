@@ -40,8 +40,8 @@ const state = {
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
   tournamentAll: false, // a tournament's page lists every game, not just the latest
-  hash: '',             // the address the page is at (route keeps it), so the next page knows where you came from
-  backFrom: null,       // where a tournament's or a friend's page goes back to: { hash, label }, or null for your page
+  hash: null,           // the address the page is at (route keeps it), so the next page knows where you came from; null: no page yet
+  backFrom: null,       // where a tournament's, a friend's or a game's statistics page goes back to: { hash, label, y }, or null for the usual one
   addingTo: null,       // the tournament or league whose + Add player is open
   whenOpen: false,      // Record a game: the line with the date and what it counts for is unfolded
   rankView: {},         // tournament id → the ranking you picked to look at its leaderboard (this visit only)
@@ -1422,19 +1422,21 @@ function renderFriend(root) {
 /** Every game you've played, newest first, with Edit and Delete where you're allowed. */
 /** A game of yours in a list. One you may change (you recorded it, or you're an admin) opens on a tap, to show
  * Edit and Delete. */
-/** One of your games in My games history: your place, the game, when and what for. Tap it for everything about it. */
+/** One of your games in My games history: your place, the game, when and what for. Tap it for everything about it. named: not on
+ * that game's own statistics page, where its name and the way there would say nothing. */
 function myGameHTML(g, personId, { named = true } = {}) {
   const inner = profileGameHTML(g, personId, { named }).replace(/^<li[^>]*>/, '').replace(/<\/li>$/, '');
   return `<li class="pf-game pf-expandable${canEditPlay(g) ? ' pf-editable' : ''}" ${accentOf(g.gameId)}><details>
     <summary>${inner}<span class="pf-more" aria-hidden="true">›</span></summary>
-    ${gameDetailsHTML(g)}
+    ${gameDetailsHTML(g, { stats: named })}
   </details></li>`;
 }
 
 /** Everything about a game, opened from My games history: everyone's place, when it was played
  * (tap that for who recorded it and every edit since), the tournaments it counted for, if any (`on`: the page it's on, which
- * goes without saying), the setup, the notes, and Edit and Delete for those who may. */
-function gameDetailsHTML(game, { tag = () => '', extra = '', on = null } = {}) {
+ * goes without saying), the setup, the notes, your statistics for that game if you played it (`stats`: not on their own page), and
+ * Edit and Delete for those who may. */
+function gameDetailsHTML(game, { tag = () => '', extra = '', on = null, stats = true } = {}) {
   const counted = (game.tournaments ?? [])
     .map(tournamentById)
     .filter((t) => t && pageOf(t.id) !== on)
@@ -1449,17 +1451,19 @@ function gameDetailsHTML(game, { tag = () => '', extra = '', on = null } = {}) {
     counted.length ? fact('For', joinNames(counted)) : '',
     choices ? fact(scenario || setupChips(game.setup) ? 'Setup' : 'Expansions', `<span class="game-choices">${choices}</span>`) : '',
   ].join('');
+  const buttons = [
+    stats && gamePlayers(game).includes(myPerson()) ? `<a class="btn small ghost pf-to-stats" href="#stats/${encodeURIComponent(game.gameId)}">My stats</a>` : '',
+    canEditPlay(game)
+      ? `<button class="btn small ghost" data-action="edit-result" data-id="${esc(game.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button>`
+      : '',
+  ].join('');
   return `<div class="pf-game-more">
       ${resultListHTML(game, { tag })}
       ${playedHTML(game)}
       ${facts ? `<dl class="pf-facts">${facts}</dl>` : ''}
       ${game.notes ? `<p class="notes">“${esc(game.notes)}”</p>` : ''}
       ${extra}
-      ${
-        canEditPlay(game)
-          ? `<div class="pf-game-actions"><button class="btn small ghost" data-action="edit-result" data-id="${esc(game.id)}">Edit</button><button class="btn small ghost danger" data-action="delete-result" data-id="${esc(game.id)}">Delete</button></div>`
-          : ''
-      }
+      ${buttons ? `<div class="pf-game-actions">${buttons}</div>` : ''}
     </div>`;
 }
 
@@ -2449,6 +2453,8 @@ function standingsHTML(rows, since, ranking = 'avg') {
    ========================================================================= */
 function newDraft(previous) {
   return {
+    id: null, // the game's, once it's been sent to be saved
+    tried: false, // that went wrong: no answer, or refused
     date: null, // when it was played; null = today
     gameId: '',
     tournaments: [], // what it counts for: nothing, unless you say so (or record it from a tournament's page)
@@ -3263,7 +3269,7 @@ function renderWho() {
       </div>
       <ul class="find-results" id="add-player-found" aria-live="polite"></ul>
       <p class="who-note" aria-live="polite">${esc(says)}</p>
-      ${few || over?.stuck ? '' : '<button type="button" class="btn primary" data-action="who-done">Done</button>'}
+      ${few || over?.stuck ? '' : '<button type="button" class="btn primary" data-action="who-done">Next</button>'}
     </div>
   </fieldset>`;
   if (state.mode === 'db') bindFind($('#add-player-name'), $('#add-player-found'), { pick: true });
@@ -3786,7 +3792,7 @@ function renderSetupPicker() {
           .map((o) => `<button type="button" class="owner-opt" data-action="setup-pick" data-label="${esc(now.label)}" data-id="${esc(o)}" aria-pressed="${picked.includes(o)}">${esc(o)}</button>`)
           .join('');
   const what = now?.plain ? 'Expansions played with' : now?.label;
-  const next = !now ? '' : now.several ? (picked.length ? 'Done' : 'None') : picked.length ? 'Don’t note it' : 'Skip';
+  const next = !now ? '' : now.several ? (picked.length ? 'Next' : 'None') : picked.length ? 'Don’t note it' : 'Skip';
   const toGo = choices.filter((c) => !draft.setupDone.includes(c.label)).length; // with more to come, one tap past them all
   box.innerHTML = choices.length
     ? `<fieldset class="plain setup-pick">
@@ -3813,7 +3819,7 @@ function setupGoOn(label, open = false) {
 /** The button that goes on, below something with more than one to tick. */
 function setupNextSays(ticked) {
   const el = $('[data-action="setup-next"]');
-  el.textContent = ticked ? 'Done' : 'None';
+  el.textContent = ticked ? 'Next' : 'None';
   el.className = `btn small ${ticked ? 'primary' : 'ghost'}`;
 }
 
@@ -4000,7 +4006,7 @@ async function saveRecord() {
   const coop = draftIsCoop();
   const turns = draftTurnOrder();
   const record = {
-    id: editing?.id ?? store.newId('r'),
+    id: editing?.id ?? (draft.id ??= store.newId('r')),
     date: draftDate(),
     gameId: draft.gameId,
     tournaments,
@@ -4056,47 +4062,24 @@ async function saveRecord() {
     location.hash = back;
     return;
   }
-  if (state.mode === 'db') {
-    const twin = await recentTwin(record);
-    if (twin && !confirm(twin)) return;
-  }
+  // The last try went wrong, but it may have got through with only the answer lost: then it's that game, not a second one.
+  if (draft.tried && state.mode === 'db' && !state.saving) await refreshFromDatabase().catch(() => {});
   const saved = await persist(`Record ${name}${withExp} on ${record.date}${forWhat ? ` for ${forWhat}` : ''}: ${outcome}`, (data) => {
-    data.games.push(record);
-    if (groupPlan) assignGroup(data, record.gameId, record, groupPlan);
+    const there = data.games.findIndex((g) => g.id === record.id);
+    if (there >= 0) data.games[there] = record;
+    else data.games.push(record);
+    if (groupPlan && there < 0) assignGroup(data, record.gameId, record, groupPlan);
   });
-  if (!saved) return;
+  if (!saved) {
+    draft.tried = true;
+    return;
+  }
   toast(coop ? `Saved! ${name}: ${lowerFirst(coopOutcome(record))}.` : `Saved! ${winLine(record)} ${name}.`);
   draft = newDraft(draft);
   // Show the tournament this game counted for (a tournament before a season), or your page for a game for none.
   state.board = tournaments.find((id) => !isSeason(tournamentById(id))) ?? (tournaments.includes(state.board) ? state.board : tournaments[0]);
   if (state.mode !== 'db') location.hash = '#leaderboard';
   else location.hash = state.board ? `#tournament/${encodeURIComponent(pageOf(state.board))}` : '#home';
-}
-
-/**
- * Shared database: has someone just recorded this same game (same game, day and players, in the last few hours)?
- * Then say who and when, so the same game isn't saved twice. Loads the latest first, so it sees other phones' saves.
- */
-async function recentTwin(record) {
-  try {
-    await refreshFromDatabase();
-  } catch {
-    return null; // can't check now; saving will report the connection problem
-  }
-  const { plays, results, me } = state.db.rows;
-  const players = gamePlayers(record).sort().join();
-  const twin = plays.find(
-    (p) =>
-      p.game_id === record.gameId &&
-      p.date === record.date &&
-      Date.now() - Date.parse(p.created_at) < 3 * 3600e3 &&
-      results.filter((r) => r.play_id === p.id).map((r) => r.person_id).sort().join() === players
-  );
-  if (!twin) return null;
-  const minutes = Math.max(1, Math.round((Date.now() - Date.parse(twin.created_at)) / 60000));
-  const ago = minutes < 90 ? plural(minutes, 'minute') : plural(Math.round(minutes / 60), 'hour');
-  const who = twin.recorded_by_person === me.person ? 'You' : twin.recorded_by_person ? playerName(twin.recorded_by_person) : 'Someone';
-  return `${who} recorded ${gameName(record.gameId)} with the same players ${ago} ago. Record it again anyway?`;
 }
 
 /** Open a game from History in the record form, filled in as it was recorded. */
@@ -9256,13 +9239,17 @@ function route() {
   state.hash = location.hash;
   // Back links go where you came from: a tournament opened from a friend's page goes back there (also after moving
   // between a league and its seasons); a friend opened from Not joined yet goes back to it. Otherwise, your page.
+  const leaving = state.backFrom;
   if (state.view === 'tournament' && from.view !== 'tournament') {
     state.backFrom = from.view === 'player' && playerById(from.param) ? { hash: from.hash, label: `${playerName(from.param)}’s page` } : null;
   } else if (state.view === 'player' && from.view !== 'player') {
     state.backFrom = from.view === 'notjoined' ? { hash: '#notjoined', label: 'Not joined yet' } : null;
   } else if (state.view === 'stats' && state.viewParam) {
-    // A game's statistics, opened from its card in your library: back there. Else My statistics.
-    if (from.view !== 'stats' || from.param !== state.viewParam) state.backFrom = from.view === 'mylibrary' ? { hash: '#mylibrary', label: 'My games library' } : null;
+    // A game's statistics, opened from its card in your library or from a game you played (in your history, on a friend's or a
+    // tournament's page): back there. Else My statistics.
+    const there = from.hash !== null && from.hash !== state.hash && ['mylibrary', 'mygames', 'home', 'player', 'tournament'].includes(from.view);
+    const label = from.view === 'home' ? 'Your page' : from.view === 'player' ? `${playerName(from.param)}’s page` : from.title;
+    if (from.view !== 'stats' || from.param !== state.viewParam) state.backFrom = there ? { hash: from.hash || '#home', label, y: from.y } : null;
   } else if (state.view !== 'tournament' && state.view !== 'player') {
     state.backFrom = null;
   }
@@ -9288,7 +9275,9 @@ function route() {
   else $('.brand').removeAttribute('aria-current');
   render();
   if (state.view === 'game') showGameForm(state.viewParam);
-  window.scrollTo(0, from.view === 'game' && (state.hash || '#home') === formFrom.hash ? formFrom.y : 0); // back from the form: where you were
+  // Back from the form, or from a game's statistics: where you were.
+  const was = from.view === 'game' ? formFrom : from.view === 'stats' ? leaving : null;
+  window.scrollTo(0, was && (state.hash || '#home') === was.hash ? (was.y ?? 0) : 0);
 }
 
 document.addEventListener('click', async (e) => {

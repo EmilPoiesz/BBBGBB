@@ -105,6 +105,32 @@ test('a game’s own statistics: from the list and from your library, back where
   await page.click('.back-link');
   await page.waitForSelector('.lib-card');
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
+  // From a game you played, wherever it's listed: My stats, in the corner across from Edit and Delete, and back to where you were.
+  assert.equal(await page.locator('.pf-to-stats').count(), 0);
+  for (const [at, list, label, buttons] of [
+    ['#mygames', '.pf-game', 'My games history', ['My stats', 'Edit', 'Delete']],
+    ['#home', '.pf-game', 'Your page', ['My stats', 'Edit', 'Delete']],
+    ['#player/p-dev', '.pf-game', 'Dev’s page', ['My stats', 'Edit', 'Delete']],
+    ['#tournament/s-season', '.tp-game', 'Season', ['My stats', 'Edit', 'Delete']],
+  ]) {
+    await go(page, at);
+    const game = page.locator(list, { hasText: 'Azul' }).last();
+    await game.locator(':scope > details > summary').click();
+    assert.deepEqual(await game.locator('.pf-game-actions > *').allTextContents(), buttons, at);
+    await game.locator('.pf-to-stats').scrollIntoViewIfNeeded();
+    const y = await page.evaluate(() => scrollY);
+    await game.locator('.pf-to-stats').click();
+    await page.waitForSelector('.st-game');
+    assert.equal(await page.evaluate(() => `${location.hash} ${scrollY}`), '#stats/g-azul 0');
+    assert.equal(await page.locator('.back-link:visible').textContent(), `‹ ${label}`);
+    await page.locator('.pf-game summary').first().click();
+    assert.equal(await page.locator('.pf-to-stats').count(), 0, 'you’re there');
+    await page.click('.back-link');
+    await page.waitForSelector('.st-game', { state: 'detached' });
+    assert.equal(await page.evaluate(() => location.hash), at);
+    const most = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+    assert.ok(Math.abs((await page.evaluate(() => scrollY)) - Math.min(y, most)) < 2, `${at}: as far down as it was`);
+  }
   // Missions: completed, not won or lost. A game you haven't played, and one that isn't there.
   await go(page, '#stats/g-bomb');
   assert.deepEqual(await tiles(page), ['PLAYED 1 last on 21 Dec 2026', 'MISSIONS COMPLETED 3 of 66']);

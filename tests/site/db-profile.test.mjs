@@ -711,7 +711,7 @@ test('a game in My games history opens to everything about it: everyone’s plac
   const his = bens.locator('.pf-game', { hasText: 'Azul' }).first();
   await his.locator('summary').first().click();
   assert.ok((await his.locator('.result-list li').count()) >= 2);
-  assert.equal(await his.locator('.pf-game-actions').count(), 0);
+  assert.deepEqual(await his.locator('.pf-game-actions > *').allTextContents(), ['My stats']);
   assert.equal(await overflow(page), 0);
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });
