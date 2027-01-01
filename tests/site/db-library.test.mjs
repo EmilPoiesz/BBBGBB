@@ -119,53 +119,67 @@ test('its page: an address of its own, and back to where you were in the list', 
   assert.deepEqual(page.errors, []);
 });
 
-test('its expansions: the ones you have in colour, the others to tap: what it adds, I have it, My copy; for everyone who shares it', async () => {
+test('its expansions: a row for each you have; the others there are behind + Add an expansion, a + on each; for everyone who shares it', async () => {
   await add('g-wr', 'War of the Ring', { boxes: RING, expansions: ['Warriors'] });
   const page = await open('?db=test#mylibrary/g-wr');
   const before = await game('g-wr');
-  assert.deepEqual(await boxesThere(page), { Expansions: ['+ Lords', 'Warriors'], Extras: ['+ Bag of Dice'] });
   const players = () => page.locator('.lib-card .chip').first().innerText();
-  assert.equal(await players(), '2–4 players');
-  const tile = (name) => page.locator(`.tile[aria-label^="${name}"]`);
+  const row = (name) => page.locator(`.exp-tap[aria-label^="${name}"]`);
   const panel = page.locator('#box-panel');
-  await tile('Lords').click();
-  assert.deepEqual((await panel.innerText()).split('\n').filter(Boolean), ['Lords', '1 faction, 2 maps · up to 6 players', 'I have it', 'What it adds']);
-  assert.equal(await tile('Lords').getAttribute('aria-expanded'), 'true');
-  // It's under the row it's in, and the others stay where they are.
-  const [l, w, p] = await Promise.all([tile('Lords').boundingBox(), tile('Warriors').boundingBox(), panel.boundingBox()]);
-  assert.ok(l.y === w.y && p.y >= l.y + l.height - 1, 'beside each other, the panel below');
+  const adding = page.locator('.box-adding');
+  const shown = () => page.locator('.exp-row strong').allTextContents();
+  assert.deepEqual([await shown(), await players(), await adding.count()], [['Warriors'], '2–4 players', 0], 'only hers');
+  await page.click('.lib-boxes .add-tile');
+  assert.deepEqual([await shown(), await page.locator('.lib-boxes .add-tile').count()], [['Warriors', 'Lords', 'Bag of Dice'], 0], 'the others under the button, which makes way');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Done', 'no keyboard over them');
+  // Tapped: what it adds, under it; the others stay where they are.
+  assert.match(await row('Lords').innerText(), /^LO\s+Lords\s+Gollum\s+2 maps · up to 6 players$/i);
+  await row('Lords').click();
+  assert.deepEqual((await panel.innerText()).split('\n').filter(Boolean), ['FACTION', 'Gollum', 'MAPS', 'Mordor, Moria', 'PLAYERS', 'up to 6', 'Change what it adds']);
+  assert.equal(await row('Lords').getAttribute('aria-expanded'), 'true');
+  const [l, p] = await Promise.all([row('Lords').boundingBox(), panel.boundingBox()]);
+  assert.ok(p.y >= l.y + l.height - 1, 'below it');
   assert.equal(await overflow(page), 0);
-  await tile('Lords').click();
+  await row('Lords').click();
   assert.equal(await panel.count(), 0, 'tapped again: gone');
-  await tile('Lords').click();
-  await page.click('[data-action="box-have"]');
+  // Hers, by its +: it's up there now, the list stays where it is, and the keyboard goes on to the next one.
+  const top = () => adding.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await adding.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 200));
+  const was = await top();
+  await page.click('.exp-plus[aria-label="I have it: Lords"]');
   await page.waitForSelector('#toast.show:has-text("Lords is in your library now.")');
-  assert.deepEqual([await boxesThere(page), await players(), await panel.count()], [{ Expansions: ['Lords', 'Warriors'], Extras: ['+ Bag of Dice'] }, '2–6 players', 0]);
-  assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /^Lords$/, 'the keyboard goes on from there');
-  await tile('Warriors').click();
-  assert.deepEqual((await panel.innerText()).split('\n').filter(Boolean), ['Warriors', 'What it adds isn’t filled in yet.', 'My copy', 'What it adds'], 'nothing about who has it: the same as the game');
+  assert.ok(Math.abs((await top()) - was) <= 1, `${was}, then ${await top()}`);
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'I have it: Bag of Dice');
+  assert.deepEqual([await shown(), await players(), await panel.count()], [['Lords', 'Warriors', 'Bag of Dice'], '2–6 players', 0]);
+  await page.click('.box-ask .btn');
+  assert.deepEqual([await shown(), await adding.count()], [['Lords', 'Warriors'], 0]);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), '+ Add an expansion');
+  await row('Warriors').click();
+  assert.deepEqual((await panel.innerText()).split('\n').filter(Boolean), ['What it adds isn’t filled in yet.', 'My copy', 'Say what it adds'], 'nothing about who has it: the same as the game');
   await page.click('#box-panel [data-action="edit-copy"]');
   await page.click('#copy-remove');
   await page.waitForSelector('#toast.show:has-text("Warriors is off your library.")');
   assert.deepEqual(await having('g-wr', 'p-ada'), ['Lords']);
   assert.deepEqual(await game('g-wr'), before, 'nothing about the game itself');
   // One that isn't among them: on the game's list, for everyone, and in her library. Typed in other capitals, one that is.
-  for (const [typed, now] of [['Kings', { Expansions: ['Lords', '+ Warriors', 'Kings'], Extras: ['+ Bag of Dice'] }], ['bag of dice', { Expansions: ['Lords', '+ Warriors', 'Kings'], Extras: ['Bag of Dice'] }]]) {
-    await page.click('.lib-boxes .add-tile');
-    await page.keyboard.type(typed);
-    await page.keyboard.press('Enter');
-    await page.waitForSelector('#toast.show:has-text("is in your library now.")');
-    await page.waitForFunction((n) => document.querySelectorAll('.lib-boxes .tile:not(.none)').length === n, Object.values(now).flat().filter((x) => !x.startsWith('+')).length);
-    assert.deepEqual([await boxesThere(page), await panel.count()], [now, 0]);
+  await page.click('.lib-boxes .add-tile');
+  for (const [typed, now] of [['Kings', ['Lords', 'Kings', 'Warriors', 'Bag of Dice']], ['bag of dice', ['Lords', 'Kings', 'Bag of Dice', 'Warriors']]]) {
+    await page.fill('.box-adding .list-new', typed);
+    await page.press('.box-adding .list-new', 'Enter');
+    await page.waitForFunction((n) => document.querySelectorAll('.exp-row:not(.none)').length === n, now.length - (typed === 'Kings' ? 2 : 1));
+    assert.deepEqual([await shown(), await panel.count()], [now, 0]);
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.box-adding .list-new') && document.activeElement.value), '', 'for one more');
   }
+  await page.click('.box-ask .btn');
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Lords', 'Kings', '+ Warriors'], Extras: ['Bag of Dice'] });
   assert.deepEqual([(await game('g-wr')).boxes.map((b) => b.name), await having('g-wr', 'p-ada')], [['Lords', 'Warriors', 'Bag of Dice', 'Kings'], ['Lords', 'Bag of Dice', 'Kings']]);
   // What it adds: how the game is played, at that expansion, open; and back with it still tapped.
-  await tile('Kings').click();
+  await row('Kings').click();
   await page.click('[data-action="box-adds"]');
   await page.waitForSelector('#game-page:not([hidden])');
   assert.deepEqual(await page.locator('.box-item[open] summary strong').allTextContents(), ['Kings']);
-  const top = await page.locator('.box-item[open]').evaluate((el) => el.getBoundingClientRect().top);
-  assert.ok(top >= -1 && top < 400, `in view: ${top}`);
+  const at = await page.locator('.box-item[open]').evaluate((el) => el.getBoundingClientRect().top);
+  assert.ok(at >= -1 && at < 400, `in view: ${at}`);
   await page.click('#game-page [data-action="close-form"]');
   await page.waitForSelector('.lib-page');
   assert.deepEqual([page.dialogs, await panel.count()], [[], 1]);
@@ -175,26 +189,66 @@ test('its expansions: the ones you have in colour, the others to tap: what it ad
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 
+test('what each adds: the main thing by name and the rest in numbers, all of it once you tap it, and every row equally high', async () => {
+  const names = ['Keepers of the Northern Mountain Passes', 'Riders of the Endless Eastern Steppe', 'Wanderers'];
+  const boxes = [
+    { id: 'b1', name: 'Everything', roles: names, setup: { Map: ['Sea', 'Ice'], Captain: ['Ann', 'Bob', 'Cid'], Landmark: ['Tower'], Weather: ['Rain', 'Sun'] }, players: 6 },
+    { id: 'b2', name: 'An expansion with quite a long name that goes on and on', roles: names, setup: { Map: ['Sky'] } },
+    { id: 'b3', name: 'The Long Night', type: 'Decks', setup: { Deck: ['The Long Night'] } },
+    { id: 'b4', name: 'Night Cards', type: 'Decks', setup: { Deck: ['Night Cards'], Map: ['Cave'] } },
+    { id: 'b5', name: 'Maps', setup: { Map: ['Swamp', 'Dune'] } },
+    { id: 'b6', name: 'Empty' },
+  ];
+  await add('g-far', 'Far Lands', { boxes, expansions: boxes.slice(0, 5).map((b) => b.name) });
+  await db.query(`update public.games set role_label = 'Faction', setup = '[{"label":"Map","options":["Plain"]},{"label":"Deck","options":["Basic"]}]' where id = 'g-far'`);
+  await givePictures(ada, 'g-far', { 'name:Wanderers': 'data:image/png;base64,iVBORw0KGgo=' });
+  const page = await open('?db=test#mylibrary/g-far');
+  const says = () => page.locator('.exp-text').evaluateAll((all) => all.map((el) => [...el.children].map((x) => x.textContent)));
+  assert.deepEqual(await says(), [
+    ['Everything', names.join(', '), '2 maps · 3 captains and more'],
+    [boxes[1].name, names.join(', '), '1 map'],
+    ['Maps', 'Swamp, Dune'],
+    ['The Long Night'],
+    ['Night Cards', 'Cave'],
+  ]);
+  const panel = page.locator('#box-panel');
+  const lines = () => panel.locator('p, dt, dd:not(:has(.pic)), .pic-name').evaluateAll((all) => all.map((el) => el.lastChild.textContent));
+  await page.click('.exp-tap[aria-label="Everything"]');
+  assert.deepEqual(await lines(), ['factions', ...names, 'maps', 'Sea, Ice', 'captains', 'Ann, Bob, Cid', 'weathers', 'Rain, Sun', 'landmark', 'Tower', 'players', 'up to 6']);
+  assert.deepEqual(await panel.locator('.pic-name').evaluateAll((all) => all.map((el) => Boolean(el.querySelector('img')))), [false, false, true], 'her picture of one of them, initials for the others');
+  await page.click('.exp-tap[aria-label="The Long Night"]');
+  assert.deepEqual(await lines(), ['One more deck to pick.']);
+  await page.click('.exp-tap[aria-label="Night Cards"]');
+  assert.deepEqual(await lines(), ['One more deck to pick.', 'map', 'Cave']);
+  await page.click('.lib-boxes .add-tile');
+  for (const width of [345, 800, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const high = await page.locator('.exp-row').evaluateAll((all) => [...new Set(all.map((el) => Math.round(el.getBoundingClientRect().height)))]);
+    assert.deepEqual([high.length, await overflow(page)], [1, 0], `${width}: ${high}`);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
 test('whose expansions: a friend’s are theirs to say; those of a player you look after are yours to', async () => {
   await add('g-wr', 'War of the Ring', { boxes: RING, expansions: ['Warriors'] });
   await db.value(ben.id, `select public.own_game('g-wr')`);
   await db.giveBoxes('p-ben', 'g-wr', ['Lords']);
   const page = await open('?db=test#library/p-ben/g-wr');
   assert.deepEqual(await boxesThere(page), { Expansions: ['Lords'] }, 'just what he has');
-  await page.locator('.tile').click();
-  assert.deepEqual(await page.locator('#box-panel button').allTextContents(), ['Ask to share', 'What it adds']);
+  await page.locator('.exp-tap').click();
+  assert.deepEqual(await page.locator('#box-panel button').allTextContents(), ['Ask to share', 'Change what it adds']);
   assert.equal(await page.locator('.lib-boxes .add-tile').count(), 0);
   // In her own library: hers.
   await go(page, '#mylibrary/g-wr');
-  assert.deepEqual(await boxesThere(page), { Expansions: ['+ Lords', 'Warriors'], Extras: ['+ Bag of Dice'] });
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Warriors', '+ Lords'], Extras: ['+ Bag of Dice'] });
   // Cleo hasn't joined: Ada says what she has.
   await db.query(`update public.games set boxes = '[{"id":"xr","name":"Riverfolk"},{"id":"xh","name":"Homeland"}]' where id = 'g-root'`);
   await go(page, '#library/p-cleo/g-root');
   await page.reload();
   await page.waitForSelector('.lib-page');
-  await page.locator('.tile', { hasText: 'Homeland' }).click();
-  assert.equal(await page.locator('[data-action="box-have"]').textContent(), 'Cleo has it');
-  await page.locator('.tile', { hasText: 'Homeland' }).click();
+  await page.click('.lib-boxes .add-tile');
+  assert.equal(await page.locator('.box-ask strong').textContent(), 'Which ones does Cleo have?');
+  assert.deepEqual(await page.locator('.exp-plus').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label'))), ['Cleo has it: Riverfolk', 'Cleo has it: Homeland']);
   await haveBox(page, 'g-root', 'Homeland');
   assert.equal(await toast(page), 'Homeland is in Cleo’s library now.');
   assert.ok((await having('g-root', 'p-cleo')).includes('Homeland'));

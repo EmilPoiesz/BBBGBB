@@ -1027,7 +1027,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 }
 .row-pic { flex: none; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border: 1.5px solid var(--line-soft); border-radius: 8px; background: #fff; overflow: hidden; }
 /* Tiles to tap, for what you can do with one: that's under it, across (the ones after it stay beside it: dense). Your copy's pictures, to
-   tap for another; a game's expansions in the library, in colour when it's there. */
+   tap for another. */
 .tap-tiles { display: grid; gap: .3rem; }
 .tap-tiles > .exp-label { margin: .2rem 0 0; }
 .tap-tiles .tiles { grid-auto-flow: dense; grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr)); margin: 0 0 .5rem; }
@@ -1036,19 +1036,52 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .tap-tiles .tile.none .pic::before { content: '+'; }
 .tap-tiles .tile[aria-expanded="true"] { border-color: var(--ink); background: var(--yellow); }
 .tap-tiles .tile:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-.tap-tiles .tiles > :is(.picture-options, .box-panel) { grid-column: 1 / -1; padding: .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
-.lib-boxes .tile { border-color: transparent; background: none; font-size: .7rem; }
-.lib-boxes .tile .pic { border: 2px solid var(--ink); border-radius: 8px; }
-.lib-boxes .tile.none { color: var(--muted); }
-.lib-boxes .tile.none .pic { border: 2px dashed var(--line-soft); background: none; }
-.lib-boxes .tile.none[aria-expanded="true"] { color: inherit; }
-.lib-boxes .tile.none[aria-expanded="true"] .pic { border-color: var(--ink); color: inherit; }
+.tap-tiles .tiles > .picture-options { grid-column: 1 / -1; padding: .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+/* A game's expansions in the library: a row for each, all equally high (the longest text there can be fits beside the picture). What you
+   tap one for is under it, across. */
+.lib-boxes, .box-adding { display: grid; gap: .35rem; }
+.lib-boxes .exp-label { margin: .2rem 0 0; }
+.exp-rows, .lib-boxes > .add-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); grid-auto-flow: dense; gap: .5rem; max-width: none; } /* (the button as wide as a row) */
+.exp-rows { margin-bottom: .2rem; }
+.exp-row { display: flex; align-items: center; min-width: 0; min-height: 5.9rem; background: #fff; border: 2px solid var(--ink); border-radius: 12px; }
+.exp-tap { flex: 1; align-self: stretch; display: flex; align-items: center; gap: .75rem; min-width: 0; padding: 0 .6rem 0 .4rem; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.exp-tap:focus-visible, .exp-plus:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.exp-tap .pic { width: 4.8rem; height: 4.8rem; border: 2px solid var(--ink); border-radius: 9px; }
+.exp-tap .lib-fallback { font-size: 1.35rem; }
+.exp-text { flex: 1; display: grid; gap: .08rem; min-width: 0; overflow-wrap: anywhere; }
+.exp-text > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.exp-text > strong { font-size: .95rem; line-height: 1.2; }
+.exp-text > span { font-size: .78rem; line-height: 1.3; }
+.exp-text > small { -webkit-line-clamp: 1; font-size: .72rem; line-height: 1.3; color: var(--muted); }
+.exp-row:has(> [aria-expanded="true"]) { background: var(--yellow); }
+.exp-row:has(> [aria-expanded="true"]) small { color: inherit; }
+.exp-row.none { background: var(--paper); border: 2px dashed var(--line-soft); color: var(--muted); }
+.exp-row.none .pic { border: 2px dashed var(--line-soft); background: none; }
+.exp-row.none .lib-fallback { background: none; color: inherit; }
+.exp-row.none:has(> [aria-expanded="true"]) { border: 2px solid var(--ink); background: var(--yellow); color: inherit; }
+.exp-row.none:has(> [aria-expanded="true"]) .pic { border-color: var(--ink); }
+.exp-plus { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; margin-right: .6rem; padding: 0; border: 2px solid var(--ink); border-radius: 50%; background: var(--yellow); color: var(--ink); font: inherit; font-size: 1.2rem; font-weight: 700; line-height: 1; cursor: pointer; }
+.exp-row:has(> [aria-expanded="true"]) .exp-plus { background: #fff; }
+.box-panel { grid-column: 1 / -1; display: grid; gap: .6rem; padding: .7rem .8rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 12px; }
+.box-panel p { margin: 0; }
+.box-panel dl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .4rem .8rem; margin: 0; font-size: .86rem; line-height: 1.35; }
+.box-panel dt { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.box-panel dd { margin: 0; }
+.box-panel dt:has(+ dd .pic) { align-self: center; }
+.box-panel dd:has(.pic) { display: flex; flex-wrap: wrap; gap: .35rem .9rem; font-weight: 600; }
+.box-panel .pic-name { margin: 0; }
+.box-panel dd .pic { width: 1.9rem; height: 1.9rem; border: 2px solid var(--ink); border-radius: 7px; }
+/* The others there are, to add: under "+ Add an expansion" */
+.box-adding { padding: .7rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 12px; }
+.box-adding .box-panel { background: var(--paper); }
+.box-adding .exp-tap { gap: .6rem; }
+.box-adding .exp-tap .pic { width: 3.4rem; height: 3.4rem; } /* (only initials: room for the name) */
+.box-adding .lib-fallback { font-size: 1.1rem; }
+.box-ask { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.box-adding .inline-add input { flex: 1; max-width: 24rem; }
 /* A game that isn't in the library itself (an expansion for it is, or another one of its family): in grey, to add. */
 .not-had > .lib-band, .not-had .lib-head > .lib-thumb { filter: grayscale(1); opacity: .5; }
 .not-had .lib-name { color: var(--muted); }
-.box-panel { display: grid; gap: .45rem; }
-.box-panel p { margin: 0; }
-@media (max-width: 500px) { .lib-boxes .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .chip.setup { background: #efe3f7; font-size: .76rem; }
 /* Recording: the setup, one choice at a time; the ones before it are chips, to tap for another */
 .setup-said { display: flex; flex-wrap: wrap; gap: .4rem; }

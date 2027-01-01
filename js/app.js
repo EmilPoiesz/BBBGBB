@@ -35,6 +35,7 @@ const state = {
   libOwner: null,       // whose games the Library shows (#mylibrary: yours, #library/p-ida: Ida's), or null for everyone's
   libGame: null,        // the game whose page is open in it (#mylibrary/g-root), with its family; null: the list
   libBox: null,         // the expansion you tapped there: { page, game, box }, by id
+  libAdding: null,      // the game you're adding expansions to there: { page, game }; after adding the game itself straight away
   libFrom: null,        // where you were in the list: { hash, y }
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
   statsSort: 'played',  // how the games on My statistics are sorted
@@ -5362,53 +5363,85 @@ function boxHere(g) {
 }
 /** "I have it", or about the player whose library this is: "Cleo has it". */
 const iHaveIt = (person) => (person && person !== myPerson() ? `${esc(playerName(person))} has it` : 'I have it');
-/** "2 factions, 1 map · up to 6 players": what an expansion adds. */
-function boxBringsText(g, b) {
-  const counts = [[b.roles?.length ?? 0, roleLabelOf(g).toLowerCase()], ...Object.entries(b.setup ?? {}).map(([label, options]) => [options.filter((o) => !sameName(o, b.name)).length, oneOf(label)])];
-  return [counts.filter(([n]) => n).map(([n, what]) => plural(n, what)).join(', '), b.players ? `up to ${plural(b.players, 'player')}` : ''].filter(Boolean).join(' · ');
+/** What an expansion brings, by what it is, in the game's order: [['Faction', ['Lizard Cult']], ['Map', ['Lake']]]. */
+function bringsOf(g, b) {
+  const labels = choicesOf(g).map((c) => c.label);
+  const place = ([label]) => (labels.includes(label) ? labels.indexOf(label) : labels.length);
+  return [[roleLabelOf(g), b.roles ?? []], ...Object.entries(b.setup ?? {}).sort((x, y) => place(x) - place(y))].filter(([, names]) => names.length);
 }
-/** The expansions there are for a game, by type: the ones they have in colour, and when it's for you to say, the others to tap and add. What
- * one brings, who has it (when that's not the same as for the game), and what you can do with it, is right under the one you tap. */
+/** Does it only add itself (a deck to swap in)? Its name says it all then. */
+const addsItself = (b) => ([, names]) => names.every((n) => sameName(n, b.name));
+/** That in two lines, for its row: the first of it by name, the rest in numbers. */
+function boxSays(g, b) {
+  const [first, ...others] = bringsOf(g, b).filter((x) => !addsItself(b)(x));
+  const rest = [...others.map(([label, names]) => plural(names.length, oneOf(label))), b.players ? `up to ${plural(b.players, 'player')}` : ''].filter(Boolean);
+  return [first?.[1].join(', ') ?? '', rest.length > 3 ? `${rest.slice(0, 2).join(' · ')} and more` : rest.join(' · ')];
+}
+/** All of it, by name; with the faces of those you have pictures of. */
+function boxBringsHTML(g, b) {
+  const brings = bringsOf(g, b);
+  const itself = brings.find(addsItself(b));
+  const lines = brings.filter((x) => x !== itself).map(([label, names]) => [
+    names.length === 1 ? oneOf(label) : many(oneOf(label)),
+    names.some((n) => pictureOf(g, n)) ? names.map((n) => `<span class="pic-name">${picHTML(pictureOf(g, n), n)}${esc(n)}</span>`).join('') : esc(names.join(', ')),
+  ]);
+  if (b.players) lines.push(['players', `up to ${b.players}`]);
+  return `${itself ? `<p>One more ${esc(oneOf(itself[0]))} to pick.</p>` : ''}${
+    lines.length ? `<dl>${lines.map(([what, html]) => `<dt>${esc(what)}</dt><dd>${html}</dd>`).join('')}</dl>` : itself ? '' : '<p class="muted">What it adds isn’t filled in yet.</p>'
+  }`;
+}
+/** The expansions they have for a game, by type: a row for each, with what it adds. All of that, who has it (when that's not the same as for
+ * the game) and what you can do with it is right under the one you tap. When it's for you to say, the others there are come with
+ * "+ Add an expansion" (state.libAdding): a + on each, and a field for one that isn't there yet. */
 function expansionsHTML(g) {
   if (isCardGame(g)) return '';
   const { owner, may, names } = boxHere(g);
   const open = state.libBox?.game === g.id ? state.libBox.box : null;
+  const at = (b) => `data-id="${esc(g.id)}" data-box="${esc(b.id)}"`;
   const panel = (b, have) => {
     const copies = copiesOf(g, b.id);
     const notes = have && owner ? copyOf(g, owner, b.id)?.notes : '';
-    const at = `data-id="${esc(g.id)}" data-box="${esc(b.id)}"`;
-    return `<div class="box-panel" id="box-panel">
-      <p><strong>${esc(b.name)}</strong></p>
-      <p class="muted small">${esc(boxBringsText(g, b) || 'What it adds isn’t filled in yet.')}</p>
+    return `<div class="box-panel" id="box-panel" style="--accent:${boxColor(b)}">
+      ${boxBringsHTML(g, b)}
       ${copies.length && !sameCopies(copies, copiesOf(g)) ? ownersHTML(copies, g, b.id) : ''}
       ${notes ? `<p class="lib-notes">${esc(notes)}</p>` : ''}
       <div class="btn-row tight needs-edit">
-        ${may && !have ? `<button type="button" class="btn small primary" data-action="box-have" ${at}>${iHaveIt(owner)}</button>` : ''}
-        ${may && have && owner ? `<button type="button" class="btn small ghost" data-action="edit-copy" ${at}>${esc(copyTitle(owner))}</button>` : ''}
-        ${mayOpenGame(g) ? `<button type="button" class="btn small ghost" data-action="box-adds" ${at}>What it adds</button>` : ''}
-        ${may && have && !owner ? `<button type="button" class="btn small ghost danger" data-action="box-gone" ${at}>Remove</button>` : ''}
+        ${may && have && owner ? `<button type="button" class="btn small ghost" data-action="edit-copy" ${at(b)}>${esc(copyTitle(owner))}</button>` : ''}
+        ${mayOpenGame(g) ? `<button type="button" class="btn small ghost" data-action="box-adds" ${at(b)}>${bringsOf(g, b).length || b.players ? 'Change' : 'Say'} what it adds</button>` : ''}
+        ${may && have && !owner ? `<button type="button" class="btn small ghost danger" data-action="box-gone" ${at(b)}>Remove</button>` : ''}
       </div>
     </div>`;
   };
-  const tile = (b) => {
+  const row = (b) => {
     const have = boxNamed(names, b);
-    return `<button type="button" class="tile${have ? '' : ' none'}" style="--accent:${boxColor(b)}" data-action="box-tile" data-id="${esc(g.id)}" data-box="${esc(b.id)}" aria-expanded="${open === b.id}" aria-label="${esc(b.name)}${have ? '' : ', not in the library'}">${
-      have ? picHTML(b, b.name) : '<span class="pic"></span>'
-    }<span>${esc(nameUnderType(b))}</span></button>${open === b.id ? panel(b, have) : ''}`;
+    const [what, rest] = boxSays(g, b);
+    return `<div class="exp-row${have ? '' : ' none'}" style="--accent:${boxColor(b)}">
+        <button type="button" class="exp-tap" data-action="box-tile" ${at(b)} aria-expanded="${open === b.id}" aria-label="${esc(b.name)}${have ? '' : ', not in the library'}">${picHTML(have ? b : null, b.name)}<span class="exp-text"><strong>${esc(nameUnderType(b))}</strong>${what ? `<span>${esc(what)}</span>` : ''}${rest ? `<small>${esc(rest)}</small>` : ''}</span></button>
+        ${have ? '' : `<button type="button" class="exp-plus" data-action="box-have" ${at(b)} aria-label="${iHaveIt(owner)}: ${esc(b.name)}">+</button>`}
+      </div>${open === b.id ? panel(b, have) : ''}`;
   };
-  const groups = boxGroups(boxesOf(g).filter((b) => may || boxNamed(names, b)));
-  const add = may && (hadHere(g) || names.length)
-    ? `<div class="add-row needs-edit">
-        <button type="button" class="add-tile" data-action="add-open">+ Add an expansion</button>
-        <div class="inline-add" hidden>
-          <input class="list-new" data-id="${esc(g.id)}" placeholder="E.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion for ${esc(g.name)}">
-          <button type="button" class="btn small" data-action="box-new-have">Add</button>
-        </div>
+  const rows = (boxes, main) =>
+    boxGroups(boxes).map(([type, list]) => `${type || main ? `<p class="exp-label">${esc(type || main)}</p>` : ''}<div class="exp-rows">${list.map(row).join('')}</div>`).join('');
+  const all = boxesOf(g);
+  const others = may ? all.filter((b) => !boxNamed(names, b)) : [];
+  const adding = others.length > 0 && state.libAdding?.game === g.id;
+  const field = `<input class="list-new" data-id="${esc(g.id)}" placeholder="E.g. Seafarers" maxlength="60" autocomplete="off" aria-label="New expansion for ${esc(g.name)}">
+          <button type="button" class="btn small" data-action="box-new-have">Add</button>`;
+  const add = !may || !(hadHere(g) || all.length)
+    ? ''
+    : adding
+      ? `<div class="box-adding needs-edit">
+        <div class="box-ask"><strong>Which ones ${!owner ? 'are there' : owner === myPerson() ? 'do you have' : `does ${esc(playerName(owner))} have`}?</strong><button type="button" class="btn small ghost" data-action="box-adding" data-id="${esc(g.id)}">Done</button></div>
+        ${rows(others, '')}
+        <p class="exp-label">Not here? Type its name</p>
+        <div class="inline-add">${field}</div>
       </div>`
-    : '';
-  return groups.length || add
-    ? `<div class="lib-boxes tap-tiles">${groups.map(([type, list]) => `<p class="exp-label">${esc(type || 'Expansions')}</p><div class="tiles">${list.map(tile).join('')}</div>`).join('')}${add}</div>`
-    : '';
+      : `<div class="add-row needs-edit">
+        <button type="button" class="add-tile" data-action="${others.length ? 'box-adding' : 'add-open'}" data-id="${esc(g.id)}">+ Add an expansion</button>
+        <div class="inline-add" hidden>${field}</div>
+      </div>`;
+  const mine = rows(all.filter((b) => boxNamed(names, b)), 'Expansions');
+  return mine || add ? `<div class="lib-boxes">${mine}${add}</div>` : '';
 }
 /** An expansion goes in the library: a copy of its own, for whoever shares the game too (someone who has joined is asked). One that isn't on
  * the game's list yet goes on it, for everyone. Without the database it's only noted on the game, and comes off again the same way. */
@@ -5436,9 +5469,23 @@ async function haveBox(id, box, have = true) {
     }
   }
   state.libBox = null;
+  if (!have) state.libAdding = null;
   toast(have ? `${box.name} is in ${whose} library now.${asked.length ? ` Asked ${joinNames(asked)} whether you share it.` : ''}` : `${box.name} is off ${whose} library.`);
+  // From the list of the others there are: that stays where it is, for the next one.
+  const list = () => $('.lib-page .box-adding');
+  const others = () => [...(list()?.querySelectorAll('.exp-plus') ?? [])];
+  const place = others().findIndex((el) => el.dataset.box === box.id);
+  renderInPlace(list);
+  const next = others().slice(0, place + 1).at(-1);
+  if (next) next.focus({ preventScroll: true });
+  else focusBox(id, box.id);
+}
+/** Draw the page again, with this part of it (a function that finds it) where it is on your screen: what's above it may get longer or shorter. */
+function renderInPlace(find) {
+  const was = find()?.getBoundingClientRect().top;
   render();
-  focusBox(id, box.id);
+  const now = find()?.getBoundingClientRect().top;
+  if (was !== undefined && now !== undefined) scrollBy({ top: now - was, behavior: 'instant' });
 }
 /** A game of the family that wasn't in this library yet. */
 async function haveGame(id) {
@@ -5456,15 +5503,18 @@ async function haveGame(id) {
     g.owners = [...(g.owners ?? []), owner];
   }))) return;
   toast(`${name} is in ${owner === myPerson() ? 'your' : `${playerName(owner)}’s`} library now.`);
+  state.libAdding = { page: state.libGame, game: id };
   render();
 }
-const focusBox = (id, box) => $(`.lib-page .tile[data-id="${CSS.escape(id)}"][data-box="${CSS.escape(box)}"]`)?.focus({ preventScroll: true });
+const boxRow = (id, box) => $(`.lib-page .exp-tap[data-id="${CSS.escape(id)}"][data-box="${CSS.escape(box)}"]`);
+const focusBox = (id, box) => boxRow(id, box)?.focus({ preventScroll: true });
 /** One that isn't among them: typed. */
-function haveNewBox(input) {
+async function haveNewBox(input) {
   const name = input.value.trim();
   if (!name) return input.focus();
   const { id } = input.dataset;
-  haveBox(id, boxesOf(sharedGame(id)).find((b) => sameName(b.name, name)) ?? { id: store.newId('x'), name }, true);
+  await haveBox(id, boxesOf(sharedGame(id)).find((b) => sameName(b.name, name)) ?? { id: store.newId('x'), name });
+  $('.lib-page .box-adding .list-new')?.focus({ preventScroll: true }); // maybe one more
 }
 
 /** A game on its card's page: picture, facts, owners, what you can do, expansions, standings and stats. In grey when it isn't in this library
@@ -7155,6 +7205,7 @@ async function ownGame(id, box = null) {
       await persist(`Put ${game.name} with ${family}`, (data) => void (data.library.find((g) => g.id === id).family = family));
     }
     toast(result.already ? `${result.name} is already in ${whose} library.` : `${result.name} is in ${whose} library now.${result.asked?.length ? ` Asked ${joinNames(result.asked)} whether you share it.` : ''}`);
+    if (!box && !result.already) state.libAdding = { page: id, game: id };
     gameAdded(id, owner);
   } catch (err) {
     toast(err.message, 'error');
@@ -9233,6 +9284,7 @@ async function requestAction(kind, el) {
       if (result === 'added') {
         await refreshFromDatabase();
         render();
+        state.libAdding = { page: r.game, game: r.game };
         return void (location.hash = libraryHash(myPerson(), r.game)); // its page in your library
       }
     } else if (kind === 'no') {
@@ -9682,6 +9734,7 @@ function route() {
     const game = state.view === 'mylibrary' ? param : state.view === 'library' ? sub : null;
     state.libGame = game && decodeURIComponent(game);
     if (state.libGame !== state.libBox?.page) state.libBox = null;
+    if (state.libGame !== state.libAdding?.page) state.libAdding = null;
     if (inLibrary && !inLibrary.game && state.libGame) state.libFrom = { hash: from.hash, y: from.y };
   }
   if (state.view in FORMS) {
@@ -9979,9 +10032,17 @@ document.addEventListener('click', async (e) => {
       const { box } = el.dataset;
       const was = state.libBox;
       state.libBox = was?.game === id && was.box === box ? null : { page: state.libGame, game: id, box };
-      render();
+      renderInPlace(() => boxRow(id, box));
       focusBox(id, box);
       $('#box-panel')?.scrollIntoView({ block: 'nearest' });
+      break;
+    }
+    case 'box-adding': {
+      const button = () => $(`.lib-page :is(.add-tile, .box-ask .btn)[data-id="${CSS.escape(id)}"]`); // (the one makes way for the other)
+      state.libAdding = state.libAdding?.game === id ? null : { page: state.libGame, game: id };
+      if ($('.exp-row.none > [aria-expanded="true"]')) state.libBox = null; // one on the list that closes
+      renderInPlace(button);
+      button()?.focus({ preventScroll: true });
       break;
     }
     case 'box-have':

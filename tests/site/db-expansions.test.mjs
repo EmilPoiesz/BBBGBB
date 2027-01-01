@@ -140,7 +140,7 @@ test('editing a game: each expansion with what it adds, one open at a time; whic
   assert.match((await pictures('g-root'))['box:xr'], /^data:image\/jpeg;base64,/, 'her own picture of it, on her copy');
   assert.deepEqual(await game(), saved, 'nothing about the game itself');
   assert.deepEqual(await boxesThere(page), { Expansions: ['Riverfolk', 'Underworld', 'Homeland'] });
-  assert.equal(await card(page).locator('.tile .box-img').count(), 1);
+  assert.equal(await card(page).locator('.exp-tap .box-img').count(), 1);
   // And on the game's own page it's only shown.
   await card(page).locator('[data-action="edit-game"]').click();
   await page.click('#exp-section > summary');
@@ -190,7 +190,7 @@ test('their order: drag one by its grip, or with the arrow keys; everyone sees i
   assert.equal(await overflow(page), 0);
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' });
-  await page.waitForFunction(() => document.querySelector('.lib-boxes .tile')?.innerText.includes('Homeland'));
+  await page.waitForFunction(() => document.querySelector('.exp-row')?.innerText.includes('Homeland'));
   assert.deepEqual((await game()).boxes, [BOXES[2], BOXES[0], BOXES[1]]);
   assert.equal((await db.query('select count(*)::int n from public.game_changes')).rows[0].n, 0);
   assert.deepEqual(await boxesThere(page), { Expansions: ['Homeland', 'Riverfolk', '+ Underworld'] });

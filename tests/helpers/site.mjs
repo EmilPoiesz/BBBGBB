@@ -149,24 +149,46 @@ export async function toList(page) {
 }
 /** An expansion's tile there: tapped, unless it is already. */
 const tapOpen = async (tile) => (await tile.getAttribute('aria-expanded')) === 'true' || tile.click();
-/** There: an expansion is in the library now (have: false: not any more, from its own copy's page). */
+/** There: an expansion is in the library now, from the list behind "+ Add an expansion" (have: false: not any more, from its own copy's page). */
 export async function haveBox(page, game, name, have = true) {
   const card = await gamePage(page, game);
-  const tile = (there) => card.locator(`.lib-boxes .tile[aria-label="${name}${there ? '' : ', not in the library'}"]`);
-  await tapOpen(tile(!have));
+  const row = card.locator(`.exp-tap[aria-label="${name}"]`);
+  if (have) {
+    const [add, done] = ['.add-tile[data-action="box-adding"]', '.box-ask .btn'].map((button) => card.locator(button));
+    if (await add.count()) await add.click();
+    await card.locator(`.exp-plus[aria-label$=": ${name}"]`).click();
+    await row.waitFor();
+    if (await done.count()) await done.click();
+    return;
+  }
+  await tapOpen(row);
   // (Without the database it's only noted on the game: no copy with a page of its own.)
-  await card.locator(have ? '[data-action="box-have"]' : '#box-panel :is([data-action="edit-copy"], [data-action="box-gone"])').click();
-  if (!have && (await page.locator('#copy-page').isVisible())) await page.click('#copy-remove');
-  await tile(have).waitFor();
+  await card.locator('#box-panel :is([data-action="edit-copy"], [data-action="box-gone"])').click();
+  if (await page.locator('#copy-page').isVisible()) await page.click('#copy-remove');
+  await page.waitForSelector('.lib-page');
+  await row.waitFor({ state: 'detached' });
 }
-/** The expansions there, by their heading: { Expansions: ['Riverfolk', '+ Homeland'] }; + for one that's not in the library. */
-export const boxesThere = (page) =>
-  page.locator('.lib-boxes .tiles').evaluateAll((all) =>
-    Object.fromEntries(all.map((el) => [el.previousElementSibling.textContent, [...el.querySelectorAll('.tile')].map((x) => `${x.matches('.none') ? '+ ' : ''}${x.lastElementChild.textContent}`)])));
+/** The expansions there, by their heading: { Expansions: ['Homeland', '+ Riverfolk'] }; + for the ones to add, from the list behind
+ * "+ Add an expansion" (which is shut again if it was). */
+export async function boxesThere(page) {
+  const add = page.locator('.lib-boxes .add-tile[data-action="box-adding"]');
+  const shut = await add.count();
+  if (shut) await add.click();
+  const rows = await page.locator('.exp-rows').evaluateAll((all) =>
+    all.map((el) => [
+      el.previousElementSibling.matches('.exp-label') ? el.previousElementSibling.textContent : 'Expansions',
+      [...el.querySelectorAll('.exp-row')].map((x) => `${x.matches('.none') ? '+ ' : ''}${x.querySelector('strong').textContent}`),
+    ])
+  );
+  if (shut) await page.click('.box-ask .btn');
+  const there = {};
+  for (const [heading, names] of rows) there[heading] = [...(there[heading] ?? []), ...names];
+  return there;
+}
 /** Your copy of a game (or that of whoever's library you're in), from its page; or of one of its expansions (its name). */
 export async function openCopy(page, game, box = null) {
   const card = await gamePage(page, game);
-  if (box) await tapOpen(card.locator(`.lib-boxes .tile[aria-label="${box}"]`));
+  if (box) await tapOpen(card.locator(`.exp-tap[aria-label="${box}"]`));
   await card.locator(`${box ? '#box-panel' : '.lib-actions'} [data-action="edit-copy"]`).click();
   await page.waitForSelector('#copy-page:not([hidden])');
 }

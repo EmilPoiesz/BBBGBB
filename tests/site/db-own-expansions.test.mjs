@@ -48,7 +48,7 @@ test('only an expansion: found by its name; the game is there in grey, with just
   assert.deepEqual([await hash(page), await title(page), await copies()], ['#mylibrary/g-w', 'Woods', { game: ['p-ada'], Homeland: ['p-ben'], Riverfolk: ['p-ada'] }]);
   const card = await gamePage(page, 'g-w');
   assert.match(await card.getAttribute('class'), /not-had/);
-  assert.deepEqual(await boxesThere(page), { Expansions: ['+ Riverfolk', 'Homeland'], Extras: ['+ Landmarks'] });
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Homeland', '+ Riverfolk'], Extras: ['+ Landmarks'] });
   assert.deepEqual(await card.locator('.lib-actions button').allTextContents(), ['I have it', 'How it’s played']);
   assert.equal(await card.locator('.heart').count(), 0);
   // In the list it says so; and it's a game in his library, here and on his page.
@@ -72,7 +72,7 @@ test('only an expansion: found by its name; the game is there in grey, with just
   assert.equal(await overflow(page), 0);
   await saveCopy(page);
   assert.equal(await toast(page), 'Your copy of Homeland is saved. Asked Ada to confirm.');
-  assert.match(await text(page.locator('#box-panel')), /Owned by Ben One card is missing My copy What it adds$/, 'still tapped');
+  assert.match(await text(page.locator('#box-panel')), /Owned by Ben One card is missing My copy Change what it adds$/, 'still tapped');
   const asked = (await db.loadAll(ada.id)).requests;
   assert.deepEqual(asked.map((r) => [r.kind, r.box, r.game_name]), [['coown', 'xh', 'Homeland (Woods)']]);
   // Woods itself too, and then not any more: Homeland stays.
@@ -108,7 +108,7 @@ test('sharing the game: its expansions as well, or not; each can be shared with 
   await same.click();
   await saveCopy(page);
   assert.deepEqual(await copies(), { game: ['p-ada+p-cleo'], Homeland: ['p-ada'], Riverfolk: ['p-ada'] });
-  await page.locator('.lib-boxes .tile[aria-label="Homeland"]').click();
+  await page.locator('.exp-tap[aria-label="Homeland"]').click();
   assert.match(await text(page.locator('#box-panel')), /Owned by Ada/, 'not the same as the game: it says so');
   // It's not the same now, so it isn't ticked; ticked, it is.
   await openCopy(page, 'g-w');
@@ -153,7 +153,7 @@ test('a friend’s expansion: ask to share just that one; they say yes on their 
   await db.query(`delete from public.requests`);
   await page.reload();
   await page.waitForSelector('.lib-page');
-  await page.locator('.lib-boxes .tile[aria-label="Landmarks"]').click();
+  await page.locator('.exp-tap[aria-label="Landmarks"]').click();
   await page.evaluate(() => (window.prompt = () => ''));
   await page.locator('#box-panel [data-action="ask-share"]').click();
   await page.waitForSelector('#toast.show:has-text("Asked Ada to share Landmarks.")');

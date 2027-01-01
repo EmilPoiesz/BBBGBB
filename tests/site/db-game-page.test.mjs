@@ -237,6 +237,7 @@ test('adding one starts with which game: one that’s here goes in your library,
   assert.equal(await toast(page), 'Wingspan is in your library now.');
   assert.deepEqual([await page.evaluate(() => location.hash), await title(page), await page.title()], ['#mylibrary/g-wing', 'Wingspan', 'Wingspan · BBBGBB']);
   assert.deepEqual(await boxesThere(page), { Expansions: ['+ European Expansion', '+ Oceania'] });
+  assert.equal(await page.locator('.box-ask').innerText(), 'Which ones do you have?\nDone', 'asked straight away: it’s only just here');
   await haveBox(page, 'g-wing', 'Oceania');
   assert.equal(await toast(page), 'Oceania is in your library now.');
   await openCopy(page, 'g-wing');
@@ -244,7 +245,7 @@ test('adding one starts with which game: one that’s here goes in your library,
   await saveCopy(page);
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary/g-wing');
   assert.match(await page.locator('.lib-card').innerText(), /Birds/);
-  assert.deepEqual(await boxesThere(page), { Expansions: ['+ European Expansion', 'Oceania'] }, 'her notes leave the expansions alone');
+  assert.deepEqual(await boxesThere(page), { Expansions: ['Oceania', '+ European Expansion'] }, 'her notes leave the expansions alone');
   await page.goBack();
   await page.waitForTimeout(200);
   assert.equal(await page.locator('#game-page, #copy-page').evaluateAll((els) => els.some((el) => !el.hidden)), false, 'Back doesn’t add it again');
