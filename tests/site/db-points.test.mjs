@@ -83,7 +83,7 @@ test('points: said once on the game; then everyone has a box for theirs, and the
   assert.deepEqual(page.errors, []);
 });
 
-test('points are optional: places alone will do, with nothing to explain; a co-op game’s score is there when it scores points', async () => {
+test('points are optional: places alone will do, with nothing to explain; a co-op game’s score is a tap away, and there once it was noted', async () => {
   await scoring('g-azul');
   const page = await as(ada, '?db=test#home');
   await record(page, 'Azul', ['Ben', 'Cleo']);
@@ -109,13 +109,53 @@ test('points are optional: places alone will do, with nothing to explain; a co-o
   await db.query(`update public.games set coop = true where id = 'g-azul'`);
   await page.reload();
   await record(page, 'Azul', ['Ben']);
-  assert.equal(await page.locator('[name="coop-score"]').count(), 1);
   assert.equal(await page.locator('.points-in').count(), 0);
-  await db.query(`update public.games set scores_points = null where id = 'g-azul'`);
-  await page.reload();
-  await record(page, 'Azul', ['Ben']);
   assert.equal(await page.locator('[name="coop-won"]').count(), 2);
-  assert.equal(await page.locator('[name="coop-score"]').count(), 0);
+  const score = page.locator('[name="coop-score"]');
+  assert.equal(await score.count(), 0);
+  await page.click('[data-action="score-open"]');
+  assert.deepEqual([await page.evaluate(() => document.activeElement.name), await page.locator('[data-action="score-open"]').count()], ['coop-score', 0]);
+  await score.fill('23');
+  await page.locator('.coop-seg label', { hasText: 'Won together' }).click();
+  assert.equal(await overflow(page), 0);
+  await save(page);
+  assert.equal(Number((await latest()).coop_score), 23);
+  await record(page, 'Azul', ['Ben']);
+  assert.equal(await score.count(), 1, 'you note one for this game');
+  assert.deepEqual(page.errors, []);
+});
+
+test('winners and losers: said on the game; then you tick who won, one or more, and nobody else has a place', async () => {
+  const page = await as(ada, '?db=test#home');
+  await rules(page, 'Wingspan', () => answer(page, 'Winners and losers'));
+  assert.match(await page.locator('.lib-card[data-accent="g-wing"] .chips').first().innerText(), /Winners and losers/);
+  await record(page, 'Wingspan', ['Ben', 'Cleo', 'Dev']);
+  const won = (name) => row(page, name).locator('label.place-opt');
+  assert.deepEqual([await page.locator('#places-legend').textContent(), await won('Ada').allInnerTexts(), await status(page)], ['Who won', ['Won'], 'Tap who won: one, or more.']);
+  await won('Cleo').click();
+  await won('Ben').click();
+  assert.equal(await status(page), 'Ben & Cleo share the win!');
+  await won('Cleo').click();
+  assert.equal(await status(page), 'Ben takes the win!', 'ticked off again');
+  // On a phone it's beside the name.
+  await page.setViewportSize({ width: 390, height: 800 });
+  const [name, tick] = [await row(page, 'Ada').locator('.player-cell').boundingBox(), await won('Ada').boundingBox()];
+  assert.ok(Math.abs(name.y + name.height / 2 - tick.y - tick.height / 2) < 3, 'on the same line');
+  assert.equal(await overflow(page), 0);
+  await save(page);
+  const game = await latest();
+  assert.deepEqual([game.results, game.winner_only], [{ Ada: [2, null, null], Ben: [1, null, null], Cleo: [2, null, null], Dev: [2, null, null] }, true]);
+  // A game recorded with places, before the game said so: who won is ticked.
+  await record(page, 'Azul', []);
+  for (const [n, place] of [['Ada', 2], ['Ben', 3], ['Cleo', 1], ['Dev', 4]]) await tapPlace(page, n, place);
+  await save(page);
+  await rules(page, 'Azul', () => answer(page, 'Winners and losers'));
+  await go(page, '#mygames');
+  const played = page.locator('.pf-game[data-accent="g-azul"]').first();
+  await played.locator('summary').first().click();
+  await played.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.equal(await status(page), 'Cleo takes the win!');
   assert.deepEqual(page.errors, []);
 });
 
@@ -166,7 +206,7 @@ test('points: a coalition shares the win, and whoever has no points gets a place
   assert.deepEqual((await latest()).results, { Ada: [1, 30, null], Ben: [1, null, null], Cleo: [3, 22, null] });
 });
 
-test('points: in a team game they’re the team’s; where the lowest win, and only the winner is noted, the winner follows too', async () => {
+test('points: in a team game they’re the team’s; where the lowest win, and there are only winners and losers, the winner follows too', async () => {
   await scoring('g-pairs');
   const page = await as(ada, '?db=test#home');
   await record(page, 'Pairs Game', ['Ben', 'Cleo', 'Dev']);
@@ -179,7 +219,7 @@ test('points: in a team game they’re the team’s; where the lowest win, and o
   assert.deepEqual((await latest()).results, { Ada: [2, 8, 'A'], Ben: [1, 10, 'B'], Cleo: [1, 10, 'B'], Dev: [2, 8, 'A'] });
   await rules(page, 'Wingspan', async () => {
     await wonOn(page, 'Fewest points');
-    await answer(page, 'Just who won');
+    await answer(page, 'Winners and losers');
   });
   await record(page, 'Wingspan', []); // still with Ben, Cleo and Dev
   for (const [name, n] of [['Ada', '9'], ['Ben', '4'], ['Cleo', '7']]) await points(page, name).fill(n);
@@ -198,7 +238,7 @@ test('teams that are always the same: any number in each, one of them wins; your
   await rules(page, 'Wingspan', async (r) => {
     assert.equal(await r.locator('#team-list').isVisible(), false, 'only for a game in teams');
     await answer(page, 'In teams');
-    await answer(page, 'Just who won');
+    await answer(page, 'Winners and losers');
     await fillNew(r.locator('#team-new'), 'Mr. X');
     assert.equal(await problem(), 'Who does Mr. X play against? Add the other team, or leave the names out.', '(“Add” needn’t be tapped)');
     await page.keyboard.press('Enter');
@@ -234,7 +274,7 @@ test('teams that are always the same: any number in each, one of them wins; your
   // Without names it's still played in teams; and a third one is a team like the others.
   await rules(page, 'Wingspan', async (r) => {
     for (const _ of [1, 2]) await r.locator('#team-list .icon-btn').first().click();
-    await answer(page, 'Every team’s place');
+    await answer(page, '1st, 2nd, 3rd…');
   });
   const how = async () => (await db.query(`select team_size, sides, winner_only from public.games where id = 'g-wing'`)).rows[0];
   assert.deepEqual([(await how()).team_size > 0, (await how()).sides, (await how()).winner_only], [true, null, false]);
@@ -300,8 +340,8 @@ test('in teams: you say how many when you record it, as many as last time for a 
   await won('A').click();
   await save(page);
   assert.deepEqual((await latest()).results, { Ada: [1, null, 'A'], Ben: [2, null, 'B'], Cleo: [2, null, 'B'], Dev: [1, null, 'A'] });
-  // Only who won is noted: one of the two.
-  await rules(page, 'Wingspan', () => answer(page, 'Just who won'));
+  // Winners and losers: one of the two.
+  await rules(page, 'Wingspan', () => answer(page, 'Winners and losers'));
   await record(page, 'Wingspan', ['Dev']);
   for (const [name, team] of [['Ada', 'A'], ['Ben', 'B'], ['Cleo', 'B'], ['Dev', 'A']]) await tapPlace(page, name, team);
   await won('A').click();
@@ -319,22 +359,20 @@ test('how it’s played and won: only what applies is there; the rest stays as i
   const ways = () => page.locator('#way-list > li:not(.add-row)').evaluateAll((els) => els.map((el) => el.querySelector('input').value));
   const chosen = () => page.locator('.form-part').nth(1).locator('.owner-opt:visible:has(input:checked)').allInnerTexts();
   await rules(page, 'Wingspan', async () => {
-    assert.deepEqual(await asked(), ['Who plays against whom', 'Ways to win', 'What you note']);
+    assert.deepEqual(await asked(), ['Who plays against whom', 'How it ends', 'Ways to win']);
     assert.deepEqual(await ways(), ['Fewest points', 'The game beats you all']);
-    assert.deepEqual(await chosen(), ['Everyone for themselves', 'Just who won']);
+    assert.deepEqual(await chosen(), ['Everyone for themselves', 'Winners and losers']);
     await answer(page, 'In teams');
-    assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'Ways to win', 'What you note']);
+    assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'How it ends', 'Ways to win']);
     assert.equal(await page.locator('#way-list > .add-row').isVisible(), false, 'a team wins on points, or as it does');
     await answer(page, 'Together against the game');
-    assert.deepEqual([await asked(), await chosen()], [['Who plays against whom', 'You also note'], ['Together against the game', 'A score']]);
+    assert.deepEqual([await asked(), await chosen()], [['Who plays against whom'], ['Together against the game']]);
     assert.equal(await page.locator('[name="noTurns"]').isVisible(), false);
     await answer(page, 'Everyone for themselves');
   });
   assert.deepEqual(await how(), before, 'looked at, and back: the same');
   await rules(page, 'Wingspan', () => answer(page, 'Together against the game'));
   assert.deepEqual(await how(), { ...before, coop: true }, 'what doesn’t apply now is still there for later');
-  await rules(page, 'Wingspan', () => answer(page, 'No score'));
-  assert.deepEqual(await how(), { ...before, coop: true, scores_points: null, low_wins: false });
   assert.deepEqual(page.errors, []);
 });
 

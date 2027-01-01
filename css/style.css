@@ -634,7 +634,6 @@ body:has(#game-page:not([hidden])) .toast { bottom: 5rem; } /* above it */
 .ask .owner-opt:is(:has(input:focus-visible), :focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 #game-form:not(:has([name="against"][value="teams"]:checked)) .teams-only,
 #game-form:has([name="against"][value="game"]:checked) .not-coop,
-#game-form:not(:has([name="against"][value="game"]:checked)) .coop-only,
 #game-form:has([name="against"][value="teams"]:checked) .way-choice { display: none; }
 .team-count { margin: 0 0 .8rem; }
 .team-count:empty { display: none; }
@@ -1331,10 +1330,14 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   }
   .place-row > .place-line:has(input), .place-row > .role-slot, .place-row > .aim-slot { margin-top: .5rem; }
   .place-line .place-options { flex: 1; min-width: 0; }
+  /* Just "Won" to tap: that fits beside the name */
+  .place-row:has(.win-opt):not(:has(.points-in)) { grid-template-areas: "player options" "aim aim" "role role"; }
+  .place-row:has(.win-opt):not(:has(.points-in)) > .place-line { margin-top: 0; }
   .points-in { width: 4.6rem; }
   .points-in + .place-options .ord { display: none; }
   .place-options { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); }
   .place-opt span { min-width: 0; padding: 0 .2rem; }
+  .win-opt span { padding: 0 1.1rem; }
   .role-slot { width: auto; }
   .image-picker { grid-template-columns: 88px minmax(0, 1fr); }
   .lib-thumb { width: 4.75rem; }

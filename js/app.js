@@ -639,7 +639,7 @@ const inTeams = (libraryGame) => libraryGame?.teamSize >= 2 || Boolean(sidesOf(l
 const ruleChips = (g) =>
   [
     sidesOf(g) ? esc(sidesOf(g).join(' vs ')) : inTeams(g) ? 'In teams' : '',
-    g.winnerOnly ? 'Just who won' : '',
+    g.winnerOnly ? 'Winners and losers' : '',
     g.canLose ? 'The game can beat you all' : '',
     g.lowWins ? 'Fewest points win' : '',
   ].filter(Boolean);
@@ -2481,6 +2481,7 @@ function newDraft(previous) {
     teamWinners: [], // team games where the winner is ticked (draftPicksWinner): which team(s) won
     coopWon: null, // co-op games: true = won together, false = lost, null = not picked yet
     coopScore: '', // co-op games: optional team score
+    scoreOpen: false, // its box is there: asked for (see coopScoreOpen)
     setup: {}, // setup choice → option, e.g. { Map: 'Lake' }
     setupDone: [], // the setup choices (by label; EXPANSIONS for those) that were answered or skipped: they're asked one by one
     setupOpen: null, // one of those, tapped to change it
@@ -2591,8 +2592,8 @@ function draftIsCoop() {
   const editing = state.editingRecord;
   return isCoopGame(gameById(draft.gameId)) || Boolean(editing?.coop && draft.gameId === editing.gameId) || draftIsSolo();
 }
-/** Games where just who won is noted: the rest have no place. Follows the game as it is now, also when editing one
- * recorded before it changed: note everyone's place on the game, and its old games can be given places. */
+/** Games that end with winners and losers: nobody has a place. Follows the game as it is now, also when editing one
+ * recorded before it changed: say on the game that it ends with places, and its old games can be given them. */
 function draftWinnerOnly() {
   if (draftIsCoop()) return false;
   return gameById(draft.gameId)?.winnerOnly === true;
@@ -2641,7 +2642,7 @@ const draftNobodyWon = () => draftCanLose() && draft.nobodyWon;
 const draftHasPoints = () => gameById(draft.gameId)?.scoresPoints === true || Boolean(state.editingRecord?.hadPoints && draft.gameId === state.editingRecord.gameId);
 /** Then there's a box for everyone's, to fill in or not. (Co-op games have their team score; and something in the setup may exclude them.) */
 const draftPoints = () => draftHasPoints() && !draftIsCoop() && !noPointsBy(sharedGame(draft.gameId), {}, draftSetup()).length;
-/** Is the winner ticked, rather than everyone's place? When only who won is noted, and with two teams: the other one is 2nd then. */
+/** Is the winner ticked, rather than everyone's place? When there are only winners and losers, and with two teams: the other one is 2nd then. */
 const draftPicksWinner = () => draftWinnerOnly() || teamLetters().length === 2;
 /** Who the points and places are for: the players, or in a team game the teams with someone in them. */
 function draftIds() {
@@ -2878,7 +2879,7 @@ function checkPlaces() {
   if (alone) return { waiting: true, problem: `Tap who ${alone.name} was in the ${wayOf(alone.id).label.toLowerCase()} with.` };
   if (draftWinnerOnly()) {
     const won = playing.filter((p) => draft.winners.includes(p.id));
-    if (!won.length) return { waiting: true, problem: draftPoints() ? 'Type everyone’s points, or tap who won.' : 'Tap who won.' };
+    if (!won.length) return { waiting: true, problem: draftPoints() ? 'Type everyone’s points, or tap who won.' : 'Tap who won: one, or more.' };
     if (won.length === playing.length) return { problem: 'Not everyone can win: untick someone.' };
     const results = playing.map((p) => {
       const rank = won.includes(p) ? 1 : won.length + 1; // the others share the places after the winners
@@ -3428,6 +3429,10 @@ function renderTeamPlaces() {
     : `<p class="muted small">${sides ? 'Put everyone in a team' : 'Tap A, B… to put everyone in a team'}, then ${winnerOnly ? 'tap the one that won' : 'place the teams'} here.</p>`;
 }
 
+/** Is the box for a co-op game's score there? Once it was noted for a game it always is (or when a game you play alone is won on points);
+ * else it's a tap away. */
+const coopScoreOpen = () =>
+  draft.scoreOpen || (draftHasPoints() && !isCoopGame(gameById(draft.gameId))) || state.data.games.some((g) => g.gameId === draft.gameId && g.coop?.score != null);
 /** Co-op games: did the group beat the game? Plus an optional team score. Solo games: the same for one player. */
 function renderCoopResult() {
   const box = $('#coop-result');
@@ -3442,7 +3447,7 @@ function renderCoopResult() {
       <label><input type="radio" name="coop-won" value="won" ${draft.coopWon === true ? 'checked' : ''}><span>${alone ? 'Won' : 'Won together'}</span></label>
       <label><input type="radio" name="coop-won" value="lost" ${draft.coopWon === false ? 'checked' : ''}><span>Lost</span></label>
     </div>
-    ${draftHasPoints() ? `<label class="field coop-score"><span>${alone ? 'Score' : 'Team score'} <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>` : ''}
+    ${coopScoreOpen() ? `<label class="field coop-score"><span>${alone ? 'Score' : 'Team score'} <em>(optional)</em></span><input type="number" name="coop-score" value="${esc(draft.coopScore)}" inputmode="numeric"></label>` : '<button type="button" class="link-btn" data-action="score-open">+ Add a score</button>'}
   </div>`;
 }
 
@@ -4114,7 +4119,7 @@ function editResult(id) {
     teamCount: Math.max(0, ...game.results.map((r) => TEAMS.indexOf(r.team || '-') + 1)) || null,
     teamOf: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.playerId, r.team])),
     teamPlaces: Object.fromEntries(game.results.filter((r) => r.team).map((r) => [r.team, r.rank])),
-    winners: game.winnerOnly ? game.results.filter((r) => r.rank === 1).map((r) => r.playerId) : [],
+    winners: game.results.filter((r) => r.rank === 1).map((r) => r.playerId),
     teamWinners: [...new Set(game.results.filter((r) => r.rank === 1 && r.team).map((r) => r.team))],
     ...recordedPoints(game),
     wonBy: game.wonBy ?? '',
@@ -5475,7 +5480,7 @@ function updateSectionCounts() {
 }
 
 /* ---------- How it's played and won, in the form ----------
-   Only what applies is there (css: .teams-only, .not-coop, .coop-only); the rest stays as it was, and is saved like that. Points are a way to
+   Only what applies is there (css: .teams-only, .not-coop); the rest stays as it was, and is saved like that. Points are a way to
    win like the others: a line on that list, with its restrictions. So is that nobody may win: then it's the game that does. The others are
    setup choices marked with `win` (see addSetupChoice). */
 let formTeamSize; // what was saved for that when the form opened: it stays as it is
@@ -5504,10 +5509,7 @@ function setJoins(div) {
   if (!joinsRow(div)) div.querySelector('.setup-options').insertAdjacentHTML('afterbegin', `<li class="joins-row">${setLineHTML('Joins another player', 'remove-joins', 'What they do')}</li>`);
 }
 function howFollow() {
-  const { elements } = $('#game-form');
   const [teams, points, nobody] = [against() === 'teams', Boolean(pointsRow()), Boolean(nobodyRow())];
-  elements.teamScore.value = points ? 'yes' : '';
-  $('#noted-places').textContent = teams ? 'Every team’s place' : 'Everyone’s place';
   for (const el of document.querySelectorAll('#way-taps button')) el.hidden = el.dataset.action === 'way-points' ? points : nobody;
   $('#way-taps').hidden = points && nobody;
   for (const div of document.querySelectorAll('.way-choice')) div.querySelector('.taps').hidden = Boolean(joinsRow(div)) || optionsOf(div).length > 0;
@@ -5517,8 +5519,7 @@ function howFollow() {
   for (const el of document.querySelectorAll('#way-new, #way-new + .btn')) el.hidden = teams;
 }
 $('#game-form').addEventListener('change', (e) => {
-  if (e.target.name === 'teamScore') setPointsWay(e.target.value ? false : null);
-  if (['teamScore', 'against'].includes(e.target.name)) formTouched();
+  if (e.target.name === 'against') formTouched();
 });
 // Tapping one of those leaves the field beside them as it is: what's empty closes when you leave it, and they'd be gone before the tap is over.
 $('#way-list').addEventListener('mousedown', (e) => e.target.closest('.taps button') && e.preventDefault());
@@ -6989,7 +6990,7 @@ function fillGameForm(id = null, kind = 'board', owner = null, { suggest = false
   $('#family-list').innerHTML = families().map((f) => `<option value="${esc(f)}"></option>`).join('');
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.against.value = isCoopGame(game) ? 'game' : inTeams(game) ? 'teams' : 'all';
-  form.elements.noted.value = game?.winnerOnly === true ? 'winner' : 'places';
+  form.elements.ends.value = game?.winnerOnly === true ? 'winner' : 'places';
   form.elements.noTurns.checked = game?.noTurns === true;
   loadList(editorFor('team'), sidesOf(game) ?? []);
   formTeamSize = game?.teamSize;
@@ -7130,7 +7131,7 @@ const GAME_VALUES = [
   [['jokers'], 'Jokers', (g) => yesNo(g.jokers)],
   [['coop', 'team_size'], 'Who plays against whom', (g) => (g.coop ? 'Together against the game' : g.team_size ? 'In teams' : 'Everyone for themselves')],
   [['sides'], 'Team names', (g) => g.sides?.join(' vs ')],
-  [['winner_only'], 'What’s noted', (g) => (g.winner_only ? 'Just who won' : 'Everyone’s place')],
+  [['winner_only'], 'How it ends', (g) => (g.winner_only ? 'Winners and losers' : '1st, 2nd, 3rd…')],
   [['no_turns'], 'No turn order', (g) => yesNo(g.no_turns)],
   [['scenario_label'], 'Scenarios are called'],
   [['scenario_count'], 'Scenarios'],
@@ -7230,7 +7231,6 @@ function gameDiff(was, now) {
   ];
   const wayLines = [['−', gone(ways(a), ways(b))], ['+', gone(ways(b), ways(a))]].flatMap(([sign, list]) => (list.length ? [{ sign, text: list.join(', '), n: list.length }] : []));
   group('Ways to win', wayLines);
-  if (a.coop && b.coop && Boolean(a.scoresPoints) !== Boolean(b.scoresPoints)) groups.push({ title: 'A score is noted', from: yesNo(a.scoresPoints), to: yesNo(b.scoresPoints) });
   after.filter((c) => c.win).forEach((c) => choice(c, old.get(c)));
   goneChoices.filter((c) => c.win).forEach((c) => choice(null, c));
   group('Expansions', boxLines);
@@ -7511,7 +7511,7 @@ function readGameForm() {
     coop: against() === 'game' ? true : undefined,
     teamSize: against() === 'teams' ? formTeamSize ?? (teams.names.length ? undefined : 2) : undefined, // (see inTeams)
     sides: against() === 'teams' && teams.names.length ? teams.names : undefined,
-    winnerOnly: f.noted.value === 'winner' ? true : undefined,
+    winnerOnly: f.ends.value === 'winner' ? true : undefined,
     canLose: nobodyRow() ? true : undefined,
     noTurns: f.noTurns.checked ? true : undefined,
     scoresPoints: pointsRow() ? true : undefined,
@@ -9563,6 +9563,11 @@ document.addEventListener('click', async (e) => {
       (el.dataset.action === 'player-out' ? takeOut : putIn)(id);
       playersChanged();
       $(`.who-opt[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); // drawn again: the keyboard stays on them
+      break;
+    case 'score-open':
+      draft.scoreOpen = true;
+      renderCoopResult();
+      $('[name="coop-score"]').focus();
       break;
     case 'who-open':
     case 'who-done':

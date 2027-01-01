@@ -167,15 +167,15 @@ test('Game night: what fits who’s coming, and Play this', async () => {
   assert.deepEqual(page.errors, []);
 });
 
-test('just who won is noted: on the card; everyone’s place instead, and an old game can be given places', async () => {
+test('winners and losers: on the card; with places instead, an old game can be given them', async () => {
   const page = await open();
   await go(page, '#library');
   const card = page.locator('.lib-card', { has: page.locator('.lib-name', { hasText: 'Skibbo' }) });
-  assert.match(await card.innerText(), /Just who won/);
+  assert.match(await card.innerText(), /Winners and losers/);
   await card.locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
-  assert.equal(await page.locator('[name="noted"][value="winner"]').isChecked(), true);
-  await answer(page, 'Everyone’s place');
+  assert.equal(await page.locator('[name="ends"][value="winner"]').isChecked(), true);
+  await answer(page, '1st, 2nd, 3rd…');
   await page.click('#game-form button[type="submit"]');
   await page.waitForSelector('#game-page', { state: 'hidden' });
   await go(page, '#history');

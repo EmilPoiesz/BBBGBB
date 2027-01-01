@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-01.5">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-01.6">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-01.5",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.5",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.5",
-        "./js/config.js": "./js/config.js?v=2027-01-01.5",
-        "./js/db.js": "./js/db.js?v=2027-01-01.5",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.5"
+        "./js/store.js": "./js/store.js?v=2027-01-01.6",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-01.6",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-01.6",
+        "./js/config.js": "./js/config.js?v=2027-01-01.6",
+        "./js/db.js": "./js/db.js?v=2027-01-01.6",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-01.6"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-01.5"></script>
+  <script type="module" src="js/app.js?v=2027-01-01.6"></script>
 </head>
 <body>
   <header class="site-header">
@@ -155,6 +155,13 @@
             </li>
           </ul>
         </div>
+        <div class="ask not-coop" role="radiogroup" aria-label="How it ends">
+          <p class="exp-label">How it ends</p>
+          <div class="owner-options">
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="ends" value="places" checked><span>1st, 2nd, 3rd…</span></label>
+            <label class="owner-opt"><input type="radio" class="visually-hidden" name="ends" value="winner"><span>Winners and losers</span></label>
+          </div>
+        </div>
         <div class="ask not-coop">
           <p class="exp-label">Ways to win</p>
           <ul class="exp-list" id="way-list" aria-label="Ways to win">
@@ -171,20 +178,6 @@
               </div>
             </li>
           </ul>
-        </div>
-        <div class="ask not-coop" role="radiogroup" aria-label="What you note">
-          <p class="exp-label">What you note</p>
-          <div class="owner-options">
-            <label class="owner-opt"><input type="radio" class="visually-hidden" name="noted" value="places" checked><span id="noted-places">Everyone’s place</span></label>
-            <label class="owner-opt"><input type="radio" class="visually-hidden" name="noted" value="winner"><span>Just who won</span></label>
-          </div>
-        </div>
-        <div class="ask coop-only" role="radiogroup" aria-label="You also note">
-          <p class="exp-label">You also note</p>
-          <div class="owner-options">
-            <label class="owner-opt"><input type="radio" class="visually-hidden" name="teamScore" value="yes"><span>A score</span></label>
-            <label class="owner-opt"><input type="radio" class="visually-hidden" name="teamScore" value="" checked><span>No score</span></label>
-          </div>
         </div>
       </section>
       <section class="card form-part">
