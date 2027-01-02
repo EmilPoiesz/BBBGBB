@@ -576,6 +576,70 @@ test('points needed to win: with nobody there yet you’re asked who won, and ho
   assert.deepEqual(page.errors, []);
 });
 
+test('points needed to win, by how many play: a number for each, or the same as with fewer; with who’s at the table, and back to one for all', async () => {
+  await db.query(`update public.games set min_players = 2, max_players = 4 where id = 'g-wing'`);
+  const page = await as(ada, '?db=test#home');
+  page.setDefaultTimeout(5000);
+  const shown = () => page.locator('#way-list .goals input').evaluateAll((all) => all.map((el) => el.value || `(${el.placeholder})`));
+  const box = (n) => page.locator('#way-list .goals input').nth(n);
+  const mark = () => page.locator('.points-row .row-has').getAttribute('title');
+  const change = () => page.click('[data-action="goals-by-count"]');
+  await rules(page, 'Wingspan', async (r) => {
+    await wonOn(page, 'Most points');
+    await box(0).fill('40');
+    await change();
+    assert.deepEqual([await goals(page), await shown()], [{ '2 players': '40', '3 players': '', '4 players': '' }, ['40', '(40)', '(40)']], 'for as many as can play, from the number that’s there');
+    await page.keyboard.type('35'); // you’re in the next one
+    assert.deepEqual([await shown(), await mark()], [['40', '35', '(35)'], 'Most points: 40 with 2 players, 35 with 3–4']);
+    await box(2).fill('30');
+    assert.equal(await mark(), 'Most points: 40 with 2 players, 35 with 3, 30 with 4');
+    await r.locator('[name="maxPlayers"]').fill('20');
+    assert.deepEqual([Object.keys(await goals(page)).slice(-2), (await shown()).slice(2, 5)], [['10 players', '11+ players'], ['30', '(30)', '(30)']], 'ten will do');
+    assert.equal(await overflow(page), 0);
+    await r.locator('[name="maxPlayers"]').fill('');
+    assert.deepEqual([Object.keys(await goals(page)), await mark()], [['2 players', '3 players', '4+ players'], 'Most points: 40 with 2 players, 35 with 3, 30 with 4 or more']);
+    await r.locator('[name="maxPlayers"]').fill('3');
+    assert.deepEqual(await shown(), ['40', '35', '30'], 'one that’s filled in stays');
+    await r.locator('[name="maxPlayers"]').fill('4');
+  });
+  const three = { 2: 40, 3: 35, 4: 30 };
+  assert.deepEqual(await savedSetup('g-wing'), [toWin(three)]);
+  await record(page, 'Wingspan', ['Ben', 'Cleo']);
+  for (const [name, n] of [['Ada', 33], ['Ben', 21], ['Cleo', 28]]) await points(page, name).fill(String(n));
+  assert.equal(await status(page), 'Nobody has the 35 points to win with 3 players: pick 1st for whoever won.');
+  await points(page, 'Ben').fill('35');
+  assert.deepEqual(await places(page), { Ada: 2, Ben: 1, Cleo: 3 });
+  await save(page);
+  await go(page, '#mygames'); // and back in the form, those places are from the points
+  await page.locator('.pf-game[data-accent="g-wing"] summary').first().click();
+  await page.locator('.pf-game[data-accent="g-wing"] [data-action="edit-result"]').first().click();
+  await page.waitForSelector('#record-form');
+  await points(page, 'Ada').fill('36');
+  assert.deepEqual(await places(page), { Ada: 1, Ben: 2, Cleo: 3 });
+  await save(page);
+  // An expansion for more players: one more to fill in. The same for the last two, and then for all.
+  await db.query(`update public.games set boxes = '[{"id": "x-more", "name": "More birds", "players": 5}]' where id = 'g-wing'`);
+  await page.reload();
+  await rules(page, 'Wingspan', async () => {
+    await page.locator('.points-row input').first().click();
+    assert.deepEqual(await shown(), ['40', '35', '30', '(30)']);
+    await box(2).fill('35');
+  });
+  assert.deepEqual(await savedSetup('g-wing'), [toWin({ 2: 40, 3: 35 })]);
+  await rules(page, 'Wingspan', async () => {
+    await page.locator('.points-row input').first().click();
+    assert.deepEqual(await shown(), ['40', '35', '(35)', '(35)']);
+    await change();
+    assert.deepEqual(await goals(page), { '': '40' });
+    await page.locator('.points-row .row-has[title="Most points: 40 to win"]').waitFor();
+    await change();
+    assert.deepEqual(await shown(), ['40', '35', '(35)', '(35)'], 'nothing’s lost');
+    await box(1).fill('');
+  });
+  assert.deepEqual(await savedSetup('g-wing'), [toWin(40)], 'the same for all after all');
+  assert.deepEqual(page.errors, []);
+});
+
 test('points needed to win in a game others have too: another number goes to a vote; with the fewest points there’s none', async () => {
   await db.query(`update public.games set setup = $1, scores_points = true where id = 'g-root'`, [JSON.stringify([toWin(30)])]);
   for (const who of [ada, ben]) await db.value(who.id, `select public.own_game('g-root')`);
@@ -588,6 +652,10 @@ test('points needed to win in a game others have too: another number goes to a v
   await page.locator('.goals input').fill('25');
   await page.locator('#vote-note').waitFor();
   assert.equal((await page.locator('#vote-note').innerText()).replace(/\s+/g, ' ').trim(), 'Goes to a vote: Ways to win − Most points (30 to win) + Most points (25 to win)');
+  await db.query(`update public.games set min_players = 2, max_players = 4 where id = 'g-root'`);
+  await page.click('[data-action="goals-by-count"]');
+  await page.locator('.goals input').nth(1).fill('20');
+  assert.match((await page.locator('#vote-note').innerText()).replace(/\s+/g, ' '), /− Most points \(30 to win\) \+ Most points \(25 with 2 players, 20 with 3.*\)/);
   await page.click('[aria-label="Remove Most points"]');
   await wonOn(page, 'Fewest points');
   assert.equal(await page.locator('.goals').count(), 0);

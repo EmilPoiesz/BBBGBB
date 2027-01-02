@@ -477,7 +477,8 @@ const roleLabelOf = (game) => game?.roleLabel || 'Faction';
    player could have both of is about each player: Dominance excludes Vagabond (canGoFor), and Most points (noPointsBy). Nothing to pick:
    saving asks when it doesn't add up (againstRestrictions).
    And how many points it takes to win (goalsOf): { label: 'Points to win', options: ['Most points'], goal: 30, of: ['Most points'] }, or one
-   for each team: { …, options: ['Most points', 'Free Peoples'], goal: 4, of: ['Most points', 'Teams'] }. */
+   for each team: { …, options: ['Most points', 'Free Peoples'], goal: 4, of: ['Most points', 'Teams'] }. Does it depend on how many play,
+   then goal says from how many it is what: { 2: 40, 3: 35, 4: 30 } (goalWith). */
 /** Winning on points, as it's called among the ways to win (games.scores_points, and low_wins for the second). */
 const POINTS_WAYS = ['Most points', 'Fewest points'];
 const pointsWay = (game) => POINTS_WAYS[game?.lowWins ? 1 : 0];
@@ -571,13 +572,30 @@ const noPointsBy = (game, result, setup) =>
     return other && (other.who ? other.who(result) : other.there(setup)) ? [other] : [];
   });
 /** How many points it takes to win, where the game says so: { points, team: whose that is, or nothing when it's the same for everyone }. */
-const goalsOf = (game) => (game?.scoresPoints && !game.lowWins ? choicesOf(game).filter((c) => c.goal > 0).map((c) => ({ points: c.goal, team: c.options[1] })) : []);
-/** "30 to win", "10 for Shadow, 4 for Free Peoples"; '' when it doesn't say. */
-const goalsText = (goals) => goals.map(({ points, team }) => `${points} ${team ? `for ${team}` : 'to win'}`).join(', ');
-/** The same for who plays it (players, or teams): { id: points }. */
-function goalsFor(game, ids) {
+const goalsOf = (game) => (game?.scoresPoints && !game.lowWins ? choicesOf(game).filter((c) => c.goal).map((c) => ({ points: c.goal, team: c.options[1] })) : []);
+/** Does it depend on how many play? Then it's { players: points }, each from that many on. */
+const byCount = (points) => typeof points === 'object';
+/** What it takes with this many players. */
+const goalWith = (points, players) => (byCount(points) ? points[Object.keys(points).findLast((n) => n <= players)] : points);
+/** "30 to win", "10 for Shadow, 4 for Free Peoples", "40 with 2 players, 35 with 3, 30 with 4"; '' when it doesn't say. most: how many can play. */
+const goalsText = (goals, most = Infinity) =>
+  goals
+    .flatMap(({ points, team }) => {
+      if (!byCount(points)) return `${points} ${team ? `for ${team}` : 'to win'}`;
+      const from = Object.keys(points).map(Number);
+      return from.map((n, i) => {
+        const to = (from[i + 1] ?? most + 1) - 1;
+        const who = to === Infinity ? `${n} or more` : to > n ? `${n}–${to}` : n;
+        return `${points[n]} with ${i ? who : plural(who, 'player')}`;
+      });
+    })
+    .join(', ');
+/** For how many a game is at most, with any of its expansions; Infinity when it doesn't say. */
+const seats = (max, boxes) => (max ? Math.max(max, ...(boxes ?? []).map((b) => b.players ?? 0)) : Infinity);
+/** What it takes for who plays it now (players, or teams), with this many players: { id: points }. */
+function goalsFor(game, ids, players) {
   const goals = goalsOf(game);
-  return Object.fromEntries(ids.map((id) => [id, (goals.find((x) => x.team === id) ?? goals.find((x) => !x.team))?.points]).filter(([, n]) => n));
+  return Object.fromEntries(ids.map((id) => [id, goalWith((goals.find((x) => x.team === id) ?? goals.find((x) => !x.team))?.points, players)]).filter(([, n]) => n));
 }
 /** What someone with this role picks: what goes with it, then what every player does. */
 /** What players pick besides their role (a character, captains): not what they won by, or a restriction. */
@@ -2819,7 +2837,7 @@ function draftAside() {
   return {
     last: ids.filter((id) => !wayOf(id)?.win.shares && draftNoPoints(id).length),
     along: Object.fromEntries(ids.map((id) => [id, draftAim(id)?.with]).filter(([, other]) => other)),
-    goals: draftPoints() ? goalsFor(gameById(draft.gameId), ids) : {},
+    goals: draftPoints() ? goalsFor(gameById(draft.gameId), ids, draftPlaying().length) : {},
   };
 }
 /** Everyone's points are in, and nobody has what it takes to win: that, to say with what to do; '' otherwise. */
@@ -2829,7 +2847,8 @@ function nobodyMadeIt() {
   const scores = draftScores();
   const waiting = (id) => scores[id] == null && !last.includes(id) && !along[id];
   if (!needed.length || !Object.keys(scores).length || draftIds().some((id) => waiting(id) || scores[id] >= goals[id])) return '';
-  return `${draftInTeams() ? 'No team' : 'Nobody'} has the ${needed.length > 1 ? 'points' : plural(needed[0], 'point')} to win`;
+  const players = goalsOf(gameById(draft.gameId)).some((x) => byCount(x.points)) ? ` with ${plural(draftPlaying().length, 'player')}` : '';
+  return `${draftInTeams() ? 'No team' : 'Nobody'} has the ${needed.length > 1 ? 'points' : plural(needed[0], 'point')} to win${players}`;
 }
 /** Everyone (or every team) that won, as the form stands. */
 function draftWinnerIds() {
@@ -4279,7 +4298,7 @@ function recordedPoints(game) {
   const aside = {
     last: game.results.filter((r) => r.score == null && (teams || !ways.get(r.aim?.way)?.shares) && noPoints(r)).map((r) => (teams ? r.team : r.playerId)),
     along: Object.fromEntries(game.results.filter((r) => !teams && r.aim?.with && ways.has(r.aim.way)).map((r) => [r.playerId, r.aim.with])),
-    goals: goalsFor(gameById(game.gameId), ids),
+    goals: goalsFor(gameById(game.gameId), ids, game.results.length),
   };
   const best = placesFromPoints(ids, scores, {}, low, aside);
   return {
@@ -5847,27 +5866,65 @@ const setLineHTML = (name, action, label) =>
 function setPointsWay(low) {
   pointsRow()?.remove();
   formGoals.clear();
+  goalsByCount = false;
   if (low === null) return;
   const goals = low ? '' : '<p class="exp-label">Points needed to win, if there’s a number</p><div class="goals"></div>';
   $('#way-list').insertAdjacentHTML('afterbegin', `<li class="points-row has-panel" data-row="${POINTS_ROW}" ${low ? 'data-low' : ''}>${setLineHTML(POINTS_WAYS[low ? 1 : 0], 'remove-points', 'Way to win')}${rowPanelHTML(POINTS_ROW, false, goals)}</li>`);
 }
-/** How many points it takes to win: one number, or one for each team when they have names. */
-const formGoals = new Map(); // what's typed: the team's row ('' for everyone) → the number, also while it isn't there
+/** How many points it takes to win: one number; or one for each team when they have names; or one for each number of players. */
+const formGoals = new Map(); // what's typed: the team's row ('' for everyone), or "with 3" → the number, also while it isn't there
+let goalsByCount = false;
+const withCount = (n) => `with ${n}`;
 const goalInputs = () => [...document.querySelectorAll('#way-list .goals input')];
 function goalsFollow() {
   const box = pointsRow()?.querySelector('.goals');
   if (!box) return;
   for (const x of goalInputs()) formGoals.set(x.dataset.goal, x.value);
   const teams = against() === 'teams' ? teamRows().filter((x) => x.name) : [];
+  const counts = goalCounts();
+  const way = teams.length > 1 ? 'team' : goalsByCount ? 'count' : '';
   const field = ({ row, name }) =>
     `<label>${name ? `<span>${esc(name)}</span>` : ''}<input type="number" data-goal="${row}" min="1" step="any" inputmode="decimal" aria-label="Points needed to win${name ? `: ${esc(name)}` : ''}"></label>`;
-  const html = (teams.length > 1 ? teams : [{ row: '', name: '' }]).map(field).join('');
-  if (box.dataset.shown === html) return;
-  box.innerHTML = box.dataset.shown = html;
-  for (const x of goalInputs()) x.value = formGoals.get(x.dataset.goal) ?? '';
+  const rows = { team: teams, count: counts.map(({ n, name }) => ({ row: withCount(n), name })), '': [{ row: '', name: '' }] }[way];
+  const other = way === 'team' || (!way && counts.length < 2) ? '' : `<button type="button" class="link-btn" data-action="goals-by-count">${way ? 'The same however many play?' : 'Depends on how many play?'}</button>`;
+  const html = rows.map(field).join('') + other;
+  if (box.dataset.shown !== html) {
+    box.innerHTML = box.dataset.shown = html;
+    box.dataset.for = way;
+    for (const x of goalInputs()) x.value = formGoals.get(x.dataset.goal) ?? '';
+  }
+  // Left empty, it's the same as with fewer players: that number is in the box, in grey.
+  if (way === 'count') goalInputs().reduce((before, x) => (x.placeholder = before, x.value || before), '');
+}
+/** The numbers of players to ask it for: what the game and its expansions are for, and those that have a number already. Ten will do: the last
+ * is for more as well. */
+function goalCounts() {
+  const { minPlayers, maxPlayers } = $('#game-form').elements;
+  const min = Number(minPlayers.value) || 2;
+  const most = seats(Number(maxPlayers.value), formBoxes);
+  const last = Math.min(most === Infinity ? 4 : most, min + 9);
+  const typed = [...formGoals].filter(([row, points]) => row.startsWith('with ') && (points || document.activeElement?.dataset.goal === row)).map(([row]) => Number(row.slice(5)));
+  const counts = [...new Set([...Array.from({ length: Math.max(1, last - min + 1) }, (_, i) => min + i), ...typed])].sort((a, b) => a - b);
+  return counts.map((n, i) => ({ n, name: most > n && i === counts.length - 1 ? `${n}+ players` : plural(n, 'player') }));
+}
+/** One number, or one for each number of players: what's there goes along, as the first. */
+function switchGoals() {
+  const [from, to] = [goalInputs().find((x) => x.value)?.value, goalsByCount ? '' : withCount(goalCounts()[0].n)];
+  goalsFollow(); // what's typed is kept
+  goalsByCount = !goalsByCount;
+  if (from || !to) formGoals.set(to, from ?? '');
+  goalsFollow();
+  (goalInputs().find((x) => !x.value) ?? goalInputs()[0]).focus();
 }
 /** Those filled in, as goalsOf has them. */
-const typedGoals = () => goalInputs().filter((x) => Number(x.value) > 0).map((x) => ({ points: Number(x.value), ...(x.dataset.goal && { team: nameInRow(rowOf(x.dataset.goal)) }) }));
+function typedGoals() {
+  const typed = goalInputs().map((x) => [x.dataset.goal, Number(x.value)]).filter(([, points]) => points > 0);
+  if (pointsRow()?.querySelector('.goals')?.dataset.for !== 'count') return typed.map(([row, points]) => ({ points, ...(row && { team: nameInRow(rowOf(row)) }) }));
+  const steps = typed.filter(([, points], i) => points !== typed[i - 1]?.[1]); // the same as with fewer says nothing
+  if (!steps.length) return [];
+  const all = steps.length === 1 && steps[0][0] === goalInputs()[0].dataset.goal;
+  return [{ points: all ? steps[0][1] : Object.fromEntries(steps.map(([row, points]) => [row.slice(5), points])) }];
+}
 const goalEntry = ({ points, team }) => ({ label: 'Points to win', options: [POINTS_WAYS[0], ...(team ? [team] : [])], goal: points, of: [POINTS_WAYS[0], ...(team ? [OF_TEAMS] : [])] });
 /** The game can beat everyone (canLose): the last line. */
 function setNobodyWay(on) {
@@ -6521,7 +6578,7 @@ function marksFollow(lines) {
     const row = rowIdOf(li);
     const limits = linesOf(row, lines).length;
     const options = li.win ? optionsOf(li).filter(nameInRow).length : 0;
-    const goals = row === POINTS_ROW ? goalsText(typedGoals()) : '';
+    const goals = row === POINTS_ROW ? goalsText(typedGoals(), seats(Number($('#game-form').elements.maxPlayers.value), formBoxes)) : '';
     const there = [...(goals ? [goals] : []), ...(li.win && joinsRow(li) && against() !== 'teams' ? ['joins another player'] : []), ...(options ? [plural(options, 'option')] : []), ...cards.filter((div) => div.querySelector('.choice-for').value === row).map(picksText), ...(limits ? [plural(limits, 'restriction')] : [])];
     let mark = li.querySelector(':scope > .row-line > .row-has');
     if (!there.length) {
@@ -7365,7 +7422,12 @@ function fillGameForm(id = null, { kind = 'board', owner = null, suggest = false
     if (!isRestriction(c)) addSetupChoice(c, (o) => idsOf(optionBoxes(game, c.label, o)));
   }
   loadRestrictions(game);
-  for (const { points, team } of goalsOf(game)) formGoals.set(team ? teamRows().find((x) => x.name === team)?.row : '', points);
+  for (const { points, team } of goalsOf(game)) {
+    if (byCount(points)) {
+      goalsByCount = true;
+      for (const [n, x] of Object.entries(points)) formGoals.set(withCount(n), String(x));
+    } else formGoals.set(team ? teamRows().find((x) => x.name === team)?.row : '', String(points));
+  }
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
@@ -7550,7 +7612,7 @@ function gameDiff(was, now) {
 
   // The ways to win, points and nobody among them, and what there is to pick for one.
   const ways = (g) => [
-    ...(g.scoresPoints && !g.coop ? [`${pointsWay(g)}${goalsOf(g).length ? ` (${goalsText(goalsOf(g))})` : ''}`] : []),
+    ...(g.scoresPoints && !g.coop ? [`${pointsWay(g)}${goalsOf(g).length ? ` (${goalsText(goalsOf(g), seats(g.max_players, g.boxes))})` : ''}`] : []),
     ...waysOf(g).map((c) => `${c.label}${c.win.shares ? ' (joins another player)' : ''}`),
     ...(g.can_lose ? [GAME_WINS] : []),
   ];
@@ -10302,6 +10364,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'remove-points':
       setPointsWay(null);
+      break;
+    case 'goals-by-count':
+      switchGoals();
       break;
     case 'way-nobody':
       tappedWay(() => setNobodyWay(true));

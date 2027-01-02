@@ -989,9 +989,14 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .panel-head b { display: none; } /* it's right above */
 /* How many points it takes to win: one number, or one for each team */
 .row-panel > .exp-label { margin: 0; }
-.goals { display: grid; grid-template-columns: fit-content(60%) 5rem; align-items: center; gap: .35rem .7rem; font-size: .9rem; font-weight: 600; }
-.goals label { display: contents; }
-.goals input { width: 5rem; min-height: 2.1rem; padding: .2rem .5rem; font-weight: 700; }
+.goals { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; font-size: .9rem; font-weight: 600; }
+.goals[data-for="team"] { display: grid; grid-template-columns: fit-content(60%) 5rem; row-gap: .35rem; }
+.goals[data-for="team"] label { display: contents; }
+.goals[data-for="count"] label { display: grid; gap: .1rem; font-size: .82rem; }
+.goals[data-for="count"] .link-btn { flex-basis: 100%; text-align: left; }
+.goals .link-btn { font-size: .88rem; }
+.goals input { width: 5rem; min-height: 2.1rem; padding: .2rem .5rem; font-size: .9rem; font-weight: 700; }
+.goals input::placeholder { font-weight: 500; opacity: .7; }
 .panel-lines { container-type: inline-size; display: grid; gap: .35rem; }
 .panel-lines:empty { display: none; }
 @container (min-width: 34rem) { .panel-head b { display: inline; } }
