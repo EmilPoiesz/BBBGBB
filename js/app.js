@@ -1289,7 +1289,7 @@ function libraryCardHTML(person) {
   const games = boardGames().filter((g) => holdersOf(g).includes(person)).sort(favoritesFirst(undefined, person));
   const mine = person === myPerson();
   const tile = (e) => `<a class="shelf-game" href="${libraryHash(person, e.games[0].id)}" ${accentOf(pictured(e).id)}>
-        <span class="lib-thumb" aria-hidden="true">${entryThumb(e)}</span><span class="shelf-name">${esc(e.name)}</span></a>`;
+        <span class="lib-thumb" style="--w:${widthFor(pictureShapes.get(pictureKey(pictured(e))))}" aria-hidden="true">${entryThumb(e)}</span><span class="shelf-name">${esc(e.name)}</span></a>`;
   return `<section class="card pf-library">
       <div class="pf-library-head">
         <h2>${esc(libraryTitle(person))}</h2>
@@ -5929,9 +5929,11 @@ const trimmedPictures = new Map(); // saved picture → the same without margins
 const pictureSrc = (image) => trimmedPictures.get(image) || image;
 // A wide box (a picture at least 1.2 times as wide as tall) goes across the top of its card, to be seen at a good size;
 // square and tall ones sit beside the name. Learned as each picture loads, kept for the visit.
-const widePictures = new Map(); // picture key → true (wide) / false
+const pictureShapes = new Map(); // picture key → how many times as wide as tall
+/** On a library's card on your page every box has its own shape, and about the same area: how wide one is, next to a square one. */
+const widthFor = (shape = 1) => Math.sqrt(shape).toFixed(3);
 const pictureKey = (g) => `${g.id}:${g.image?.length ?? 0}`;
-const isWidePicture = (g) => Boolean(g.image) && widePictures.get(pictureKey(g)) === true;
+const isWidePicture = (g) => Boolean(g.image) && pictureShapes.get(pictureKey(g)) >= 1.2;
 document.addEventListener(
   'load',
   (e) => {
@@ -5956,9 +5958,10 @@ document.addEventListener(
         }
       }
     }
-    const wide = img.naturalWidth >= img.naturalHeight * 1.2;
-    if (img.dataset.key) widePictures.set(img.dataset.key, wide);
-    img.closest('.lib-card:not(.lib-entry)')?.classList.toggle('wide-pic', wide); // (in the list they're all as high)
+    const shape = img.naturalWidth / img.naturalHeight;
+    if (img.dataset.key) pictureShapes.set(img.dataset.key, shape);
+    img.closest('.lib-card:not(.lib-entry)')?.classList.toggle('wide-pic', shape >= 1.2); // (in the list they're all as high)
+    img.closest('.shelf .lib-thumb')?.style.setProperty('--w', widthFor(shape));
   },
   true
 );

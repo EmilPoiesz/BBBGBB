@@ -76,6 +76,34 @@ test('the library’s card: the first games in it, two rows of them, a family as
   assert.deepEqual(page.errors, []);
 });
 
+test('the boxes on the library’s card: each in its own shape, all of it, about as big as the others, standing on one line', async () => {
+  const page = await as(ada, '?db=test#home');
+  const draw = ([w, h]) => page.evaluate(([w, h]) => {
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const x = c.getContext('2d');
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { x.fillStyle = `hsl(${(i * 7 + j) * 31} 70% 50%)`; x.fillRect((i * w) / 12, (j * h) / 12, w / 12, h / 12); }
+    return c.toDataURL('image/png');
+  }, [w, h]);
+  for (const [id, size] of [['g-azul', [240, 180]], ['g-wing', [180, 260]]]) await givePictures(ada, id, { game: await draw(size) });
+  await db.query(`insert into public.games (id, name) values ('g-catan', 'Catan')`);
+  await db.value(ada.id, `select public.own_game('g-catan')`);
+  await page.reload();
+  await page.waitForFunction(() => [...document.querySelectorAll('.shelf .lib-img')].filter((i) => i.complete && i.dataset.trimmed).length === 2);
+  await settled(page);
+  const boxes = await page.locator('.shelf-game').evaluateAll((all) =>
+    all.map((el) => {
+      const box = el.querySelector('.lib-thumb');
+      return { name: el.querySelector('.shelf-name').textContent, w: box.clientWidth, h: box.clientHeight, foot: Math.round(box.getBoundingClientRect().bottom), text: Math.round(el.querySelector('.shelf-name').getBoundingClientRect().top) };
+    })
+  );
+  assert.deepEqual(boxes.map((b) => b.name), ['Azul', 'Catan', 'Wingspan']);
+  const near = (x, y) => Math.abs(x / y - 1) < 0.08;
+  for (const [i, shape] of [240 / 180, 1, 180 / 260].entries()) assert.ok(near(boxes[i].w / boxes[i].h, shape), `${boxes[i].name}: ${boxes[i].w}×${boxes[i].h}`);
+  for (const b of boxes) assert.ok(near(b.w * b.h, boxes[1].w * boxes[1].h), `${b.name}: about as big as a square one`);
+  assert.deepEqual([new Set(boxes.map((b) => b.foot)).size, new Set(boxes.map((b) => b.text)).size], [1, 1], 'on one line, their names too');
+  assert.deepEqual([await overflow(page), page.errors], [0, []]);
+});
+
 test('My games history, closed: your place on the corner of the game’s box, who played and when; two cards for a card game, just the place without a picture', async () => {
   const page = await as(ada, '?db=test#home');
   const pictures = await page.evaluate(() => {

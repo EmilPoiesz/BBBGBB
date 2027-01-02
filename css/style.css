@@ -1529,10 +1529,12 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-library-all { font-weight: 700; color: var(--blue); text-decoration: none; white-space: nowrap; }
 .pf-library-all::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
 .pf-library p { margin: 0; }
-.shelf { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .9rem .8rem; }
-.shelf-game { position: relative; z-index: 1; display: grid; gap: .4rem; align-content: start; color: inherit; text-decoration: none; }
-.shelf .lib-thumb { width: 100%; aspect-ratio: 1; transition: transform .15s; }
-.shelf .lib-img { height: 100%; max-height: none; }
+.shelf { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .9rem .6rem; }
+.shelf-game { position: relative; z-index: 1; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: .4rem; justify-items: center; color: inherit; text-decoration: none; }
+/* Each box in its own shape, all of it, and all about as big (--w: how wide, next to a square one). A row of them stands on one line, their names on the next */
+.shelf .lib-thumb { align-self: end; width: calc(84% * var(--w, 1)); max-width: 100%; aspect-ratio: 1; border-radius: 9px; transition: transform .15s; }
+.shelf .lib-thumb:has(> .lib-img) { aspect-ratio: auto; }
+.shelf .lib-img { max-height: none; aspect-ratio: auto calc(var(--w, 1) * var(--w, 1)); }
 .shelf .lib-fallback { font-size: 1.9rem; }
 .shelf-game:hover .lib-thumb { transform: translateY(-2px); }
 .shelf-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .84rem; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
