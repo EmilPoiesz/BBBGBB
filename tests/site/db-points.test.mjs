@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { latest, places, points, record, rules, save, scoring, status, tapPlace } from '../helpers/recording.mjs';
-import { answer, fillNew, gamePage, go, overflow, wonOn } from '../helpers/site.mjs';
+import { answer, gamePage, go, nameTeams, overflow, teamCard, wonOn } from '../helpers/site.mjs';
 import { ada, as, ben, db } from '../helpers/site-db.mjs';
 
 test('points: said once on the game; then everyone has a box for theirs, and the places follow, ties too', async () => {
@@ -360,15 +360,21 @@ test('points needed to win, for each team its own: the one that has them won, al
     await r.locator('.goals input').fill('7');
     await answer(page, 'In teams');
     assert.deepEqual(await goals(page), { '': '7' }, 'teams without a name: the same for all');
-    for (const team of ['Shadow', 'Free Peoples']) {
-      await fillNew(r.locator('#team-new'), team);
-      await r.locator('#team-new').press('Enter');
-    }
-    assert.deepEqual(await goals(page), { Shadow: '', 'Free Peoples': '' });
-    await r.locator('.goals input').nth(0).fill('10');
-    await r.locator('.goals input').nth(1).fill('4');
-    assert.equal(await r.locator('.points-row .row-has').getAttribute('title'), 'Most points: 10 for Shadow, 4 for Free Peoples');
+    await nameTeams(page, 'Shadow', 'Free Peoples');
+    await teamCard(page, 0).locator('[data-action="team-goal"]').click();
+    assert.equal(await page.evaluate(() => document.activeElement.placeholder), '7', 'what it is for every team');
+    await page.keyboard.type('10');
+    await teamCard(page, 1).locator('[data-action="team-goal"]').click();
+    await page.keyboard.type('4');
+    await teamCard(page, 0).locator('.team-name').click();
+    assert.deepEqual([await goals(page), await teamCard(page, 1).locator('.team-goal').isVisible()], [{ '': '7' }, true]);
     assert.equal(await overflow(page), 0);
+  });
+  // A team with its own has that; 7 is for any other.
+  assert.deepEqual(await savedSetup('g-wing'), [toWin(7), toWin(10, 'Shadow'), toWin(4, 'Free Peoples')]);
+  await rules(page, 'Wingspan', async (r) => {
+    await r.locator('.points-row input').first().click();
+    await r.locator('.goals input').fill('');
   });
   assert.deepEqual(await savedSetup('g-wing'), [toWin(10, 'Shadow'), toWin(4, 'Free Peoples')]);
   await record(page, 'Wingspan', ['Ben']);
@@ -388,7 +394,7 @@ test('points needed to win, for each team its own: the one that has them won, al
   await page.click('[data-action="follow-points"]');
   await save(page);
   assert.deepEqual((await latest()).results, { Ada: [1, 4, 'Free Peoples'], Ben: [2, 6, 'Shadow'] });
-  await rules(page, 'Wingspan', (r) => r.locator('#team-list input').nth(1).fill('Fellowship'));
+  await rules(page, 'Wingspan', () => nameTeams(page, 'Shadow', 'Fellowship'));
   assert.deepEqual(await savedSetup('g-wing'), [toWin(10, 'Shadow'), toWin(4, 'Fellowship')]);
   await rules(page, 'Wingspan', () => answer(page, 'Everyone for themselves'));
   assert.deepEqual(await savedSetup('g-wing'), [], 'no teams, no numbers of theirs');

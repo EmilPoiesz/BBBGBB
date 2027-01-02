@@ -245,6 +245,15 @@ export async function wonOn(page, points) {
   await answer(page, points);
 }
 
+/** A team's card in a game's form (the first one: 0), and their names, one after the other, with more cards when there are too few. */
+export const teamCard = (page, i) => page.locator('#team-list > .team-card').nth(i);
+export async function nameTeams(page, ...names) {
+  for (const [i, name] of names.entries()) {
+    if (i >= (await page.locator('#team-list > .team-card').count())) await page.click('[data-action="team-new"]');
+    await teamCard(page, i).locator('.team-name').fill(name);
+  }
+}
+
 /** The text of the last toast. */
 export const toast = (page) => page.locator('#toast').textContent();
 

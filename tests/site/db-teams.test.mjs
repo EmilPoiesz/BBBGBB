@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { latest, points, record, row, rules, save, scoring, status, tapPlace } from '../helpers/recording.mjs';
 import { goTo, lineOf, restrict } from '../helpers/expansions.mjs';
-import { addPlayer, answer, countFor, fillNew, go, overflow, settled, takeOut, wonOn } from '../helpers/site.mjs';
+import { addPlayer, answer, countFor, go, nameTeams, overflow, settled, takeOut, teamCard, wonOn } from '../helpers/site.mjs';
 import { ada, as, db } from '../helpers/site-db.mjs';
 import { entry, restrict as restrictIn, restrictions } from '../helpers/ways.mjs';
 
@@ -13,7 +13,7 @@ test('how it’s played and won: only what applies is there; the rest stays as i
   const how = async () => (await db.query(`select coop, team_size, sides, scores_points, low_wins, winner_only, can_lose, no_turns from public.games where id = 'g-wing'`)).rows[0];
   const before = await how();
   const page = await as(ada, '?db=test#home');
-  const asked = () => page.locator('.form-part').nth(1).locator(':scope > .ask:visible').evaluateAll((els) => els.map((el) => el.querySelector('.exp-label').textContent.trim()));
+  const asked = () => page.locator('.form-part').nth(1).locator(':scope > .ask:visible').evaluateAll((els) => els.map((el) => [...el.querySelector('.exp-label').childNodes].filter((x) => x.checkVisibility?.() ?? true).map((x) => x.textContent).join('').trim()));
   const ways = () => page.locator('#way-list > li:not(.add-row)').evaluateAll((els) => els.map((el) => el.querySelector('input').value));
   const chosen = () => page.locator('.form-part').nth(1).locator('.owner-opt:visible:has(input:checked)').allInnerTexts();
   await rules(page, 'Wingspan', async () => {
@@ -21,7 +21,7 @@ test('how it’s played and won: only what applies is there; the rest stays as i
     assert.deepEqual(await ways(), ['Fewest points', 'The game beats you all']);
     assert.deepEqual(await chosen(), ['Everyone for themselves', 'Winners and losers']);
     await answer(page, 'In teams');
-    assert.deepEqual(await asked(), ['Who plays against whom', 'Team names, if they’re always the same', 'How it ends', 'Ways to win']);
+    assert.deepEqual(await asked(), ['Who plays against whom', 'The teams: name them if they’re always the same', 'How it ends', 'Ways to win, for every team']);
     assert.equal(await page.locator('#way-list > .add-row').isVisible(), true, 'a team can win another way as well');
     await answer(page, 'Cooperative');
     assert.deepEqual([await asked(), await chosen()], [['Who plays against whom', 'How it ends'], ['Cooperative', 'Won or lost']]);
@@ -98,16 +98,16 @@ test('teams that are always the same: any number in each, one of them wins; your
   };
   await rules(page, 'Wingspan', async (r) => {
     assert.equal(await r.locator('#team-list').isVisible(), false, 'only for a game in teams');
+    const cards = () => r.locator('.team-name').evaluateAll((all) => all.map((el) => el.value || el.placeholder));
     await answer(page, 'In teams');
     await answer(page, 'Winners and losers');
-    await fillNew(r.locator('#team-new'), 'Mr. X');
-    assert.equal(await problem(), 'Who does Mr. X play against? Add the other team, or leave the names out.', '(“Add” needn’t be tapped)');
-    await page.keyboard.press('Enter');
-    await r.locator('#team-new').press('Enter');
-    await fillNew(r.locator('#team-new'), 'B');
-    await r.locator('#team-new').press('Enter');
+    assert.deepEqual([await cards(), await teamCard(page, 0).locator('[data-action="remove-list-item"]').isVisible()], [['Team A', 'Team B'], false], 'two, straight away');
+    await nameTeams(page, 'Mr. X');
+    assert.equal(await problem(), 'Who does Mr. X play against? Name the other team as well, or leave the names out.');
+    await teamCard(page, 0).locator('.team-name').press('Enter');
+    await page.keyboard.type('B');
     assert.equal(await problem(), 'Give the teams names longer than one letter.', 'that’s what one without a name is called');
-    const second = r.locator('#team-list > li:not(.add-row) input').nth(1);
+    const second = teamCard(page, 1).locator('.team-name');
     await second.fill('mr. x');
     assert.equal(await problem(), 'There are two teams called “mr. x”.');
     await second.fill('Detectives');
@@ -130,23 +130,21 @@ test('teams that are always the same: any number in each, one of them wins; your
   const byTeam = page.locator('.role-stats', { hasText: 'By team' });
   await byTeam.locator('summary').click();
   assert.match(await byTeam.innerText(), /Mr\. X\s+1 of 1\s+1 of 1\s+Detectives\s+0 of 1\s+–/);
-  await rules(page, 'Wingspan', (r) => r.locator('#team-list input').first().fill('Mister X'));
+  await rules(page, 'Wingspan', () => nameTeams(page, 'Mister X'));
   assert.equal((await latest()).results.Ada[2], 'Mister X');
   // Without names it's still played in teams; and a third one is a team like the others.
   await rules(page, 'Wingspan', async (r) => {
-    for (const _ of [1, 2]) await r.locator('#team-list .icon-btn').first().click();
+    for (const _ of [1, 2]) {
+      await r.locator('#team-list .icon-btn:visible').first().click();
+      await settled(page);
+    }
+    assert.equal(await r.locator('.team-card').count(), 2, 'there are always two');
     await answer(page, '1st, 2nd, 3rd…');
   });
   const how = async () => (await db.query(`select team_size, sides, winner_only from public.games where id = 'g-wing'`)).rows[0];
   assert.deepEqual([(await how()).team_size > 0, (await how()).sides, (await how()).winner_only], [true, null, false]);
   assert.match(await page.locator('.lib-card[data-accent="g-wing"] .chips').first().innerText(), /In teams/);
-  await rules(page, 'Wingspan', async (r) => {
-    await fillNew(r.locator('#team-new'), 'Villagers');
-    for (const name of ['Werewolves', 'Loners']) {
-      await r.locator('#team-new').press('Enter');
-      await page.keyboard.type(name);
-    }
-  });
+  await rules(page, 'Wingspan', () => nameTeams(page, 'Villagers', 'Werewolves', 'Loners'));
   assert.deepEqual((await how()).sides, ['Villagers', 'Werewolves', 'Loners']);
   await record(page, 'Wingspan', []);
   for (const [name, team] of [['Ada', 'Villagers'], ['Ben', 'Werewolves'], ['Cleo', 'Villagers'], ['Dev', 'Loners']]) await tapPlace(page, name, team);
@@ -281,91 +279,111 @@ test('nobody may win: nobody won, so no places and no leaderboard; in your stati
 const only = (role, team) => entry('needs', [role, team], ['', 'Teams']);
 const from = (role, players) => entry('from', [role], [''], players);
 
-test('roles for one team: under its name in the form, and not as a restriction; they follow what happens to the team', async () => {
+test('a team’s card: its roles, ways to win, points and restrictions, saved as restrictions; what’s for every team is on the lists, and it follows what happens to the team', async () => {
   const page = await as(ada, '?db=test#home');
-  const wing = async () => (await db.query(`select role_label, roles, setup, sides from public.games where id = 'g-wing'`)).rows[0];
-  const section = page.locator('#roles-section');
-  /** What's under each heading: { Shadow: ['Sauron'] }. */
+  page.setDefaultTimeout(5000);
+  const wing = async () => (await db.query(`select role_label, roles, setup, sides, scores_points from public.games where id = 'g-wing'`)).rows[0];
+  const form = page.locator('#game-form');
+  /** What's on each card, and on the lists for every team: { Shadow: 'Corruption | Sauron, Isengard' }. */
   const lists = () =>
-    section.evaluate((el) =>
-      Object.fromEntries([...el.querySelectorAll('.by-team > .exp-list, #role-list')].map((ul) => [ul.previousElementSibling.hidden ? '' : ul.previousElementSibling.textContent, [...ul.querySelectorAll(':scope > li[data-row] > .row-line > input')].map((x) => x.value)]))
-    );
-  const add = async (team, ...names) => {
-    await section.locator(`[aria-label="+ Add a nation for ${team}"]`).click();
-    for (const [i, name] of names.entries()) {
-      if (i) await page.keyboard.press('Enter');
+    page.evaluate(() => {
+      const names = (el) => [...el.querySelectorAll(':scope > li[data-row] > .row-line > input')].map((x) => x.value).join(', ');
+      const two = (...lists) => lists.map(names).filter(Boolean).join(' | ');
+      const cards = [...document.querySelectorAll('.team-card')].map((li) => [li.querySelector('.team-name').value || li.querySelector('.team-name').placeholder, two(...li.querySelectorAll('.team-part > .exp-list'))]);
+      return Object.fromEntries([...cards, ['any', two(document.querySelector('#way-list'), document.querySelector('#role-list'))]]);
+    });
+  const add = async (i, part, ...names) => {
+    const [link, tile] = [teamCard(page, i).locator(`[data-action="team-add"][data-part="${part}"]`), teamCard(page, i).locator(`[data-part="${part}"] .add-tile`)];
+    const input = teamCard(page, i).locator(`[data-part="${part}"] .list-new`);
+    if (await link.isVisible()) await link.click();
+    else if (await tile.isVisible()) await tile.click();
+    await input.waitFor();
+    for (const [n, name] of names.entries()) {
+      if (n) await page.keyboard.press('Enter');
       await page.keyboard.type(name);
     }
   };
-  const edit = (fill) =>
-    rules(page, 'Wingspan', async () => {
-      if (!(await section.evaluate((el) => el.open))) await section.locator('> summary').click();
-      await fill();
-    });
+  const edit = (fill) => rules(page, 'Wingspan', fill);
   await edit(async () => {
-    await page.fill('#role-label', 'Nations');
-    assert.deepEqual(await lists(), { '': [] });
     await answer(page, 'In teams');
-    assert.deepEqual(await lists(), { '': [] }, 'teams without a name: one list');
-    for (const team of ['Free Peoples', 'Shadow']) {
-      await fillNew(page.locator('#team-new'), team);
-      await page.keyboard.press('Enter');
-    }
-    assert.deepEqual(await lists(), { 'Free Peoples': [], Shadow: [], 'Any team': [] });
-    await add('Free Peoples', 'Gondor', 'Rohan');
+    await add(0, 'role-list', 'Gondor', 'Rohan');
     await page.keyboard.press('Enter');
-    await add('Shadow', 'Sauron', 'Isengard'); // (“Add” needn’t be tapped for the last)
+    await page.click('#game-save');
+    assert.equal(await page.locator('#game-error').textContent(), 'Give Team A a name: it has something of its own.');
+    await teamCard(page, 0).locator('.team-name').fill('Free Peoples');
+    await page.keyboard.press('Enter'); // on to the other one
+    await page.keyboard.type('Shadow');
+    await teamCard(page, 0).locator('.role-called').fill('Nations');
+    await add(0, 'way-list', 'Ring victory');
+    await page.keyboard.press('Enter');
+    await teamCard(page, 0).locator('[data-action="team-goal"]').click(); // then it's won on points
+    await page.keyboard.type('4');
+    await add(1, 'role-list', 'Sauron', 'Isengard');
+    assert.equal(await teamCard(page, 1).locator('.role-called').inputValue(), 'Nations');
+    await page.keyboard.press('Enter');
+    await add(1, 'way-list', 'Corruption'); // (“Add” needn’t be tapped for the last)
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Shadow: 'Sauron, Isengard', any: 'Most points' });
     assert.equal(await overflow(page), 0);
   });
-  const teams = [only('Gondor', 'Free Peoples'), only('Rohan', 'Free Peoples'), only('Sauron', 'Shadow'), only('Isengard', 'Shadow')];
-  const saved = { role_label: 'Nations', roles: ['Gondor', 'Rohan', 'Sauron', 'Isengard'], setup: teams, sides: ['Free Peoples', 'Shadow'] };
-  assert.deepEqual(await wing(), saved);
-  await edit(async () => {
-    assert.deepEqual(await lists(), { 'Free Peoples': ['Gondor', 'Rohan'], Shadow: ['Sauron', 'Isengard'], 'Any team': [] });
-    assert.equal(await section.locator('.row-has').count(), 0, 'the heading says it');
+  const ring = entry('needs', ['Ring victory', 'Free Peoples'], ['Ring victory', 'Teams']);
+  const corruption = entry('needs', ['Corruption', 'Shadow'], ['Corruption', 'Teams']);
+  const way = (label) => ({ label, options: [], win: {} });
+  const goal = { label: 'Points to win', options: ['Most points', 'Free Peoples'], goal: 4, of: ['Most points', 'Teams'] };
+  const nations = { 'Free Peoples': [only('Gondor', 'Free Peoples'), only('Rohan', 'Free Peoples')], Shadow: [only('Sauron', 'Shadow'), only('Isengard', 'Shadow')] };
+  const first = await wing();
+  assert.deepEqual({ ...first, setup: new Set(first.setup.map((c) => JSON.stringify(c, Object.keys(c).sort()))) }, {
+    role_label: 'Nations', roles: ['Gondor', 'Rohan', 'Sauron', 'Isengard'], sides: ['Free Peoples', 'Shadow'], scores_points: true,
+    setup: new Set([way('Ring victory'), way('Corruption'), ...nations['Free Peoples'], ring, ...nations.Shadow, corruption, goal].map((c) => JSON.stringify(c, Object.keys(c).sort()))),
   });
-  assert.deepEqual(await wing(), saved, 'looked at: the same');
-  // Under another team: say so in its panel, or type it there. Another restriction is a line, as always.
   await edit(async () => {
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Shadow: 'Corruption | Sauron, Isengard', any: 'Most points' });
+    assert.equal(await form.locator('.team-card .row-has').count(), 0, 'the card says it');
+  });
+  assert.deepEqual(await wing(), first, 'looked at: the same');
+  // On another card: say so in its panel, or type it there. Another restriction is a line, as always.
+  await edit(async () => {
+    await page.click('#roles-section > summary');
+    assert.equal(await page.locator('#roles-section .own-label').innerText().then((t) => t.toLowerCase()), 'for any team');
     await page.locator('#role-list .add-tile').click();
     await page.keyboard.type('Ents');
     await page.keyboard.press('Enter');
-    await restrict(section, 'Ents', 'requires', 'Free Peoples (team)');
+    await restrict(form, 'Ents', 'requires', 'Free Peoples (team)');
     await settled(page);
-    assert.deepEqual(await lists(), { 'Free Peoples': ['Gondor', 'Rohan', 'Ents'], Shadow: ['Sauron', 'Isengard'], 'Any team': [] });
-    assert.equal(await lineOf(section, 'Ents').locator('.restriction').count(), 0);
-    await restrict(section, 'Ents', 'requires', 'Shadow (team)');
+    assert.equal((await lists())['Free Peoples'], 'Ring victory | Gondor, Rohan, Ents');
+    assert.equal(await lineOf(form, 'Ents').locator('.restriction').count(), 0);
+    await restrict(form, 'Ents', 'requires', 'Shadow (team)');
     await settled(page);
-    assert.deepEqual((await lists()).Shadow, ['Sauron', 'Isengard', 'Ents'], 'it’s in one of the two');
-    await add('Free Peoples', 'Ents');
+    assert.equal((await lists()).Shadow, 'Corruption | Sauron, Isengard, Ents', 'it’s in one of the two');
+    await add(0, 'role-list', 'Ents');
     await page.keyboard.press('Enter');
-    assert.deepEqual((await lists())['Free Peoples'], ['Gondor', 'Rohan', 'Ents']);
-    await restrictIn(await goTo(section, 'Sauron'), 'from', '3');
-    assert.deepEqual(await restrictions(await goTo(section, 'Sauron')), ['from 3 players']);
-    await page.locator('#team-list input').nth(1).fill('The Shadow');
-    await settled(page);
-    assert.deepEqual(Object.keys(await lists()), ['Free Peoples', 'The Shadow', 'Any team']);
+    assert.equal((await lists())['Free Peoples'], 'Ring victory | Gondor, Rohan, Ents');
+    await restrictIn(await goTo(form, 'Sauron'), 'from', '3');
+    assert.deepEqual(await restrictions(await goTo(form, 'Sauron')), ['from 3 players']);
+    await teamCard(page, 1).locator('.team-name').fill('The Shadow');
   });
-  assert.deepEqual((await wing()).setup, [teams[0], teams[1], only('Sauron', 'The Shadow'), only('Isengard', 'The Shadow'), only('Ents', 'Free Peoples'), from('Sauron', 3)]);
-  // A third team: one can be for either of two, and those are lines then. A team that goes leaves its roles for any.
+  assert.deepEqual((await wing()).setup.filter((c) => c.options[1] === 'The Shadow' || c.from || c.options[0] === 'Ents'), [only('Sauron', 'The Shadow'), only('Isengard', 'The Shadow'), { ...corruption, options: ['Corruption', 'The Shadow'] }, only('Ents', 'Free Peoples'), from('Sauron', 3)]);
+  // A third team, that's only there with more players. What's for either of two has those as lines, and what was a team's that's gone is for any.
   await edit(async () => {
-    await fillNew(page.locator('#team-new'), 'Ringbearers');
-    await page.keyboard.press('Enter');
-    await restrict(section, 'Ents', 'requires', 'Ringbearers (team)');
+    await nameTeams(page, 'Free Peoples', 'The Shadow', 'Ringbearers');
+    await teamCard(page, 2).locator('.team-adds [data-action="row-restriction"]').click();
+    await page.keyboard.type('5');
+    assert.deepEqual(await restrictions(teamCard(page, 2)), ['from 5 players']);
+    await restrict(form, 'Ents', 'requires', 'Ringbearers (team)');
     await settled(page);
-    assert.deepEqual((await lists())['Any team'], ['Ents']);
-    assert.equal(await lineOf(section, 'Ents').locator('.restriction').count(), 2);
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', 'The Shadow': 'Corruption | Sauron, Isengard', Ringbearers: '', any: 'Most points | Ents' });
+    assert.equal(await lineOf(form, 'Ents').locator('.restriction').count(), 2);
     await page.locator('#team-list [aria-label="Remove The Shadow"]').click();
     await settled(page);
-    assert.deepEqual((await lists())['Any team'], ['Sauron', 'Isengard']);
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Ringbearers: 'Ents', any: 'Most points, Corruption | Sauron, Isengard' }, '(two again, so the Ents are on the one that was said last)');
   });
-  // (Two teams again, so the Ents are with the one that was said last.)
-  assert.deepEqual((await wing()).setup, [teams[0], teams[1], from('Sauron', 3), only('Ents', 'Ringbearers')]);
+  assert.deepEqual((await wing()).setup.filter((c) => c.from || c.options[0] === 'Ents'), [from('Sauron', 3), entry('from', ['Ringbearers'], ['Teams'], 5), only('Ents', 'Ringbearers')]);
   await edit(async () => {
     await answer(page, 'Everyone for themselves');
-    assert.deepEqual(await lists(), { '': ['Gondor', 'Rohan', 'Sauron', 'Isengard', 'Ents'] });
+    assert.equal((await lists()).any, 'Most points, Ring victory, Corruption | Gondor, Rohan, Sauron, Isengard, Ents');
+    await settled(page);
+    assert.deepEqual(await form.locator('.row-has').evaluateAll((all) => all.map((el) => el.title)), ['Sauron: 1 restriction'], 'nothing about teams');
   });
-  assert.deepEqual((await wing()).setup, [from('Sauron', 3)]);
+  assert.deepEqual((await wing()).setup, [way('Ring victory'), way('Corruption'), from('Sauron', 3)]);
   assert.deepEqual([...page.errors, ...page.dialogs], []);
 });
 

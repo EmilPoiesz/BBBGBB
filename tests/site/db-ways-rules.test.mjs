@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { asked, editRoot, entry, faction, flat, goTo, latest, link, noPoints, open, pick, record, restrict, restrictions, saveRoot, wayPanel } from '../helpers/ways.mjs';
 import { places, points, row, save, status, tapPlace } from '../helpers/recording.mjs';
-import { answer, fillNew, gamePage, go, overflow, playing, setupPick, skipSetup, takeOut, wonOn } from '../helpers/site.mjs';
+import { answer, fillNew, gamePage, go, nameTeams, overflow, playing, settled, setupPick, skipSetup, takeOut, teamCard, wonOn } from '../helpers/site.mjs';
 import { as, ben, db } from '../helpers/site-db.mjs';
 
 test('any game: who can go for a way to win is a restriction on it, with one faction or more; who can’t isn’t offered it, and saving asks who it was', async () => {
@@ -337,23 +337,27 @@ test('in teams: points for both sides, and a way to win for each of its own; ask
   const page = await open('?db=test#mylibrary');
   await editWing(page, async () => {
     await answer(page, 'In teams');
-    for (const team of ['Shadow', 'Free Peoples']) {
-      await fillNew(page.locator('#team-new'), team);
-      await page.keyboard.press('Enter');
-    }
+    await nameTeams(page, 'Shadow', 'Free Peoples');
     await wonOn(page, 'Most points');
-    for (const [i, [way, team]] of [['Ring victory', 'Free Peoples'], ['Corruption', 'Shadow']].entries()) {
-      await fillNew(page.locator('#way-new'), way);
-      await page.keyboard.press('Enter');
-      const panel = await wayPanel(page, i);
-      assert.equal(await panel.locator('[data-action="way-joins"]').isVisible(), false, 'a team joins nobody');
-      await panel.locator('[data-action="row-restriction"]').click();
-      await panel.locator('.restriction-that').selectOption({ label: `${team} (team)` });
-      assert.deepEqual(await restrictions(panel), [`requires ${team} (team)`], 'whose it is, for a start');
-    }
+    // On a team's card; or on the list, and then whose it is: that puts it on the card.
+    await teamCard(page, 1).locator('[data-action="team-add"][data-part="way-list"]').click();
+    await page.keyboard.type('Ring victory');
+    await page.keyboard.press('Enter');
+    assert.equal(await teamCard(page, 1).locator('[data-action="way-joins"]').isVisible(), false, 'a team joins nobody');
+    await fillNew(page.locator('#way-new'), 'Corruption');
+    await page.keyboard.press('Enter');
+    const panel = page.locator('#way-list > .way-choice > .row-panel');
+    await panel.locator('[data-action="row-restriction"]').click();
+    assert.equal(await panel.locator('.restriction-kind').inputValue(), 'needs', 'whose it is, for a start');
+    await panel.locator('.restriction-that').selectOption({ label: 'Shadow (team)' });
+    await settled(page);
+    const ways = (i) => teamCard(page, i).locator('[data-part="way-list"] .setup-label').evaluateAll((els) => els.map((el) => el.value));
+    assert.deepEqual([await ways(0), await ways(1), await page.locator('#way-list > .way-choice').count()], [['Corruption'], ['Ring victory'], 0]);
+    assert.deepEqual(await restrictions(teamCard(page, 0)), [], 'the card says it');
     // Looked at the other answers, and back: still there.
     await answer(page, 'Everyone for themselves');
-    assert.doesNotMatch(await (await wayPanel(page, 0)).locator('.restriction-that').evaluate((el) => [...el.options].filter((x) => !x.selected).map((x) => x.textContent).join()), /team/);
+    assert.equal(await page.locator('#way-list > .way-choice').count(), 2);
+    assert.equal(await (await wayPanel(page, 0)).locator('.restriction').count(), 0, 'nothing about teams');
     await answer(page, 'In teams');
     assert.equal(await overflow(page), 0);
   });
@@ -403,7 +407,7 @@ test('in teams: points for both sides, and a way to win for each of its own; ask
   await save(page);
   assert.deepEqual((await latest()).results, { Ada: [2, 2, null], Ben: [1, 6, { way: 'Corruption' }], Cleo: [2, 2, null] });
   // Another name for a team: its way to win goes along.
-  await editWing(page, () => page.locator('#team-list input').first().fill('The Shadow'));
+  await editWing(page, () => nameTeams(page, 'The Shadow'));
   assert.deepEqual((await wingSetup()).setup.at(-1), needs('Corruption', 'The Shadow'));
   // Not in teams after all: then nothing about them is kept.
   await editWing(page, () => answer(page, 'Everyone for themselves'));

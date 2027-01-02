@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-02.4">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-02.5">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-02.4",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-02.4",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-02.4",
-        "./js/config.js": "./js/config.js?v=2027-01-02.4",
-        "./js/db.js": "./js/db.js?v=2027-01-02.4",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-02.4"
+        "./js/store.js": "./js/store.js?v=2027-01-02.5",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-02.5",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-02.5",
+        "./js/config.js": "./js/config.js?v=2027-01-02.5",
+        "./js/db.js": "./js/db.js?v=2027-01-02.5",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-02.5"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-02.4"></script>
+  <script type="module" src="js/app.js?v=2027-01-02.5"></script>
 </head>
 <body>
   <header class="site-header">
@@ -115,15 +115,9 @@
           </div>
         </div>
         <div class="ask teams-only">
-          <p class="exp-label">Team names, if they’re always the same</p>
-          <ul class="exp-list" id="team-list" aria-label="Team names">
-            <li class="add-row">
-              <button type="button" class="add-tile" data-action="add-open">+ Add a team</button>
-              <div class="inline-add" hidden>
-                <input id="team-new" class="list-new" data-list="team" maxlength="30" autocomplete="off" placeholder="E.g. Detectives" aria-label="New team name">
-                <button type="button" class="btn small" data-action="add-to-list" data-list="team">Add</button>
-              </div>
-            </li>
+          <p class="exp-label">The teams<span>: name them if they’re always the same</span></p>
+          <ul class="exp-list" id="team-list" aria-label="The teams">
+            <li class="team-new"><button type="button" class="add-tile" data-action="team-new">+ Add a team</button></li>
           </ul>
         </div>
         <div class="ask coop-only" role="radiogroup" aria-label="How it ends">
@@ -145,7 +139,7 @@
           </div>
         </div>
         <div class="ask not-coop">
-          <p class="exp-label">Ways to win</p>
+          <p class="exp-label">Ways to win<span class="teams-only">, for every team</span></p>
           <ul class="exp-list" id="way-list" aria-label="Ways to win">
             <li class="add-row">
               <button type="button" class="add-tile" data-action="add-open">+ Add a way to win</button>
@@ -171,9 +165,8 @@
           <details class="plus-section board-only" id="roles-section">
             <summary><span class="plus" aria-hidden="true"></span><span>Player roles <em>factions, characters…</em><span class="sum-count" data-count="roles"></span></span></summary>
             <div class="plus-body">
-              <p>What each player picks, like the factions in Root. Tap one for what goes with it: a choice of its own, or a restriction, like another one it excludes. What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
+              <p>What each player picks, like the factions in Root. Tap one for what goes with it: a choice of its own, or a restriction, like another one it excludes.<span class="teams-only"> What only one team can pick goes on that team’s card.</span> What an expansion brings is under its name. Nothing from it yet? Add that under Expansions.</p>
               <label class="field beside"><span>Called</span><input id="role-label" placeholder="Faction" maxlength="30" autocomplete="off"></label>
-              <div class="by-team"></div>
               <p class="exp-label own-label" hidden></p>
               <ul class="exp-list" id="role-list">
                 <li class="add-row">

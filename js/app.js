@@ -2717,8 +2717,10 @@ function draftTeamCount() {
   const last = lastOf(draft.gameId, teamsIn);
   return Math.min(last ? teamsIn(last).length : 2, mostTeams());
 }
+/** Is this team there, with this many players? (An edited game keeps the ones it was recorded with.) */
+const teamThere = (name) => state.editingRecord?.gameId === draft.gameId || enoughFor(sharedGame(draft.gameId), name, OF_TEAMS, draftPlaying().length);
 /** The teams the players who played can be in: by their names, or A, B, C… */
-const teamLetters = () => draftSides() ?? (draftInTeams() ? TEAMS.slice(0, draftTeamCount()).split('') : []);
+const teamLetters = () => draftSides()?.filter(teamThere) ?? (draftInTeams() ? TEAMS.slice(0, draftTeamCount()).split('') : []);
 /** A co-op game with scenarios: the session records the scenarios completed, with no won/lost to pick. */
 const draftCompletes = () => draftIsCoop() && (gameById(draft.gameId)?.scenarioCount ?? 0) > 0;
 /** For how many players the game is at most, with the expansions in play (one you'd tick: once it's ticked). */
@@ -5885,12 +5887,12 @@ function updateSectionCounts() {
   const setup = setupOf({ setup: choices });
   const everyones = choices.filter((c) => c.each).length;
   const onlyTheirs = [...document.querySelectorAll('#setup-list .setup-choice[data-for-boxes] .setup-label')].map((el) => el.value.trim());
-  const roles = readList(editorFor('role')).names.length;
+  const roles = [...rowsIn($('#role-list')).filter((li) => !onCard(li)).map((li) => ({ name: nameInRow(li), box: li.dataset.box })), ...typedFor($('#role-list')).filter((x) => !x.there && !x.team)].filter((x) => x.name);
   const family = form.elements.family.value.trim();
   const texts = {
     family: family ? ` · ${family}` : '',
     expansions: formBoxes.length + (typedBox() ? 1 : 0) ? ` · ${formBoxes.length + (typedBox() ? 1 : 0)}` : '',
-    roles: split(roles, [...roleRows(), ...typedFor($('#role-list')).filter((x) => !x.there)].filter((x) => x.name && x.box).length, roleWord()) + (everyones ? ` · ${plural(everyones, 'choice')} each` : ''),
+    roles: split(roles.length, roles.filter((x) => x.box).length, roleWord()) + (everyones ? ` · ${plural(everyones, 'choice')} each` : ''),
     setup: split(setup.length, setup.filter((c) => onlyTheirs.includes(c.label)).length, 'choice'),
   };
   for (const el of form.querySelectorAll('.sum-count')) el.textContent = texts[el.dataset.count] ?? '';
@@ -5920,8 +5922,8 @@ function setPointsWay(low) {
   const goals = low ? '' : '<p class="exp-label">Points needed to win, if there’s a number</p><div class="goals"></div>';
   $('#way-list').insertAdjacentHTML('afterbegin', `<li class="points-row has-panel" data-row="${POINTS_ROW}" ${low ? 'data-low' : ''}>${setLineHTML(POINTS_WAYS[low ? 1 : 0], 'remove-points', 'Way to win')}${rowPanelHTML(POINTS_ROW, false, goals)}</li>`);
 }
-/** How many points it takes to win: one number; or one for each team when they have names; or one for each number of players. */
-const formGoals = new Map(); // what's typed: the team's row ('' for everyone), or "with 3" → the number, also while it isn't there
+/** How many points it takes to win: one number, or one for each number of players. (One for just one team is on its card.) */
+const formGoals = new Map(); // what's typed: '' or "with 3" → the number, also while it isn't there
 let goalsByCount = false;
 const withCount = (n) => `with ${n}`;
 const goalInputs = () => [...document.querySelectorAll('#way-list .goals input')];
@@ -5929,13 +5931,12 @@ function goalsFollow() {
   const box = pointsRow()?.querySelector('.goals');
   if (!box) return;
   for (const x of goalInputs()) formGoals.set(x.dataset.goal, x.value);
-  const teams = against() === 'teams' ? teamRows().filter((x) => x.name) : [];
   const counts = goalCounts();
-  const way = teams.length > 1 ? 'team' : goalsByCount ? 'count' : '';
+  const way = goalsByCount ? 'count' : '';
   const field = ({ row, name }) =>
     `<label>${name ? `<span>${esc(name)}</span>` : ''}<input type="number" data-goal="${row}" min="1" step="any" inputmode="decimal" aria-label="Points needed to win${name ? `: ${esc(name)}` : ''}"></label>`;
-  const rows = { team: teams, count: counts.map(({ n, name }) => ({ row: withCount(n), name })), '': [{ row: '', name: '' }] }[way];
-  const other = way === 'team' || (!way && counts.length < 2) ? '' : `<button type="button" class="link-btn" data-action="goals-by-count">${way ? 'The same however many play?' : 'Depends on how many play?'}</button>`;
+  const rows = { count: counts.map(({ n, name }) => ({ row: withCount(n), name })), '': [{ row: '', name: '' }] }[way];
+  const other = !way && counts.length < 2 ? '' : `<button type="button" class="link-btn" data-action="goals-by-count">${way ? 'The same however many play?' : 'Depends on how many play?'}</button>`;
   const html = rows.map(field).join('') + other;
   if (box.dataset.shown !== html) {
     box.innerHTML = box.dataset.shown = html;
@@ -5965,15 +5966,20 @@ function switchGoals() {
   goalsFollow();
   (goalInputs().find((x) => !x.value) ?? goalInputs()[0]).focus();
 }
-/** Those filled in, as goalsOf has them. */
+/** Those filled in there, as goalsOf has them. */
 function typedGoals() {
   const typed = goalInputs().map((x) => [x.dataset.goal, Number(x.value)]).filter(([, points]) => points > 0);
-  if (pointsRow()?.querySelector('.goals')?.dataset.for !== 'count') return typed.map(([row, points]) => ({ points, ...(row && { team: nameInRow(rowOf(row)) }) }));
+  if (pointsRow()?.querySelector('.goals')?.dataset.for !== 'count') return typed.map(([, points]) => ({ points }));
   const steps = typed.filter(([, points], i) => points !== typed[i - 1]?.[1]); // the same as with fewer says nothing
   if (!steps.length) return [];
   const all = steps.length === 1 && steps[0][0] === goalInputs()[0].dataset.goal;
   return [{ points: all ? steps[0][1] : Object.fromEntries(steps.map(([row, points]) => [row.slice(5), points])) }];
 }
+/** And on the teams' cards. */
+const teamGoals = () =>
+  against() === 'teams' && goalsAsked() ? teamCards().map((li) => ({ points: Number(teamGoal(li).value), team: nameInRow(li) })).filter((x) => x.points > 0 && x.team) : [];
+/** Is there a number that wins it? Not where the fewest points do. */
+const goalsAsked = () => Boolean(pointsRow()) && !('low' in pointsRow().dataset);
 const goalEntry = ({ points, team }) => ({ label: 'Points to win', options: [POINTS_WAYS[0], ...(team ? [team] : [])], goal: points, of: [POINTS_WAYS[0], ...(team ? [OF_TEAMS] : [])] });
 /** The game can beat everyone (canLose): the last line. */
 function setNobodyWay(on) {
@@ -6012,7 +6018,7 @@ $('#game-form').addEventListener('input', formTouched);
 $('#game-form').addEventListener('click', () => setTimeout(formTouched)); // after adding or removing from a list
 // Roles, setup, family and expansions: + opens them, and with nothing there yet you're straight away adding the first.
 const ADD_FIRST = {
-  'roles-section': () => !readList(editorFor('role')).names.length && openAdd(addRowsOf($('#role-list'))[0].querySelector('.list-new')),
+  'roles-section': () => !readList(editorFor('role')).names.length && openAdd($('#role-new')),
   'setup-section': () => !$('#setup-list .setup-choice') && addSetupChoice().querySelector('.setup-label'),
   'family-section': () => !$('#game-form').elements.family.value && $('#game-form').elements.family,
   'exp-section': () => !formBoxes.length && openAdd($('#exp-new')),
@@ -6268,15 +6274,18 @@ async function pastePicture(what = pictureFor) {
 /* ---------- Name lists in the form: player roles, setup options ---------- */
 const NAME_LISTS = {
   role: { list: '#role-list', input: '#role-new', what: 'role' },
-  team: { list: '#team-list', input: '#team-new', what: 'team' },
+  team: { list: '#team-list', what: 'team' }, // (see addTeam)
   way: { list: '#way-list', input: '#way-new', what: 'way to win' },
 };
-const editorFor = (kind) => ({ list: $(NAME_LISTS[kind].list), input: $(NAME_LISTS[kind].input), what: NAME_LISTS[kind].what });
+const editorFor = (kind) => ({ list: $(NAME_LISTS[kind].list), input: NAME_LISTS[kind].input && $(NAME_LISTS[kind].input), what: NAME_LISTS[kind].what });
 
 /** The list and its "add" box, for any button or box inside an editor. */
 function editorOf(el) {
   const { box, team } = el.closest('.add-row')?.dataset ?? {};
-  if (team) return { ...editorFor('role'), input: el.closest('.add-row').querySelector('.list-new'), team }; // under that team's
+  if (team) {
+    const input = el.closest('.add-row').querySelector('.list-new');
+    return { ...editorFor(input.dataset.list), input, team }; // on that team's card
+  }
   if (box) return { ...editorOf(el.closest('.by-box').previousElementSibling), input: el.closest('.add-row').querySelector('.list-new'), box }; // under that expansion's name
   if (el.dataset.list || el.id === 'role-list') return editorFor(el.dataset.list ?? 'role');
   const choice = el.closest('.setup-choice');
@@ -6311,16 +6320,15 @@ function addListRow(editor, name, original = '', box = '') {
   const li = document.createElement('li');
   li.dataset.box = box;
   li.dataset.row = String(++rowCount);
-  const team = editor.list.id === 'team-list'; // just a name
-  const line = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="${team ? 30 : 60}" autocomplete="off" aria-label="${editor.what} name">
+  const line = `<input value="${esc(name)}" data-original="${esc(original)}" maxlength="60" autocomplete="off" aria-label="${editor.what} name">
     <button type="button" class="icon-btn" data-action="remove-list-item" aria-label="Remove ${esc(name)}">✕</button>`;
-  li.className = team ? '' : 'has-panel';
-  li.innerHTML = `<div class="row-line">${rowPicHTML(editor.list, original, name)}${line}</div>${team ? '' : rowPanelHTML(li.dataset.row, editor.list.id === 'role-list')}`;
+  li.className = 'has-panel';
+  li.innerHTML = `<div class="row-line">${rowPicHTML(editor.list, original, name)}${line}</div>${rowPanelHTML(li.dataset.row, editor.list.id === 'role-list')}`;
   placeRow(editor.list, li);
   return li;
 }
 /** On a list, after the others and before the place to add one. */
-const placeRow = (list, li) => list.insertBefore(li, list.querySelector(':scope > :is(.nobody-row, .add-row)'));
+const placeRow = (list, li) => list.insertBefore(li, list.querySelector(':scope > :is(.nobody-row, .add-row, .team-new)'));
 /** "+ Add a faction" is in the first free place on its list, and in the one under each expansion's name: there it's for that one. Tapped,
  * there's a field to type in there instead, for as long as you're adding. */
 function openAdd(input) {
@@ -6333,7 +6341,7 @@ const closeAdd = (input) => (input.parentElement.hidden = true);
 const addText = (what) => `+ Add ${/^[aeiou]/i.test(what) ? 'an' : 'a'} ${what}`;
 /** What goes on a list: a faction, a map; an option, when that doesn't say (another way to win, with nothing to choose). div: the card of a
  * setup choice, or none for the roles. */
-const addWord = (div) => (!div ? roleWord() : ((!div.win || optionsOf(div).length) && oneOf(div.querySelector('.setup-label').value.trim())) || 'option');
+const addWord = (div, list) => (list?.id === 'way-list' ? 'way to win' : !div ? roleWord() : ((!div.win || optionsOf(div).length) && oneOf(div.querySelector('.setup-label').value.trim())) || 'option');
 /** The place to add one under the name of an expansion, { box }, or a team, { team: its row }: like the list's own. */
 function addRowFor(list, where) {
   const li = list.querySelector(':scope > .add-row').cloneNode(true);
@@ -6349,13 +6357,13 @@ function addRowFor(list, where) {
 }
 /** The buttons say what they add, by what the list is called now. */
 function addsFollow() {
-  for (const list of formLists()) {
-    const what = addWord(list.closest('.setup-choice'));
+  for (const list of [...formLists(), $('#way-list')]) {
+    const what = addWord(list.closest('.setup-choice'), list);
     for (const li of addRowsOf(list)) {
       const tile = li.querySelector('.add-tile');
       if (tile.textContent !== addText(what)) tile.textContent = addText(what);
       const from = boxNames(li.dataset.box);
-      const whose = li.dataset.team ? `for ${nameInRow(rowOf(li.dataset.team))}` : from && `from ${from}`;
+      const whose = li.dataset.team ? `for ${teamTitle(rowOf(li.dataset.team))}` : from && `from ${from}`;
       if (!whose) continue;
       tile.setAttribute('aria-label', `${addText(what)} ${whose}`);
       li.querySelector('.list-new').setAttribute('aria-label', `New ${what} ${whose}`);
@@ -6363,13 +6371,16 @@ function addsFollow() {
   }
 }
 const formLists = () => [$('#role-list'), ...document.querySelectorAll('#game-form .setup-options')];
-const addRowsOf = (list) => list.parentElement.querySelectorAll(':scope > .exp-list > .add-row, :scope > :is(.by-team, .by-box) > .exp-list > .add-row');
+/** The roles and the ways to win for one team are on its card, in a list of its own there. */
+const onCards = (list, what) => (['role-list', 'way-list'].includes(list.id) ? [...document.querySelectorAll(`#team-list [data-part="${list.id}"] > .exp-list > ${what}`)] : []);
+const onCard = (li) => Boolean(li.closest('#team-list'));
+const addRowsOf = (list) => [...list.parentElement.querySelectorAll(':scope > .exp-list > .add-row, :scope > .by-box > .exp-list > .add-row'), ...onCards(list, '.add-row')];
 /** Typed to go on a list, but "Add" not tapped yet: that counts as well. box: the expansion it comes with, if any; team: the one it's for.
  * there: it's on the list already, and comes with that one too. */
 function typedFor(list) {
   const kind = list.closest('.setup-choice')?.querySelector('.setup-label').value.trim();
   const here = [...addRowsOf(list)].map((li) => ({ name: li.querySelector('.list-new').value.trim(), box: li.dataset.box ?? homeOf(list), team: li.dataset.team }));
-  const there = kind === '' || list.id === 'team-list' ? [] : [...document.querySelectorAll(`#box-list .box-new[data-kind="${CSS.escape(kind ?? '')}"]`)]; // on the expansions themselves
+  const there = kind === '' || ['team-list', 'way-list'].includes(list.id) ? [] : [...document.querySelectorAll(`#box-list .box-new[data-kind="${CSS.escape(kind ?? '')}"]`)]; // on the expansions themselves
   const typed = [...here, ...there.map((el) => ({ name: el.value.trim(), box: el.closest('.box-item').dataset.box }))].filter((x) => x.name);
   return typed.map((x) => {
     const li = x.box && rowsIn(list).find((row) => sameName(nameInRow(row), x.name));
@@ -6377,8 +6388,9 @@ function typedFor(list) {
   });
 }
 
-/** The rows of a list, in the order they're saved: the game's own, and those under a team or an expansion (groupRows). */
-const rowsIn = (list) => [...list.parentElement.querySelectorAll(':scope > .exp-list > li[data-row], :scope > :is(.by-team, .by-box) > .exp-list > li[data-row]')].sort((a, b) => a.dataset.row - b.dataset.row);
+/** The rows of a list, in the order they're saved: the game's own, those from expansions under it (groupRows), and those on a team's card. */
+const rowsIn = (list) => [...list.parentElement.querySelectorAll(':scope > .exp-list > li[data-row], :scope > .by-box > .exp-list > li[data-row]'), ...onCards(list, 'li[data-row]')].sort((a, b) => rowNumber(a) - rowNumber(b));
+const rowNumber = (li) => Number(/\d+$/.exec(li.dataset.row) ?? 0); // (points come first)
 const optionsOf = (choice) => rowsIn(choice.querySelector('.setup-options'));
 /** The expansion a list itself comes with: what the Knaves pick is Homeland's, like they are. '' for the game's own. */
 function homeOf(list) {
@@ -6387,6 +6399,7 @@ function homeOf(list) {
 }
 /** Taken off a list. What a role picks isn't gone with it: that asks who picks it now. */
 function removeRow(li) {
+  for (const part of li.querySelectorAll('.team-part')) for (const row of part.querySelectorAll(':scope > .exp-list > li[data-row]')) placeRow($(`#${part.dataset.part}`), row); // a team's are for any, then
   $('#role-picks').append(...li.querySelectorAll('.role-choice'));
   li.remove();
 }
@@ -6396,66 +6409,102 @@ function boxHeading(key) {
   const names = formBoxes.filter((b) => inBox(key, b.id)).map((b) => (isDeck(b) ? b.type : b.name));
   return [...new Set(names)].join(' or ') || $('#game-form').elements.name.value.trim() || 'The game itself';
 }
-/* A role of the game's own that requires a team is under that one's name: Sauron, under Shadow. It's a restriction like any other (so that's
-   what's saved), only shown another way. With another one chosen it goes there; one that requires either of two teams has those as lines. */
-/** The lines that say which team a role is for (see restrictionLines), in a game with teams that have a name. */
-const rolesForTeams = (lines = restrictionLines()) =>
-  against() === 'teams' ? lines.filter(({ kind, two: [role, team] }) => kind === 'needs' && team?.of === OF_TEAMS && role && !role.of && !role.choice) : [];
-/** For each role that's under a team, its row → that line. */
+/* The teams: a card each, two as soon as it's played in teams. Without a name they're A and B, and any number of them when you record a game. On
+   a card is what's for that team: its roles, its ways to win, the points it needs and its restrictions; what's for every team is on the
+   lists. A role or a way to win is a team's when it requires it. That's a restriction like any other (so that's what's saved), only shown
+   another way: chosen on its line, it goes to that card, and one that requires either of two teams has those as lines. */
+const teamCards = () => rowsIn($('#team-list'));
+const teamGoal = (li) => li.querySelector('.team-goal input');
+/** What it's called, or "Team A". */
+const teamTitle = (li) => nameInRow(li) || `Team ${TEAMS[teamCards().indexOf(li)]}`;
+function addTeam(name = '') {
+  const li = document.createElement('li');
+  const row = (li.dataset.row = String(++rowCount));
+  li.className = 'team-card';
+  li.innerHTML = `<div class="row-line"><input class="team-name" value="${esc(name)}" data-original="${esc(name)}" maxlength="30" autocomplete="off" aria-label="Team name"><button type="button" class="icon-btn" data-action="remove-list-item">✕</button></div>
+    <label class="team-goal"><span>Points needed</span><input type="number" min="1" step="any" inputmode="decimal"></label>
+    <div class="team-part" data-part="way-list"><p class="exp-label">Ways to win</p><ul class="exp-list"></ul></div>
+    <div class="team-part board-only" data-part="role-list"><input class="exp-label role-called" maxlength="30" autocomplete="off" placeholder="Faction" aria-label="What roles are called"><ul class="exp-list"></ul></div>
+    <div class="panel-lines" data-of="${row}"></div>
+    <div class="team-adds"><button type="button" class="link-btn board-only" data-action="team-add" data-part="role-list"></button><button type="button" class="link-btn" data-action="team-add" data-part="way-list">+ way to win</button><button type="button" class="link-btn" data-action="team-goal">+ points needed</button>${restrictLinkHTML(row)}</div>`;
+  for (const part of li.querySelectorAll('.team-part')) part.querySelector('.exp-list').append(addRowFor($(`#${part.dataset.part}`), { team: row }));
+  placeRow($('#team-list'), li);
+  return li;
+}
+function loadTeams(names) {
+  for (const li of teamCards()) li.remove();
+  names.forEach((name) => addTeam(name));
+}
+/** Is there something on it, besides a name? */
+const hasItsOwn = (li) => Boolean(teamGoal(li).value && goalsAsked()) || Boolean(li.querySelector('.exp-list > li[data-row], .panel-lines > *')) || [...li.querySelectorAll('.list-new')].some((x) => x.value.trim());
+/** The lines that say which team a role or a way to win is for (see restrictionLines), in a game that's played in teams. */
+const linesForTeams = (lines = restrictionLines()) =>
+  against() === 'teams' ? lines.filter(({ kind, two: [one, team] }) => kind === 'needs' && team?.of === OF_TEAMS && one && (one.whole || (!one.of && !one.choice))) : [];
+/** For each of those that's on a card, its row → that line. (What comes with an expansion is under that one's name.) */
 function teamLines(lines) {
-  const all = rolesForTeams(lines);
-  return new Map(all.filter(({ two: [role] }) => !role.box && all.filter((x) => x.two[0].row === role.row).length === 1).map((line) => [line.two[0].row, line]));
+  const all = linesForTeams(lines);
+  return new Map(all.filter(({ two: [one] }) => !one.box && all.filter((x) => x.two[0].row === one.row).length === 1).map((line) => [line.two[0].row, line]));
 }
-/** Each team there is, with the roles under it. */
-function teamGroups(rows) {
+/** These rows are on this list, in this order. Nothing moves unless it has to: someone may be typing in one. */
+function settle(list, rows) {
+  const there = [...list.querySelectorAll(':scope > li[data-row]')];
+  if (there.length === rows.length && there.every((li, i) => li === rows[i])) return;
+  const typing = rows.some((li) => li.contains(document.activeElement)) ? document.activeElement : null;
+  for (const li of rows) placeRow(list, li);
+  typing?.focus({ preventScroll: true });
+}
+/** The cards: at least two, with what's for each. */
+function cardsFollow() {
+  while (teamCards().length < 2) addTeam();
   const lines = teamLines();
-  return (against() === 'teams' ? teamRows() : []).map((team) => ({ team, its: rows.filter((li) => lines.get(li.dataset.row)?.two[1].row === team.row) }));
-}
-/** Those under their headings, with a place to add more; what's on the list itself is for any team. */
-function showTeams(list, groups) {
-  const at = list.parentElement.querySelector(':scope > .by-team');
-  const shown = JSON.stringify(groups.map(({ team, its }) => [team.row, its.map((li) => li.dataset.row)]));
-  if (at.dataset.shown !== shown) {
-    at.dataset.shown = shown;
-    const typing = list.parentElement.contains(document.activeElement) ? document.activeElement : null;
-    const adding = new Map([...at.querySelectorAll('.add-row')].map((li) => [li.dataset.team, li]));
-    at.replaceChildren(
-      ...groups.flatMap(({ team: { row }, its }) => {
-        const [heading, ul] = [document.createElement('p'), document.createElement('ul')];
-        heading.className = 'exp-label';
-        ul.className = 'exp-list';
-        ul.append(...its, adding.get(row) ?? addRowFor(list, { team: row }));
-        return [heading, ul];
-      })
-    );
-    typing?.focus();
+  const cards = teamCards();
+  const teamOf = (li) => lines.get(li.dataset.row)?.two[1].row;
+  for (const part of document.querySelectorAll('#team-list .team-part')) {
+    const { row } = part.closest('.team-card').dataset;
+    settle(part.querySelector('.exp-list'), rowsIn($(`#${part.dataset.part}`)).filter((li) => teamOf(li) === row));
   }
-  groups.forEach(({ team }, i) => {
-    at.children[2 * i].textContent = team.name || '…';
-    at.children[2 * i + 1].setAttribute('aria-label', team.name);
+  for (const list of [$('#way-list'), $('#role-list')]) settle(list, rowsIn(list).filter((li) => !teamOf(li) && !li.dataset.box)); // (an expansion's: see groupRows)
+  const label = $('#role-label').value;
+  const points = goalsAsked();
+  cards.forEach((li, i) => {
+    const [name, remove] = li.querySelectorAll(':scope > .row-line > *');
+    const goal = teamGoal(li);
+    name.placeholder = `Team ${TEAMS[i]}`;
+    remove.setAttribute('aria-label', `Remove ${teamTitle(li)}`);
+    remove.hidden = cards.length === 2 && !nameInRow(li) && !hasItsOwn(li); // there are always two
+    const called = li.querySelector('.role-called');
+    if (called !== document.activeElement) called.value = label;
+    called.size = Math.max(4, (called.value || called.placeholder).length); // (as wide as the word: css says so too, where it can)
+    li.querySelector('.team-goal').hidden = !points || !(goal.value || goal === document.activeElement);
+    goal.setAttribute('aria-label', `Points ${teamTitle(li)} needs to win`);
+    goal.placeholder = goalInputs().length === 1 ? goalInputs()[0].value : '';
+    li.querySelector('[data-action="team-goal"]').hidden = !li.querySelector('.team-goal').hidden || (Boolean(pointsRow()) && !points);
+    li.querySelector('[data-action="team-add"][data-part="role-list"]').textContent = `+ ${label.trim() ? roleWord() : 'role'}`;
   });
-  const any = list.parentElement.querySelector(':scope > .own-label');
-  any.hidden = !groups.length;
-  any.textContent = 'Any team';
+  $('#team-list > .team-new').hidden = cards.length >= TEAMS.length;
 }
-/** This role is for that team, and no other. */
+/** The points it takes this team: in a game on points, so it's that from now on. */
+function askTeamGoal(li) {
+  if (!pointsRow()) setPointsWay(false);
+  li.querySelector('.team-goal').hidden = false;
+  teamGoal(li).focus();
+}
+/** This role, or way to win, is for that team, and no other. */
 function setTeam(row, team) {
-  for (const { div, two } of rolesForTeams()) if (two[0].row === row) div.remove();
+  for (const { div, two } of linesForTeams()) if (two[0].row === row) div.remove();
   addRestriction('needs', [row, team]);
 }
 /** What expansions add to a list is on it too, after the game's own: under a heading for each, with a place to add more of its. (A deck is
- * one itself: under Expansions.) And the roles for one team are before them, under its name.
+ * one itself: under Expansions.)
  * Nothing moves unless it has to: someone may be typing in one. */
 function groupRows(list) {
   const at = list.parentElement.querySelector(':scope > .by-box');
   const rows = rowsIn(list);
   const home = homeOf(list);
   const roles = list.id === 'role-list';
-  const teams = roles ? teamGroups(rows) : [];
-  const inTeams = teams.flatMap(({ its }) => its);
+  const inTeams = roles ? rows.filter(onCard) : []; // (see cardsFollow)
   const own = rows.filter((li) => ['', home].includes(li.dataset.box) && !inTeams.includes(li));
   if (own.some((li) => li.parentElement !== list)) for (const li of own) placeRow(list, li);
-  if (roles) showTeams(list, teams);
   const places = (li) => formBoxes.flatMap((b, i) => (inBox(li.dataset.box, b.id) ? [i] : [])); // in the expansions' order; what's in more of them after what's just in the first
   const theirs = rows.filter((li) => !own.includes(li) && !inTeams.includes(li)).map((li) => [li, places(li)]).filter(([, at]) => at.length);
   const groups = new Map(); // heading → its rows
@@ -6463,8 +6512,11 @@ function groupRows(list) {
     const title = li.dataset.deckOf ? 'Expansions' : boxHeading(li.dataset.box);
     groups.set(title, [...(groups.get(title) ?? []), li]);
   }
-  const label = !roles && list.parentElement.querySelector(':scope > .own-label'); // nothing of its own there, just the place for it: that says whose it is
-  if (label) {
+  const label = list.parentElement.querySelector(':scope > .own-label'); // nothing of its own there, just the place for it: that says whose it is
+  if (roles) {
+    label.hidden = against() !== 'teams' || !teamRows().some((x) => x.name);
+    label.textContent = 'For any team';
+  } else if (label) {
     label.hidden = own.length > 0 || !groups.size;
     label.textContent = boxHeading(home);
   }
@@ -6495,7 +6547,7 @@ const nameInRow = (li) => li.querySelector('input').value.trim();
    They go by the name a row had when the form opened. With none of this game's there are just the names. */
 let formPictures = {};
 const rowPicHTML = (list, original, name) =>
-  list.closest('#roles-section') && Object.keys(formPictures).length ? `<span class="row-pic">${picHTML(pictureOf({ pictures: formPictures }, original), name)}</span>` : '';
+  list.closest('#roles-section, #team-list') && Object.keys(formPictures).length ? `<span class="row-pic">${picHTML(pictureOf({ pictures: formPictures }, original), name)}</span>` : '';
 /** Your pictures go by name: when something's called something else now, its picture comes along (and stays with the old name too while the
  * new one is being voted on: keep); what's off the lists loses it. */
 function picturesFollow(was, now, renamed, keep) {
@@ -6511,7 +6563,7 @@ function picturesFollow(was, now, renamed, keep) {
 
 function loadList(editor, names, boxOf = () => '') {
   for (const li of rowsIn(editor.list)) li.remove();
-  for (const li of addRowsOf(editor.list)) if (li.dataset.box || li.dataset.team) li.remove();
+  for (const li of addRowsOf(editor.list)) if (li.dataset.box) li.remove();
   editor.input.value = '';
   closeAdd(editor.input);
   for (const n of names) addListRow(editor, n, n, boxOf(n));
@@ -6623,7 +6675,7 @@ function addSetupChoice({ label = '', options = [], several = false, for: role, 
 /** The roles in the form, the game's own and the expansions': { row: the row on the list, name, box: the expansion's id }. */
 const roleRows = () => rowsIn($('#role-list')).map((li) => ({ row: li.dataset.row, name: nameInRow(li), box: li.dataset.box }));
 /** The cards for what players pick, for one role or every player, in the order they were added. */
-const roleChoices = () => [...document.querySelectorAll('#roles-section .role-choice')].sort((a, b) => a.dataset.choice - b.dataset.choice);
+const roleChoices = () => [...document.querySelectorAll('#game-form .role-choice')].sort((a, b) => a.dataset.choice - b.dataset.choice);
 /* What goes with something on a list, a role or an option (a map, a hireling, a character): its restrictions, and what a role picks. That's in
    a panel under its line, all across the list, while you're at it: its own line is as high as the others, with a › at the end of its name when
    there's something (marksFollow). It's the same on the expansion it comes with. */
@@ -6709,9 +6761,9 @@ function picksText(div) {
   return `picks ${!what ? 'something' : n ? `${pick} of ${plural(n, what)}` : plural(pick, what)}`;
 }
 /** The restrictions on one thing (its row), with which of the two it is (at): what something else requires isn't, and neither is the team it's
- * under (theirs). */
+ * under (theirs), or one about a team while it isn't played in teams. */
 const linesOf = (row, lines, theirs = teamLines(lines)) =>
-  lines.filter((line) => theirs.get(row)?.div !== line.div).map((line) => ({ ...line, at: line.two.findIndex((x) => x && x.row === row) })).filter(({ at, kind }) => at === 0 || (at > 0 && RELATIONS[kind].both));
+  lines.filter((line) => theirs.get(row)?.div !== line.div && line.two.every((x) => !x || applies(x))).map((line) => ({ ...line, at: line.two.findIndex((x) => x && x.row === row) })).filter(({ at, kind }) => at === 0 || (at > 0 && RELATIONS[kind].both));
 /** The restrictions in the panels that are open (and on a deck). */
 function panelLinesFollow(lines) {
   for (const el of document.querySelectorAll('#game-form .panel-lines')) {
@@ -6731,10 +6783,10 @@ function panelLinesFollow(lines) {
     }
   }
 }
-/** The options of the choices on a list, the same way; of: which choice's, choice: its card, is: what they are ("map"), single: just one of
+/** The options of these choices, the same way; of: which choice's, choice: its card, is: what they are ("map"), single: just one of
  * them is picked. A way to win comes first, as something itself. */
-const optionRows = (list) =>
-  [...document.querySelectorAll(`${list} .setup-choice`)].flatMap((div) => {
+const optionRows = (divs) =>
+  divs.flatMap((div) => {
     const of = div.querySelector('.setup-label').value.trim();
     const { choice } = div.dataset;
     const single = !div.win && !div.matches('.role-choice') && !div.querySelector('.setup-several input').checked;
@@ -6752,7 +6804,7 @@ const WHO_PICKS = { rows: roleRows, ask: () => 'Who picks it?', first: '<option 
 const ENDS = ['this', 'that'];
 /** Everything a restriction can be about: points, the teams with a name, the roles, what's in the setup (maps, hirelings, decks), the other
  * ways to win, and what goes with a role. */
-const entityRows = () => [...pointsEntity(), ...teamRows(), ...roleRows().map((x) => ({ ...x, of: '', is: '' })), ...['#setup-list', '#way-list', '#roles-section'].flatMap(optionRows)];
+const entityRows = () => [...pointsEntity(), ...teamRows(), ...roleRows().map((x) => ({ ...x, of: '', is: '' })), ...optionRows([...document.querySelectorAll('#setup-list .setup-choice'), ...wayChoices(), ...roleChoices()])];
 function pointsEntity() {
   const name = pointsRow()?.querySelector('input').value;
   return name ? [{ row: POINTS_ROW, name, box: '', of: name, is: '' }] : [];
@@ -6839,8 +6891,8 @@ function restrictionsFollow() {
   const rows = entityRows();
   const list = { rows: () => rows, ask: () => 'Which one?' };
   for (const { div, two } of restrictionLines(rows)) if (two.some((x, i) => !x && div.querySelector(`.restriction-${ENDS[i]}`).value)) div.remove(); // one of the two is gone
-  const [roles, teams] = [rolesForTeams(restrictionLines(rows)), teamRows()];
-  if (teams.length === 2) roles.filter((x, i) => roles.slice(i + 1).some((y) => y.two[0].row === x.two[0].row)).forEach(({ div }) => div.remove()); // it goes to the other team
+  const theirs = linesForTeams(restrictionLines(rows));
+  if (teamRows().length === 2) theirs.filter((x, i) => theirs.slice(i + 1).some((y) => y.two[0].row === x.two[0].row)).forEach(({ div }) => div.remove()); // it goes to the other team
   const lines = restrictionLines(rows);
   panelLinesFollow(lines);
   marksFollow(lines);
@@ -6858,12 +6910,14 @@ function rolesFollow() {
   for (const div of roleChoices()) fillList(div, 'for', WHO_PICKS, (x, box) => !box || inBox(x.box, box)); // on an expansion, its own
   picksFollow();
   restrictionsFollow();
+  cardsFollow();
   groupRows($('#role-list'));
   addsFollow();
 }
 
 /** The setup choices in the form, in the order they're saved: by each player, for the whole game, and the other ways to win. */
-const choiceDivs = () => [...roleChoices(), ...document.querySelectorAll('#setup-list .setup-choice'), ...document.querySelectorAll('#way-list .setup-choice')];
+const choiceDivs = () => [...roleChoices(), ...document.querySelectorAll('#setup-list .setup-choice'), ...wayChoices()];
+const wayChoices = () => rowsIn($('#way-list')).filter((li) => li.win);
 /** All setup choices in the form, checked, plus what was renamed (to update past results). */
 function readSetup() {
   const choices = [];
@@ -6909,8 +6963,14 @@ function readSetup() {
     }
     if (problem && !where) [where, atRow] = [div.closest('.plus-section, .form-part'), div.closest('.has-panel')?.dataset.row];
   }
-  const typed = against() === 'game' ? '' : $('#way-new').value.trim(); // a way to win, with "Add" not tapped yet
-  if (typed && ![...choices.map((c) => c.label), ...POINTS_WAYS, GAME_WINS].some((x) => sameName(x, typed))) choices.push({ label: typed, options: [], win: {} });
+  const notAdded = []; // a role or a way to win for a team, with "Add" not tapped yet
+  const forTeam = (name, of, team) => team && against() === 'teams' && nameInRow(rowOf(team)) && notAdded.push(restrictionEntry('needs', [name, nameInRow(rowOf(team))], [of, OF_TEAMS]));
+  for (const { name, team } of against() === 'game' ? [] : typedFor($('#way-list'))) {
+    if ((team && against() !== 'teams') || [...choices.map((c) => c.label), ...POINTS_WAYS, GAME_WINS].some((x) => sameName(x, name))) continue;
+    choices.push({ label: name, options: [], win: {} });
+    forTeam(name, name, team);
+  }
+  for (const { name, team, there } of typedFor($('#role-list'))) if (!there) forTeam(name, '', team);
   const said = new Set(); // which restrictions there are already
   for (const { kind, two, players } of restrictionLines()) {
     if (two.some((x) => x && !applies(x))) continue;
@@ -6928,11 +6988,8 @@ function readSetup() {
     if (!said.has(key)) choices.push(restrictionEntry(kind, there.map((x) => x.name), there.map((x) => x.of), kind === 'from' ? players : true));
     said.add(key);
   }
-  for (const { name, team, there } of typedFor($('#role-list'))) { // a role for a team, with "Add" not tapped yet
-    const its = !there && team && nameInRow(rowOf(team));
-    if (its) choices.push(restrictionEntry('needs', [name, its], ['', OF_TEAMS]));
-  }
-  choices.push(...typedGoals().map(goalEntry));
+  choices.push(...notAdded);
+  choices.push(...[...typedGoals(), ...teamGoals()].map(goalEntry));
   return { choices, renamedLabels, renamedOptions, problem, where, atRow };
 }
 
@@ -7316,7 +7373,7 @@ function passOn(t) {
   } else if (real.matches('select')) chooseRow(real, t.value); // (rolesFollow fills in the rest)
   else if (field !== 'label' || t.value.trim()) real.value = t.value; // (it keeps a name)
 }
-for (const section of ['#roles-section', '#setup-section', '#way-list']) {
+for (const section of ['#roles-section', '#setup-section', '#way-list', '#team-list']) {
   $(section).addEventListener('input', (e) => {
     if (e.target.closest('.panel-lines')) passOn(e.target);
   });
@@ -7515,7 +7572,7 @@ function fillGameForm(id = null, { kind = 'board', owner = null, suggest = false
   form.elements.jokers.checked = Boolean(game?.jokers);
   form.elements.against.value = isCoopGame(game) ? 'game' : inTeams(game) ? 'teams' : 'all';
   form.elements.ends.value = game?.winnerOnly === true ? 'winner' : 'places';
-  loadList(editorFor('team'), sidesOf(game) ?? []);
+  loadTeams(sidesOf(game) ?? []);
   formTeamSize = game?.teamSize;
   formNoTurns = game?.noTurns;
   formColor = (isCardGame(game) && game.color) || '';
@@ -7540,7 +7597,8 @@ function fillGameForm(id = null, { kind = 'board', owner = null, suggest = false
     if (byCount(points)) {
       goalsByCount = true;
       for (const [n, x] of Object.entries(points)) formGoals.set(withCount(n), String(x));
-    } else formGoals.set(team ? teamRows().find((x) => x.name === team)?.row : '', String(points));
+    } else if (!team) formGoals.set('', String(points));
+    else if (teamCards().some((li) => nameInRow(li) === team)) teamGoal(teamCards().find((li) => nameInRow(li) === team)).value = points;
   }
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
@@ -8151,9 +8209,10 @@ function readGameForm() {
 }
 
 /** What's wrong with the names of the teams, or ''. (A, B… are what teams without a name are called.) */
-const teamsProblem = ({ names, duplicate }) =>
-  duplicate ? `There are two teams called “${duplicate}”.`
-    : names.length === 1 ? `Who does ${names[0]} play against? Add the other team, or leave the names out.`
+const teamsProblem = ({ names, duplicate }, without = teamCards().find((li) => !nameInRow(li) && hasItsOwn(li))) =>
+  without ? `Give ${teamTitle(without)} a name: it has something of its own.`
+    : duplicate ? `There are two teams called “${duplicate}”.`
+    : names.length === 1 ? `Who does ${names[0]} play against? Name the other team as well, or leave the names out.`
     : names.some((n) => TEAMS.includes(n)) ? 'Give the teams names longer than one letter.'
     : names.length > TEAMS.length ? 'That’s more than 10 teams.'
     : '';
@@ -8181,7 +8240,7 @@ async function saveGameForm() {
           ? `The expansion “${expansions.duplicate}” is on the list twice.`
           : roles.duplicate
             ? `“${roles.duplicate}” is on the roles list twice.`
-            : (fields.sides && teamsProblem(teams)) || (noCount ? 'How many chapters are there?' : '') || setup.problem;
+            : (against() === 'teams' && teamsProblem(teams)) || (noCount ? 'How many chapters are there?' : '') || setup.problem;
   $('#game-error').textContent = problem;
   if (problem) {
     // A problem in a folded section: open it, so it can be fixed.
@@ -10523,7 +10582,7 @@ document.addEventListener('click', async (e) => {
       const one = rows.find((x) => x.row === el.dataset.of);
       if (!one) break; // (it has no name yet)
       const others = rows.filter((x) => x.name && applies(x) && canMeet(one, x));
-      const kind = !others.length ? 'from' : one.whole && others.some((x) => x.of === OF_TEAMS) ? 'needs' : 'apart'; // (nothing else there: only how many players is left to say; a way to win with teams: whose it is)
+      const kind = !others.length || one.of === OF_TEAMS ? 'from' : one.whole && !onCard(rowOf(one.row)) && others.some((x) => x.of === OF_TEAMS) ? 'needs' : 'apart'; // (nothing else there: only how many players is left to say; a way to win with teams: whose it is)
       const { choice } = addRestriction(kind, [one.row]).dataset;
       renderBoxes();
       [...document.querySelectorAll(`#game-form .panel-lines [data-choice="${choice}"]:is([data-choice-field="that"], [data-choice-field="players"])`)].find((x) => Boolean(x.closest('#box-list')) === onBox).focus();
@@ -10532,6 +10591,15 @@ document.addEventListener('click', async (e) => {
     case 'remove-restriction':
       document.querySelector(`#restriction-list .restriction[data-choice="${el.dataset.choice}"]`).remove();
       renderBoxes();
+      break;
+    case 'team-new':
+      if (teamCards().length < TEAMS.length) addTeam().querySelector('.team-name').focus();
+      break;
+    case 'team-add':
+      openAdd(el.closest('.team-card').querySelector(`[data-part="${el.dataset.part}"] .list-new`));
+      break;
+    case 'team-goal':
+      askTeamGoal(el.closest('.team-card'));
       break;
     case 'remove-setup-choice':
       el.closest('.setup-choice').remove();
@@ -10618,6 +10686,11 @@ $('#game-form').addEventListener('keydown', (e) => {
     e.preventDefault(); // don't submit the game form
     if (e.target.dataset.list === 'expansion') addBox();
     else addFromInput(editorOf(e.target));
+  } else if (e.target.matches('.team-name, .team-goal input, .role-called')) {
+    e.preventDefault();
+    const next = e.target.matches('.team-name') && teamCards().find((li) => !nameInRow(li)); // the next one without a name
+    if (next) next.querySelector('.team-name').focus();
+    else e.target.blur();
   } else if (e.target.matches('.setup-label')) {
     e.preventDefault();
     openAdd(e.target.closest('.setup-choice').querySelector('.setup-new'));
@@ -10642,6 +10715,12 @@ document.addEventListener('focusout', (e) => {
   if (!input.value.trim() && !row.contains(e.relatedTarget) && document.activeElement !== e.target) closeAdd(input);
 });
 $('#role-label').addEventListener('input', updateRolePlaceholder);
+// What roles are called is on the teams' cards as well, above theirs.
+$('#team-list').addEventListener('input', (e) => {
+  if (!e.target.matches('.role-called')) return;
+  $('#role-label').value = e.target.value;
+  updateRolePlaceholder();
+});
 $('#picture-query').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   e.preventDefault(); // don't submit the form

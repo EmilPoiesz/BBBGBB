@@ -637,6 +637,26 @@ body:has(> :is(#game-page, #copy-page):not([hidden])) .toast { bottom: 5rem; } /
 #game-form:not(:has([name="against"][value="game"]:checked)) .coop-only,
 #game-form:not(:has([name="coopEnds"][value="scenarios"]:checked)) .scenario-line,
 #game-form:has([name="against"][value="teams"]:checked) .joins-row { display: none; }
+/* The teams: a card each, with what's just for that one; what there's nothing of yet is a link */
+#team-list { grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: .55rem; }
+.exp-label > span { font-weight: 500; text-transform: none; letter-spacing: 0; font-size: .78rem; }
+#team-list > .team-card { display: grid; align-items: start; gap: .5rem; padding: .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
+#team-list > .team-new { display: block; }
+.team-card .row-line > .team-name { font-weight: 700; }
+.team-goal { display: flex; align-items: center; gap: .6rem; font-size: .88rem; font-weight: 700; }
+.ask .team-goal input { width: 4.5rem; text-align: center; font-weight: 700; }
+.team-part { display: grid; gap: .3rem; }
+.team-part > p { margin: 0; }
+.team-part:not(:has(> .exp-list > li[data-row])):not(:has(> .exp-list > .add-row > .inline-add:not([hidden]))),
+.team-card:has(> [data-part="role-list"] > .exp-list > li[data-row]) > .team-adds > [data-part="role-list"],
+.team-card:has(> [data-part="role-list"] > .exp-list > .add-row > .inline-add:not([hidden])) > .team-adds > [data-part="role-list"],
+.team-card:has(> [data-part="way-list"] > .exp-list > li[data-row]) > .team-adds > [data-part="way-list"],
+.team-card:has(> [data-part="way-list"] > .exp-list > .add-row > .inline-add:not([hidden])) > .team-adds > [data-part="way-list"] { display: none; }
+.ask .team-part > .role-called { field-sizing: content; justify-self: start; max-width: 100%; min-height: 1.4rem; margin: 0; padding: 0; border: 0; border-bottom: 1.5px dashed var(--line-soft); border-radius: 0; background: none; }
+.team-part .row-panel { background: var(--paper); }
+.team-part .has-panel > .row-line::after { background: var(--paper) !important; }
+.team-adds { display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
+.team-adds .link-btn { font-size: .86rem; }
 .scenario-line { display: flex; gap: .4rem; margin-top: .15rem; } /* "66 Missions" */
 .scenario-line input:first-child { width: 7rem; }
 .scenario-line input:last-child { width: 11rem; min-width: 0; }
@@ -900,11 +920,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
-:is(.by-team, .by-box):empty, .setup-choice:not(.way-choice):has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
+.by-box:empty, .setup-choice:not(.way-choice):has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .link-btn { justify-self: start; text-align: left; }
-/* What expansions add to a list, under the game's own, and the roles for one team, above it: a small heading for each */
-:is(.by-team, .by-box) { display: grid; gap: .3rem; }
-:is(.by-team, .by-box) .exp-label, .own-label { margin: .25rem 0 0; }
+/* What expansions add to a list, under the game's own: a small heading for each */
+.by-box { display: grid; gap: .3rem; }
+.by-box .exp-label, .own-label { margin: .25rem 0 0; }
 .setup-choice :is(.by-box, .own-label) { padding-left: .9rem; }
 .exp-list li[data-deck-of] > .row-line > input { background: none; border-color: var(--line-soft); }
 .exp-list li[data-deck-of] > .row-line > .icon-btn { display: none; }
@@ -964,7 +984,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 /* Something on a list: its line is as high as any other. What goes with it is in a panel below that, all across the list, while you're at
    it; the ones after it stay beside it (dense). Its row itself isn't a box. */
 .exp-list:has(> .has-panel) { grid-auto-flow: dense; }
-.exp-list li:is(.has-panel, .nobody-row, .joins-row), #team-list > li:not(.add-row) { display: contents; }
+.exp-list li:is(.has-panel, .nobody-row, .joins-row) { display: contents; }
 .row-line { --name: 1.1rem; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .row-line:has(> .row-pic) { --name: 3.4rem; }
 .row-line > * { grid-row: 1; }
@@ -990,8 +1010,6 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 /* How many points it takes to win: one number, or one for each team */
 .row-panel > .exp-label { margin: 0; }
 .goals { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; font-size: .9rem; font-weight: 600; }
-.goals[data-for="team"] { display: grid; grid-template-columns: fit-content(60%) 5rem; row-gap: .35rem; }
-.goals[data-for="team"] label { display: contents; }
 .goals[data-for="count"] label { display: grid; gap: .1rem; font-size: .82rem; }
 .goals[data-for="count"] .link-btn { flex-basis: 100%; text-align: left; }
 .goals .link-btn { font-size: .88rem; }
