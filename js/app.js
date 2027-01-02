@@ -22,7 +22,6 @@ const state = {
   view: 'home',
   board: null,       // id of the tournament on top of the Leaderboard and shown in History (null: the newest running one)
   libQuery: '',
-  libKind: 'board',  // Library shows board games or card games
   libSort: 'name',
   editingGameId: null,
   editingPlayerId: null,
@@ -40,7 +39,6 @@ const state = {
   mySort: 'favorites',  // how My games library is sorted: favorites first, then most played
   statsSort: 'played',  // how the games on My statistics are sorted
   statsAll: new Set(),  // the lists on a statistics page shown in full: 'people', 'games'
-  myKind: 'board',      // a person's games library shows the board games they own or the card games they've played
   viewParam: null,      // what the page is about, from its address: "#player/p-ada" → 'p-ada'
   friendAll: false,     // a friend's page lists every game you played together, not just the latest
   tournamentAll: false, // a tournament's page lists every game, not just the latest
@@ -272,7 +270,10 @@ const ownersOf = (game) => (game.owners ?? []).filter(playerById);
 const holdersOf = (game) => [...new Set([...ownersOf(game), ...(game.boxCopies ?? []).flatMap((c) => c.owners)])].filter(playerById);
 // A game family: games that go together, like a second edition, the next one in a series, or a spin-off (Ladybohn and Al Cabohne with Bohnanza).
 // Each is its own game with its own standings; the family just ties them together. The game it's called after needn't say it's in it.
-const familyOf = (game) => game?.family?.trim() ?? '';
+// Card games are one too: what they have in common is the deck. (One that goes with something else says so, like any game; and a board game
+// that's much like them can be put in it.)
+const CARD_GAMES = 'Card games';
+const familyOf = (game) => game?.family?.trim() || (isCardGame(game) ? CARD_GAMES : '');
 const familyKey = (game) => (familyOf(game) || game.name).trim().toLowerCase();
 const families = () => [...new Set(state.data.library.map(familyOf).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 /**
@@ -1286,7 +1287,7 @@ function profileGameHTML(game, personId, { named = true } = {}) {
 const SHELF_GAMES = 16; // at most this many on a library's card: two rows on a wide screen (fewer on a phone, by the stylesheet)
 /** The way into someone's games library, with a look at it: the games that are first there, each with its picture and a way to its own page. */
 function libraryCardHTML(person) {
-  const games = boardGames().filter((g) => holdersOf(g).includes(person)).sort(favoritesFirst(undefined, person));
+  const games = gamesIn(person).sort(favoritesFirst(undefined, person));
   const mine = person === myPerson();
   return `<section class="card pf-library">
       <div class="pf-library-head">
@@ -4861,8 +4862,7 @@ async function deleteResult(id) {
  * own library: the games you played. Anyone else's, joined or not: only the games you both played (what they play
  * without you is theirs). Everyone's library: every game (an empty list).
  */
-function libraryPeople() {
-  const own = state.libOwner;
+function libraryPeople(own = state.libOwner) {
   if (!own) return [];
   const me = myPerson();
   return state.mode === 'db' && me && own !== me ? [me, own] : [own];
@@ -4915,10 +4915,7 @@ function renderLibrary(root, { owner = null } = {}) {
     document.title = `${libraryTitle()} · BBBGBB`;
   }
   const mine = own && own === myPerson();
-  const cards = (own ? state.myKind : state.libKind) === 'cards';
   const sort = own ? state.mySort : state.libSort;
-  const nBoard = own ? boardGames().filter((g) => holdersOf(g).includes(own)).length : boardGames().length;
-  const nCards = own ? cardGamesOf(own).length : state.data.library.length - nBoard;
   // Back to the page the library belongs to: yours, or the friend's (which needs you signed in).
   const back = mine
     ? '<a class="back-link" href="#home">‹ Your page</a>'
@@ -4933,18 +4930,14 @@ function renderLibrary(root, { owner = null } = {}) {
       </div>
       ${
         !own || canManagePerson(own)
-          ? `<button class="btn primary needs-edit" data-action="add-game">${cards ? '+ Add card game' : '+ Add game'}</button>`
-          : state.mode === 'db' && isClaimed(own) && myPerson() && !cards
+          ? `<button class="btn primary needs-edit" data-action="add-game">+ Add game</button>`
+          : state.mode === 'db' && isClaimed(own) && myPerson()
             ? `<button class="btn primary needs-edit" data-action="suggest-game">+ Suggest a game</button>` // theirs to say yes to
             : ''
       }
     </div>
-    <div class="seg lib-kind" role="radiogroup" aria-label="Board games or card games">
-      <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
-      <label><input type="radio" name="lib-kind" value="cards" ${cards ? 'checked' : ''}><span>Card games <em>${nCards}</em></span></label>
-    </div>
     <div class="toolbar lib-tools">
-      <input type="search" id="lib-search" placeholder="${mine ? 'Search my games…' : own ? `Search ${esc(playerName(own))}’s games…` : cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
+      <input type="search" id="lib-search" placeholder="${own ? `Search ${plural(gamesIn().length, 'game')}…` : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
       <select id="lib-sort" aria-label="Sort library">
         ${[
           ...(myPerson() ? [['favorites', 'Favorites first']] : []),
@@ -4972,13 +4965,6 @@ function renderLibrary(root, { owner = null } = {}) {
     else state.libSort = e.target.value;
     renderLibraryGrid();
   });
-  root.querySelectorAll('input[name="lib-kind"]').forEach((el) =>
-    el.addEventListener('change', () => {
-      if (state.libOwner) state.myKind = el.value;
-      else state.libKind = el.value;
-      render();
-    })
-  );
 }
 
 const libraryTitle = (own = state.libOwner) => (!own ? 'Game library' : own === myPerson() ? 'My games library' : `${playerName(own)}’s games library`);
@@ -5403,7 +5389,7 @@ function addedAt(g) {
 /** The card games a person knows, the way they play them: those they added to their games, and those they've played in a
  * recorded game (a friend's: those you played together). */
 function cardGamesOf(person) {
-  const people = person === state.libOwner ? libraryPeople() : [person];
+  const people = libraryPeople(person);
   const played = new Set(state.data.games.filter((r) => countsInLibrary(r, people)).map((r) => r.gameId));
   return state.data.library.filter((g) => isCardGame(g) && (played.has(g.id) || ownersOf(g).includes(person))).map((g) => asPlayedBy(g, person));
 }
@@ -5427,37 +5413,28 @@ function renderLibraryGrid() {
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
   const own = state.libOwner;
-  const cards = (own ? state.myKind : state.libKind) === 'cards';
-  const ofKind = gamesInLibrary(cards);
+  const all = gamesIn();
   const sort = own ? state.mySort : state.libSort;
-  const games = ofKind.filter(matches).sort(sorters[sort] ?? byName);
+  const games = all.filter(matches).sort(sorters[sort] ?? byName);
 
-  if (!ofKind.length) {
+  if (!all.length) {
     grid.className = '';
-    grid.innerHTML = own && cards
-      ? own === myPerson()
-        ? emptyState('No card games yet', 'The card games you know go here: the ones you’ve played, and any you add with + Add card game.')
-        : libraryPair()
-          ? emptyState(`No card games with ${playerName(own)} yet`, 'The ones they know show up here: added by them, or played with you.')
-          : emptyState(`No card games for ${playerName(own)} yet`, 'The ones they know show up here: played, or added with + Add card game.')
-      : own
-        ? own === myPerson()
-          ? emptyState('No games yet', 'Add the games you own with + Add game.')
-          : emptyState(`${playerName(own)} has no games yet`, canManagePerson(own) ? 'Add their games with + Add game.' : 'Once they add some, they’ll show up here.')
-        : cards
-          ? emptyState('No card games yet', 'Add the card games you play with ordinary decks, like Amerikaner or President.')
-          : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
+    grid.innerHTML = !own
+      ? emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.')
+      : own === myPerson()
+        ? emptyState('No games yet', 'Add the games you own, and the card games you know, with + Add game.')
+        : emptyState(`${playerName(own)} has no games yet`, canManagePerson(own) ? 'Add their games with + Add game.' : 'Once they add some, they’ll show up here.');
     return;
   }
   grid.className = games.length ? 'card shelf lib-shelf' : '';
   if (!games.length) {
-    grid.innerHTML = `<p class="muted">No ${cards ? 'card games' : 'games'} match “${esc(state.libQuery)}”.</p>`;
+    grid.innerHTML = `<p class="muted">No games match “${esc(state.libQuery)}”.</p>`;
     return;
   }
 
   // Each card where its first game would be (A–Z: under its own name). Looking for something that isn't the name on it: it says what.
   const shown = new Set(games);
-  const entries = libraryEntries(ofKind).filter((e) => e.games.some((g) => shown.has(g)));
+  const entries = libraryEntries(all).filter((e) => e.games.some((g) => shown.has(g)));
   const at = new Map(entries.map((e) => [e, Math.min(...e.games.map((g) => games.indexOf(g)).filter((i) => i >= 0))]));
   entries.sort(sort === 'name' ? byName : (a, b) => at.get(a) - at.get(b));
   const found = (e) =>
@@ -5469,11 +5446,10 @@ function renderLibraryGrid() {
 
 /* ---------- The library's cards ----------
    A card is a game, or a family of them, and opens a page of its own (renderLibraryPage). */
-/** The games in the library on screen: everyone's, or one person's: the board games they have something of, or the card games they know. */
-function gamesInLibrary(cards) {
-  const own = state.libOwner;
-  return own && cards ? cardGamesOf(own) : state.data.library.filter((g) => isCardGame(g) === cards && (!own || holdersOf(g).includes(own))).map((g) => asPlayedBy(g));
-}
+/** The games in a library: everyone's, or one person's (the one on screen, unless said): the board games they have something of, and the card
+ * games they know. */
+const gamesIn = (person = state.libOwner) =>
+  person ? [...boardGames().filter((g) => holdersOf(g).includes(person)), ...cardGamesOf(person)] : state.data.library.map((g) => asPlayedBy(g));
 /** What a card with these games is called: a family by its name, as the game it's called after writes it; one game by its own. */
 const entryName = (key, games) => (games.length === 1 ? games[0].name : games.find((g) => g.name.trim().toLowerCase() === key)?.name ?? familyOf(games.find(familyOf)));
 /** Games as cards: [{ key, name, games }], a family's games together: first the one it's called after, then A–Z. */
@@ -5492,7 +5468,7 @@ function libraryEntry(id) {
   const game = sharedGame(id);
   const key = game ? familyKey(game) : pageSeen?.id === id ? pageSeen.key : null;
   if (!key) return null;
-  const entries = libraryEntries(gamesInLibrary(isCardGame(game)));
+  const entries = libraryEntries(gamesIn());
   return entries.find((e) => e.games.some((g) => g.id === id)) ?? entries.find((e) => e.key === key) ?? null;
 }
 /** Is the game itself in the library on screen, or only an expansion for it? */
@@ -5501,8 +5477,8 @@ const hadHere = (g) => !state.libOwner || isCardGame(g) || ownersOf(g).includes(
 const pictured = (e) => e.games.find((x) => x.image) ?? e.games[0];
 const entryThumb = (e) => (isCardGame(pictured(e)) || pictured(e).image ? gameThumbHTML(pictured(e)) : thumbFallback(e.name));
 /** A card's tile, on your page and in the list: its box (see widthFor) with the name under it, and its page behind it. facts: each on a line
- * of its own. */
-const tileHTML = (e, owner, { facts = [], loved = false } = {}) => `<a class="shelf-game" href="${libraryHash(owner, e.games[0].id)}" ${accentOf(pictured(e).id)}>
+ * of its own. to: the game of a family it's about, when it isn't the first. */
+const tileHTML = (e, owner, { facts = [], loved = false, to = e.games[0] } = {}) => `<a class="shelf-game" href="${libraryHash(owner, to.id)}" ${accentOf(pictured(e).id)}>
     <span class="lib-thumb" style="--w:${widthFor(pictureShapes.get(pictureKey(pictured(e))))}" aria-hidden="true">${entryThumb(e)}</span>
     <span class="shelf-text"><span class="shelf-name"><span>${loved ? `<span class="shelf-heart" role="img" aria-label="A favorite">${HEART}</span>` : ''}${esc(e.name)}</span></span>${facts
       .map((fact) => `<span class="shelf-fact">${esc(fact)}</span>`)
@@ -5522,7 +5498,7 @@ function entryHTML(e, found = []) {
           boxes.length ? plural(boxes.length, 'expansion') : !more && one.playTime ? `~${one.playTime} min` : '',
           !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
         ].filter(Boolean);
-  return tileHTML(e, state.libOwner, { facts, loved: e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson())) });
+  return tileHTML(e, state.libOwner, { facts, to: e.games.find((x) => found.includes(x.name)), loved: e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson())) });
 }
 
 /** The rest of a family: the games that go with these, that aren't in this library (that you know of: someone you play with has them). */
@@ -5535,10 +5511,9 @@ function restOfFamily(entry) {
 function renderLibraryPage(root, entry) {
   const own = state.libOwner;
   const stats = libraryStats();
-  const cards = isCardGame(entry.games[0]);
+  const cards = entry.key === CARD_GAMES.toLowerCase();
   pageSeen = { id: state.libGame, key: entry.key };
-  state[own ? 'myKind' : 'libKind'] = cards ? 'cards' : 'board'; // the half of the library you go back to
-  const more = canEdit() && !cards && (!own || canManagePerson(own));
+  const more = canEdit() && (!own || canManagePerson(own));
   const games = [...entry.games, ...(own && more ? restOfFamily(entry) : [])];
   const name = entryName(entry.key, games);
   document.title = `${name} · BBBGBB`;
@@ -5549,9 +5524,9 @@ function renderLibraryPage(root, entry) {
         <h1>${esc(name)}</h1>
       </div>
     </div>
-    <div class="lib-page">
+    <div class="lib-page${cards && games.length > 1 ? ' lib-deck' : ''}">
       ${games.map((g) => gameCardHTML(g, stats.get(g.id), { alone: games.length === 1 })).join('')}
-      ${more ? `<button type="button" class="add-tile needs-edit" data-action="add-relative" data-family="${esc(familyOf(entry.games[0]) || entry.games[0].name)}">+ Add a game that goes with ${esc(name)}</button>` : ''}
+      ${more ? `<button type="button" class="add-tile needs-edit" data-action="add-relative" ${cards ? 'data-kind="cards"' : `data-family="${esc(familyOf(entry.games[0]) || entry.games[0].name)}"`}>+ Add a ${cards ? 'card game' : `game that goes with ${esc(name)}`}</button>` : ''}
     </div>`;
   keepPanelsOpen(root);
 }
@@ -7703,16 +7678,17 @@ function searchGamesAsTyped() {
     box.hidden = false;
   };
   const cards = form.dataset.kind === 'cards';
-  if (cards || !dbRows()) {
-    // These are all here already: card games are there for everyone.
-    const list = state.data.library
-      .filter((g) => isCardGame(g) === cards && [g.name, gameName(g.id)].some((n) => n.toLowerCase().includes(q.toLowerCase())))
-      .map(({ id, name, kind, minPlayers, maxPlayers, playTime, family, coop }) => ({ id, name, kind, min_players: minPlayers, max_players: maxPlayers, play_time: playTime, family, coop }));
-    return show(list.slice(0, 8));
-  }
+  // Card games are all here already, for everyone (as everything is without the database). They're found as a board game too: it's what you
+  // type that says which. Only, nobody suggests one: you know it or you don't.
+  const here = state.data.library
+    .filter((g) => (isCardGame(g) ? formMode !== 'suggest' : !cards && !dbRows()) && [g.name, gameName(g.id)].some((n) => n.toLowerCase().includes(q.toLowerCase())))
+    .map(({ id, name, kind, minPlayers, maxPlayers, playTime, family, coop }) => ({ id, name, kind, min_players: minPlayers, max_players: maxPlayers, play_time: playTime, family, coop }))
+    .slice(0, 8);
+  if (cards || !dbRows()) return show(here);
+  if (here.length) show(here); // the rest in a moment
   gameSearchTimer = setTimeout(async () => {
     const list = await db.searchGames(q).catch(() => []);
-    if (form.elements.name.value.trim() === q && form.dataset.kind !== 'cards' && form.dataset.step === 'which') show(list); // (not typed on, or a card game after all)
+    if (form.elements.name.value.trim() === q && form.dataset.kind !== 'cards' && form.dataset.step === 'which') show([...list, ...here]); // (not typed on, or a card game after all)
   }, 250);
 }
 $('#game-form').elements.name.addEventListener('input', searchGamesAsTyped);
@@ -7767,6 +7743,7 @@ function setFormKind(kind) {
   const form = $('#game-form');
   form.dataset.kind = kind;
   form.elements.kind.value = kind;
+  form.elements.family.placeholder = kind === 'cards' ? CARD_GAMES : 'e.g. Bohnanza'; // what it goes with unless you say
   if (formMode === 'new') $('#game-title').textContent = kind === 'cards' ? 'Add a card game' : 'Add a game';
 }
 
@@ -8579,8 +8556,6 @@ async function saveGameForm() {
     done = `${changed ? 'Saved. ' : ''}${asked}`;
   }
   toast(done);
-  state.libKind = cards ? 'cards' : 'board'; // show it where it now belongs
-  if (state.libOwner) state.myKind = state.libKind;
   if (isNew) gameAdded(id, formOwner);
   else leaveForm();
 }
@@ -10357,7 +10332,11 @@ function route() {
   if (state.view in FORMS) showForm(state.view, state.viewParam);
   // Back from the form, from a game's statistics, or from its page to the list: where you were.
   const was = from.view in FORMS ? formFrom : from.view === 'stats' ? leaving : inLibrary?.game && !state.libGame ? state.libFrom : null;
-  window.scrollTo(0, was && (state.hash || '#home') === was.hash ? (was.y ?? 0) : 0);
+  const back = was && (state.hash || '#home') === was.hash;
+  window.scrollTo(0, back ? (was.y ?? 0) : 0);
+  // One of a family, further down its page: to it.
+  const card = !back && state.libGame && $(`.lib-page .lib-card[data-accent="${CSS.escape(state.libGame)}"]`);
+  if (card && card.getBoundingClientRect().bottom > innerHeight) card.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 document.addEventListener('click', async (e) => {
@@ -10581,7 +10560,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'add-game':
       state.returnToRecord = false;
-      openGame(null, { kind: state.libOwner ? state.myKind : state.libKind, owner: state.libOwner });
+      openGame(null, { owner: state.libOwner });
       break;
     case 'edit-game':
       state.returnToRecord = false;
@@ -10598,7 +10577,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'add-relative':
       state.returnToRecord = false;
-      openGame(null, { kind: 'board', owner: state.libOwner, family: el.dataset.family });
+      openGame(null, { kind: el.dataset.kind, owner: state.libOwner, family: el.dataset.family });
       break;
     case 'box-tile': {
       const { box } = el.dataset;

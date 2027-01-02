@@ -17,17 +17,18 @@ test('My games library: the board games you own, most played first, and the card
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
   assert.equal(await page.locator('h1:visible').textContent(), 'My games library');
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites', 'favorites first, then most played');
-  assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Wingspan', 'Azul']);
-  assert.deepEqual(await page.locator('.lib-kind label').allInnerTexts(), ['Board games 2', 'Card games 1'], 'the games you own, the card games you know');
+  const listed = (p = page) => p.locator('.shelf-name').allTextContents();
+  assert.deepEqual(await listed(), ['Wingspan', 'Azul', 'Amerikaner'], 'the games she owns, and the card game she knows: she played it');
+  assert.equal(await page.locator('#lib-search').getAttribute('placeholder'), 'Search 3 games…');
   assert.equal(await page.locator('#lib-mine').count(), 0, 'no Mine switch');
   assert.equal(await page.locator('text=Everyone’s games').count(), 0, 'only your own games: no link to everyone’s');
 
-  // The Card games tab: Amerikaner, played. A card game added here: she knows it, though nobody has played it yet.
-  await page.click('.lib-kind label:has-text("Card games")');
-  await settled(page);
-  assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Amerikaner']);
-  assert.equal(await page.locator('[data-action="add-game"]').textContent(), '+ Add card game');
-  await page.click('[data-action="add-game"]');
+  // Its page leads to adding another: she knows it, though nobody has played it yet. Two of them are a family, and share a box.
+  await page.locator('.shelf-game', { hasText: 'Amerikaner' }).click();
+  await page.waitForSelector('.lib-page');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Amerikaner');
+  assert.equal(await page.locator('.lib-page > .add-tile').textContent(), '+ Add a card game');
+  await page.click('.lib-page > .add-tile');
   await page.waitForSelector('#game-page:not([hidden])');
   assert.equal(await page.evaluate(() => document.activeElement?.name), 'name', 'a new game starts with its name');
   assert.equal(await page.locator('#game-form input[name="kind"][value="cards"]').isChecked(), true, 'a card game');
@@ -35,25 +36,31 @@ test('My games library: the board games you own, most played first, and the card
   await page.click('#game-page button[type="submit"]');
   await page.waitForSelector('#game-page', { state: 'hidden' });
   await page.waitForSelector('.lib-page');
-  assert.equal(await page.locator('h1:visible').textContent(), 'President', 'on its page');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Card games', 'on their page');
+  assert.deepEqual(await page.locator('.lib-page .lib-name').allTextContents(), ['Amerikaner', 'President']);
+  assert.equal(await page.locator('.lib-page .lib-thumb:visible').count(), 0, 'one deck for all of them: no picture on each');
   await toList(page);
-  assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Amerikaner', 'President'], 'and back to the card games');
-  assert.match(await page.locator('.lib-kind').innerText(), /Card games\s+2/);
+  assert.deepEqual(await listed(), ['Wingspan', 'Azul', 'Card games']);
+  assert.match(await page.locator('.shelf-game', { hasText: 'Card games' }).innerText(), /2 games/);
   await page.reload();
-  await page.waitForSelector('.shelf-game, .lib-page');
-  await page.click('.lib-kind label:has-text("Card games")');
-  await settled(page);
-  assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Amerikaner', 'President'], 'next time too');
+  await page.waitForSelector('.shelf-game');
+  // Looking for one of them: it's in there, and the way there is to that one.
+  await page.fill('#lib-search', 'pres');
+  assert.match(await page.locator('.shelf-game').innerText(), /^Card games\s+President$/);
+  await page.locator('.shelf-game').click();
+  await page.waitForSelector('.lib-page');
+  assert.notEqual(await page.evaluate(() => location.hash), '#mylibrary/g-cards', 'President’s address');
+  const top = await page.locator('.lib-card', { hasText: 'President' }).evaluate((el) => [el.getBoundingClientRect().top, innerHeight]);
+  assert.ok(top[0] >= 0 && top[0] < top[1], 'on the screen');
   assert.equal(await overflow(page), 0);
 
-  // A friend's games library has the tab too: Dev played Amerikaner with Ada, Cleo has played no card games.
+  // A friend's games library: Dev played Amerikaner with Ada, Cleo has played no card games with her.
   await go(page, '#library/p-dev');
-  await page.click('.lib-kind label:has-text("Card games")');
-  await settled(page);
-  assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Amerikaner']);
+  assert.equal((await listed()).includes('Amerikaner'), false, 'still looking for “pres”');
+  await page.fill('#lib-search', '');
+  assert.equal((await listed()).includes('Amerikaner'), true);
   await go(page, '#library/p-cleo');
-  assert.equal(await page.locator('.lib-kind input[value="cards"]').isChecked(), true, 'the tab stays while you browse');
-  assert.match(await page.locator('#lib-grid').innerText(), /No card games with Cleo yet/);
+  assert.equal((await listed()).includes('Amerikaner'), false);
   assert.deepEqual(page.errors, []);
 });
 
@@ -143,7 +150,6 @@ test('a friend’s games library, browsed like your own', async () => {
   assert.equal(await page.title(), 'Cleo’s games library · BBBGBB');
   assert.equal(await page.locator('#lib-sort').inputValue(), 'favorites');
   assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Al Cabohne', 'Root']);
-  assert.match(await page.locator('.lib-kind').innerText(), /Board games\s+2\s+Card games\s+0/, 'her board games; no card games played together');
   // Cleo has no login, so Ada looks after her library: a new game is Cleo's copy (no asking).
   await page.click('[data-action="add-game"]');
   await page.waitForSelector('#game-page:not([hidden])');
@@ -390,7 +396,8 @@ test('a friend’s library counts only the games you played together: head to he
   assert.match(await pairs.locator('.h2h .gb-foot').textContent(), /^Played together 1× · last on /);
   // The card game Ben played without Ada isn't in his card games here.
   await go(page, '#library/p-ben');
-  assert.match(await page.locator('.lib-kind').innerText(), /Card games\s+0/);
+  const cardGame = (p) => p.locator('.shelf-name', { hasText: 'Amerikaner' }).count();
+  assert.equal(await cardGame(page), 0);
   assert.equal(await overflow(page), 0);
 
   // In her own library: every game of it she played (Ben’s game without her isn’t one).
@@ -405,7 +412,7 @@ test('a friend’s library counts only the games you played together: head to he
   // Ben’s own library: all of his.
   const bens = await as(ben, '?db=test#mylibrary');
   await bens.waitForSelector('.shelf-game, .lib-page');
-  assert.match(await bens.locator('.lib-kind').innerText(), /Card games\s+1/);
+  assert.equal(await cardGame(bens), 1);
   assert.deepEqual(await mine(bens), ['PLAYED 3', 'WON 1']);
   assert.deepEqual([...page.errors, ...bens.errors], []);
 });

@@ -545,6 +545,10 @@ legend { padding: 0 .4rem; }
 /* A game's page: a card for each game of its family */
 .lib-page { display: grid; gap: 1.25rem; }
 .lib-page > .add-tile { max-width: 24rem; }
+/* The card games: one deck for all of them, so without its picture on each */
+.lib-deck { gap: .9rem 1.25rem; }
+.lib-deck .lib-thumb:has(> .cards-pic) { display: none; }
+@media (min-width: 760px) { .lib-deck { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lib-deck > .add-tile { grid-column: 1 / -1; width: 100%; } }
 .lib-band {
   height: 14px;
   border-bottom: var(--border);
@@ -595,7 +599,6 @@ legend { padding: 0 .4rem; }
 .credits { margin: 1rem 0 0; }
 /* Card games: two cards instead of a picture */
 .cards-pic svg { width: 88%; height: 88%; display: block; }
-.lib-kind { margin: -.4rem 0 1.25rem; }
 .seg em { font-style: normal; font-weight: 600; opacity: .6; margin-left: .15rem; }
 /* A page with a form (how a game is played, your copy of it): a card for each part, one below the other */
 .paged-form { display: flex; flex-direction: column; gap: 1.25rem; } /* (not a grid: the save bar couldn't stay in view) */

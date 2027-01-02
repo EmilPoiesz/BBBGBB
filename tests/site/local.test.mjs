@@ -150,14 +150,12 @@ test('the library: copies, families and card games', async () => {
   assert.match(await entry('Bohnanza').innerText(), /2 games/);
   // A–Z: under the family's name (B), not its first game's (A); looking for one game in it says it's in there.
   await page.selectOption('#lib-sort', 'name');
-  assert.deepEqual(await listed(), ['Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
+  assert.deepEqual(await listed(), ['Amerikaner', 'Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
   await page.fill('#lib-search', 'lady');
   await page.locator('#lib-search').dispatchEvent('input');
   assert.deepEqual(await listed(), ['Bohnanza']);
   assert.match(await entry('Bohnanza').innerText(), /Bohnanza\s+Ladybohn/);
   assert.equal(await overflow(page), 0);
-  await page.locator('input[name="lib-kind"][value="cards"]').check({ force: true });
-  await settled(page);
   await page.fill('#lib-search', '');
   await page.locator('#lib-search').dispatchEvent('input');
   assert.match(await entry('Amerikaner').innerText(), /2 decks/);

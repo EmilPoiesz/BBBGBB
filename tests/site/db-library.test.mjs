@@ -53,7 +53,7 @@ test('the list: a box for each game or family, the names in a row level; what’
   ]);
   assert.deepEqual(await page.locator('.shelf-game:has(.shelf-heart) .shelf-name').allTextContents(), ['Brass'], 'one of them is a favorite');
   assert.equal(await page.locator('.shelf-game:has-text("Bohnanza") .lib-img').count(), 1, 'the picture of the one that has one');
-  assert.match(await page.locator('.lib-kind').innerText(), /Board games\s+7/, 'counted as games');
+  assert.equal(await page.locator('#lib-search').getAttribute('placeholder'), 'Search 7 games…', 'counted as games');
   for (const width of [345, 800, 1280]) {
     await page.setViewportSize({ width, height: 700 });
     const names = await page.locator('.shelf-text').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));

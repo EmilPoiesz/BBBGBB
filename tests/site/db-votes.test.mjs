@@ -398,8 +398,8 @@ test('card games: you know them, and play them your way: no votes, and nobody el
 
 test('a card game someone already added: “I know it” puts it in your games, and Remove takes it off again', async () => {
   const page = await as(zoe, '?db=test#mylibrary');
-  await page.locator('.lib-kind label', { hasText: 'Card games' }).click();
-  assert.match(await text(page.locator('#lib-grid')), /The card games you know go here/);
+  const listed = () => page.locator('.shelf-name').allTextContents();
+  assert.deepEqual(await listed(), ['Hive']);
   await page.click('[data-action="add-game"]');
   await page.waitForSelector('#game-page:not([hidden])');
   await page.fill('#game-form [name="name"]', 'amerikaner');
@@ -411,7 +411,7 @@ test('a card game someone already added: “I know it” puts it in your games, 
   await page.reload();
   await page.waitForSelector('.lib-page');
   await toList(page);
-  assert.deepEqual(await page.locator('.shelf-name').allTextContents(), ['Amerikaner'], 'back to the card games');
+  assert.deepEqual(await listed(), ['Amerikaner', 'Hive'], 'found without saying it’s a card game');
   await page.click('[data-action="add-game"]');
   await page.fill('#game-form [name="name"]', 'amer');
   assert.match(await text(page.locator('#game-found')), /You know it/);
@@ -420,7 +420,7 @@ test('a card game someone already added: “I know it” puts it in your games, 
   await page.waitForSelector('#toast.show:has-text("Amerikaner is off your library.")');
   await page.waitForSelector('#lib-grid');
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary', 'its page is gone: the list');
-  assert.equal(await page.locator('.shelf-game, .lib-page').count(), 0);
+  assert.deepEqual(await listed(), ['Hive']);
   assert.equal(Number((await db.query(`select count(*) n from public.games where id = 'g-cards'`)).rows[0].n), 1, 'it stays for others');
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
