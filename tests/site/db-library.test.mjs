@@ -23,7 +23,7 @@ async function add(id, name, { family = null, who = ada, boxes = [], expansions 
 async function open(path, who = ada) {
   const page = await as(who, path);
   page.setDefaultTimeout(5000);
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   return page;
 }
 const RING = [
@@ -32,7 +32,7 @@ const RING = [
   { id: 'xb', name: 'Bag of Dice', type: 'Extras' },
 ];
 
-test('the list: a card for each game or family, all as high; what’s in it in a line; a small heart; and what you were looking for', async () => {
+test('the list: a box for each game or family, the names in a row level; what’s in it under that; a small heart; and what you were looking for', async () => {
   await add('g-bb', 'Brass: Birmingham', { family: 'Brass' });
   await add('g-bl', 'Brass: Lancashire', { family: 'brass ' }); // the same one
   await add('g-bo', 'Bohnanza'); // called after it, without saying so
@@ -43,7 +43,7 @@ test('the list: a card for each game or family, all as high; what’s in it in a
   await givePictures(ada, 'g-la', { game: red });
   const page = await open('?db=test#mylibrary');
   await page.selectOption('#lib-sort', 'name');
-  const list = () => page.locator('.lib-entry').evaluateAll((els) => els.map((el) => [el.querySelector('.lib-name').textContent, el.querySelector('p').textContent]));
+  const list = () => page.locator('.shelf-game').evaluateAll((els) => els.map((el) => [el.querySelector('.shelf-name').textContent, [...el.querySelectorAll('.shelf-fact')].map((x) => x.textContent).join(' · ')]));
   assert.deepEqual(await list(), [
     ['Azul', '2–4 players · ~40 min'],
     ['Bohnanza', '2 games'],
@@ -51,13 +51,13 @@ test('the list: a card for each game or family, all as high; what’s in it in a
     ['War of the Ring: the Second Edition, with everything', '2–6 players · 2 expansions'],
     ['Wingspan', '1–5 players · ~70 min'],
   ]);
-  assert.deepEqual(await page.locator('.lib-entry:has(.entry-heart) .lib-name').allTextContents(), ['Brass'], 'one of them is a favorite');
-  assert.equal(await page.locator('.lib-entry:has-text("Bohnanza") .lib-img').count(), 1, 'the picture of the one that has one');
+  assert.deepEqual(await page.locator('.shelf-game:has(.shelf-heart) .shelf-name').allTextContents(), ['Brass'], 'one of them is a favorite');
+  assert.equal(await page.locator('.shelf-game:has-text("Bohnanza") .lib-img').count(), 1, 'the picture of the one that has one');
   assert.match(await page.locator('.lib-kind').innerText(), /Board games\s+7/, 'counted as games');
   for (const width of [345, 800, 1280]) {
     await page.setViewportSize({ width, height: 700 });
-    const heights = await page.locator('.lib-entry').evaluateAll((els) => els.map((el) => el.offsetHeight));
-    assert.equal(new Set(heights).size, 1, `all as high, ${width} wide: ${heights}`);
+    const names = await page.locator('.shelf-text').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    assert.equal(new Set(names).size, width < 500 ? 2 : 1, `the names in a row are level, ${width} wide: ${names}`);
     assert.equal(await overflow(page), 0);
   }
   // Looking for something that's in there: it says what.
@@ -78,7 +78,7 @@ test('its page: an address of its own, and back to where you were in the list', 
   await add('g-zo', 'Zoo');
   const page = await open('?db=test#mylibrary');
   await page.selectOption('#lib-sort', 'name');
-  const zoo = page.locator('.lib-entry', { hasText: 'Zoo' });
+  const zoo = page.locator('.shelf-game', { hasText: 'Zoo' });
   await zoo.scrollIntoViewIfNeeded();
   const y = await page.evaluate(() => scrollY);
   assert.ok(y > 300, 'far down the list');
@@ -95,7 +95,7 @@ test('its page: an address of its own, and back to where you were in the list', 
   await page.waitForSelector('#lib-grid');
   assert.deepEqual(await where(), ['#mylibrary', y], 'the same with Back in the browser');
   // By way of how it's played, and its statistics' page for one of a family: first its page again, then the list as it was.
-  await page.locator('.lib-entry', { hasText: 'Zoo' }).click();
+  await page.locator('.shelf-game', { hasText: 'Zoo' }).click();
   await page.click('[data-action="edit-game"]');
   assert.equal(await page.locator('#game-back').textContent(), '‹ Zoo');
   await page.click('#game-back');
@@ -113,7 +113,7 @@ test('its page: an address of its own, and back to where you were in the list', 
   // One that isn't in that library, or isn't there at all: the list.
   for (const [at, list] of [['#mylibrary/g-root', '#mylibrary'], ['#mylibrary/g-nothing', '#mylibrary'], ['#library/p-ben/g-zo', '#library/p-ben']]) {
     await go(page, at);
-    await page.waitForSelector('#lib-grid .lib-card');
+    await page.waitForSelector('#lib-grid .shelf-game');
     assert.equal(await hash(page), list);
     assert.match(await page.title(), /library · BBBGBB$/);
   }
@@ -185,7 +185,7 @@ test('its expansions: a row for each you have; the others there are behind + Add
   await page.waitForSelector('.lib-page');
   assert.deepEqual([page.dialogs, await panel.count()], [[], 1]);
   await toList(page);
-  await page.locator('.lib-entry', { hasText: 'War of the Ring' }).click();
+  await page.locator('.shelf-game', { hasText: 'War of the Ring' }).click();
   assert.equal(await panel.count(), 0, 'next time nothing is');
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });

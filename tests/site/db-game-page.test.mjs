@@ -167,7 +167,7 @@ test('someone else saving something meanwhile leaves the form alone; it shows on
   await settled(page);
   assert.deepEqual([await shown(page), await page.inputValue(maxPlayers)], [['#game/g-root', true, false], '6']);
   await page.click('#game-page [data-action="close-form"]');
-  await page.locator('.lib-name', { hasText: 'Azul (new)' }).waitFor();
+  await page.locator('.shelf-name', { hasText: 'Azul (new)' }).waitFor();
   assert.deepEqual(page.errors, []);
 });
 
@@ -300,7 +300,7 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
   await db.query(`update public.games set family = 'Woodland', roles = '{Marquise de Cat,Eyrie,Woodland Alliance}', role_label = 'Faction',
     setup = '[{"label":"Map","options":["Autumn","Winter"]}]'::jsonb where id = 'g-wing'`);
   const page = await as(ada, '?db=test#mylibrary');
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   await (await gamePage(page, 'g-wing')).locator('[data-action="edit-game"]').click();
   await page.waitForSelector('#game-page:not([hidden])');
   const sections = ['#family-section', '#exp-section', '#roles-section', '#setup-section'];
@@ -326,7 +326,7 @@ test('editing a game: its lists are kept, folded, each heading saying what’s i
 
 test('editing a game: + opens roles, setup, family and expansions; with nothing there you’re adding the first straight away', async () => {
   const page = await as(ada, '?db=test#mylibrary');
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   const open = async () => {
     await (await gamePage(page, 'g-wing')).locator('[data-action="edit-game"]').click();
     await page.waitForSelector('#game-page:not([hidden])');

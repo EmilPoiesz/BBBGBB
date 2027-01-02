@@ -253,7 +253,7 @@ test('a new name that goes to a vote: your picture is there before and after', a
 test('box pictures show whole and at their own shape: white margins trimmed, the frame follows the box', async () => {
   await db.query(`update public.games set family = 'Boxes' where id in ('g-azul', 'g-root')`); // both on one page
   const page = await as(ada, '?db=test#library/everyone/g-azul');
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   const [banded, tall] = await page.evaluate(() => {
     const make = (w, h, box) => {
       const c = document.createElement('canvas');
@@ -299,7 +299,7 @@ test('box pictures show whole and at their own shape: white margins trimmed, the
 
 test('a game’s colour: its box’s own by default (from the picture), or one picked on your copy’s page', async () => {
   const page = await as(ada, '?db=test#mylibrary');
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   // A red box on white, as a picture.
   const red = await page.evaluate(() => {
     const c = document.createElement('canvas');
@@ -316,13 +316,13 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
   });
   await givePictures(ada, 'g-azul', { game: red });
   await page.reload();
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   const accent = (sel) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue('--accent').trim());
-  await page.waitForFunction(() => /^#d|^#c/.test(getComputedStyle(document.querySelector('.lib-card[data-accent="g-azul"]')).getPropertyValue('--accent').trim()));
-  const boxRed = await accent('.lib-card[data-accent="g-azul"]');
+  await page.waitForFunction(() => /^#d|^#c/.test(getComputedStyle(document.querySelector('.shelf-game[data-accent="g-azul"]')).getPropertyValue('--accent').trim()));
+  const boxRed = await accent('.shelf-game[data-accent="g-azul"]');
   assert.match(boxRed, /^#[cd][0-9a-f][23][0-9a-f][12][0-9a-f]$/, `the box’s red: ${boxRed}`);
   const set = ['#e04f39', '#1f9e89', '#3a6ea5', '#f2b632', '#7b4fa0', '#e07a9a', '#5a8f3c', '#d9822b'];
-  assert.ok(set.includes(await accent('.lib-card[data-accent="g-wing"]')), 'Wingspan (no picture): one of the set colours');
+  assert.ok(set.includes(await accent('.shelf-game[data-accent="g-wing"]')), 'Wingspan (no picture): one of the set colours');
 
   // My copy: From the box (its red) is picked; choose a set colour instead.
   await openCopy(page, 'g-azul');
@@ -359,7 +359,7 @@ test('a game’s colour: its box’s own by default (from the picture), or one p
 
 test('your copy’s page: its picture shows whole, at its own shape; a wide one is bigger', async () => {
   const page = await as(ada, '?db=test#mylibrary');
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   const pic = (w, h) => page.evaluate(([w, h]) => {
     const c = document.createElement('canvas');
     c.width = w;
@@ -372,7 +372,7 @@ test('your copy’s page: its picture shows whole, at its own shape; a wide one 
   await givePictures(ada, 'g-azul', { game: await pic(240, 120) });
   await givePictures(ada, 'g-wing', { game: await pic(100, 170) });
   await page.reload();
-  await page.waitForSelector('.lib-card');
+  await page.waitForSelector('.shelf-game, .lib-page');
   const shape = async (id) => {
     await openCopy(page, id);
     await page.waitForFunction(() => document.querySelector('#image-preview img')?.complete);

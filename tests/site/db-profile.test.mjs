@@ -71,7 +71,7 @@ test('the library’s card: the first games in it, two rows of them, a family as
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary/g-3');
   await go(page, '#home');
   await page.locator('.pf-library').click({ position: { x: 300, y: 20 } });
-  await page.waitForSelector('.lib-entry');
+  await page.waitForSelector('.shelf-game');
   assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
   assert.deepEqual(page.errors, []);
 });

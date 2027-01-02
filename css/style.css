@@ -475,6 +475,7 @@ legend { padding: 0 .4rem; }
 .toolbar { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.5rem; align-items: center; }
 .toolbar input[type="search"] { flex: 1 1 240px; width: auto; }
 .toolbar select { width: auto; }
+.toolbar input:placeholder-shown { text-overflow: ellipsis; }
 
 /* ---------- History ---------- */
 .history-list { display: grid; gap: 1.15rem; }
@@ -541,19 +542,7 @@ legend { padding: 0 .4rem; }
 .fav-theirs:hover svg { transform: none; }
 /* Room for the heart beside the first line: the name, or what's there on a page that has the name already (not under a wide picture) */
 .lib-card:has(.fav-btn) .lib-name, .lib-card:not(.wide-pic):has(.fav-btn) .lib-info > :first-child { padding-right: 2.2rem; }
-/* In the list: one for each game or family, all as high, to tap */
-.lib-entry { color: inherit; text-decoration: none; }
-.lib-entry:hover { background: var(--paper-2); }
-.lib-entry > .lib-body { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; padding: .7rem .9rem; }
-.lib-entry .lib-thumb { width: 3.7rem; aspect-ratio: 1; margin-right: .4rem; }
-.lib-entry .lib-img { height: 100%; max-height: none; }
-.lib-entry .lib-fallback { font-size: 1.25rem; }
-.entry-text { display: grid; align-content: center; gap: .15rem; min-height: 4.2rem; }
-.entry-text > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; }
-.entry-text .lib-name { font-size: 1.15rem; line-height: 1.2; }
-.entry-text p { -webkit-line-clamp: 1; }
-.entry-heart svg { display: block; width: 1.15rem; height: 1.15rem; fill: var(--red); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
-/* A page for one of those: a card for each of its games */
+/* A game's page: a card for each game of its family */
 .lib-page { display: grid; gap: 1.25rem; }
 .lib-page > .add-tile { max-width: 24rem; }
 .lib-band {
@@ -1537,9 +1526,29 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .shelf .lib-img { max-height: none; aspect-ratio: auto calc(var(--w, 1) * var(--w, 1)); }
 .shelf .lib-fallback { font-size: 1.9rem; }
 .shelf-game:hover .lib-thumb { transform: translateY(-2px); }
-.shelf-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .84rem; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
-@media (max-width: 900px) { .shelf { grid-template-columns: repeat(6, minmax(0, 1fr)); } .shelf-game:nth-child(n + 13) { display: none; } }
-@media (max-width: 560px) { .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); } .shelf-game:nth-child(n + 7) { display: none; } .shelf-name { font-size: .78rem; } .pf-library-head h2 { font-size: 1.2rem; } }
+.shelf-text { display: grid; align-content: start; gap: .1rem; max-width: 100%; text-align: center; overflow-wrap: anywhere; line-height: 1.2; }
+.shelf-name, .shelf-fact { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.shelf-name { font-size: .84rem; font-weight: 700; }
+.shelf-fact { font-size: .8rem; color: var(--muted); }
+.shelf-heart svg { width: .95em; height: .95em; margin-right: .25em; vertical-align: -.1em; fill: var(--red); stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; }
+/* The library itself: bigger */
+.lib-shelf { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.4rem .8rem; padding: 1.3rem 1.2rem; }
+.lib-shelf .shelf-name { font-size: .95rem; -webkit-line-clamp: 3; }
+.lib-shelf .shelf-fact { font-size: .84rem; }
+.lib-shelf .lib-fallback { font-size: 2.2rem; }
+@media (max-width: 900px) { .shelf { grid-template-columns: repeat(6, minmax(0, 1fr)); } .lib-shelf { grid-template-columns: repeat(5, minmax(0, 1fr)); } .pf-library .shelf-game:nth-child(n + 13) { display: none; } }
+@media (max-width: 560px) {
+  .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lib-shelf { gap: 1.1rem .6rem; padding: 1rem .8rem 1.1rem; }
+  .lib-tools { flex-wrap: nowrap; gap: .6rem; } /* the games soon after */
+  .lib-tools input[type="search"] { flex: 1 1 0; min-width: 0; }
+  .lib-tools select { flex: none; max-width: 10rem; }
+  .pf-library .shelf-game:nth-child(n + 7) { display: none; }
+  .pf-library-head h2 { font-size: 1.2rem; }
+  .shelf-name, .lib-shelf .shelf-name { font-size: .8rem; }
+  .lib-shelf .shelf-fact { font-size: .76rem; }
+  .shelf .lib-fallback { font-size: 1.7rem; }
+}
 .pf-row { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .9rem 1.1rem; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pf-library { border-left: 8px solid var(--yellow); }
 .pf-library:has(.pf-library-all:hover), .pf-row:hover { background: var(--paper-2); }

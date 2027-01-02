@@ -179,7 +179,7 @@ What a game is and how it's played (`games`) and what someone has of it (`copies
 
 ## The library
 
-`#mylibrary` is yours, `#library/<person>` someone else's and `#library` everyone's. Each is a list of cards; with a game after it (`#mylibrary/<game>`, `#library/<person>/<game>`, `#library/everyone/<game>`) it's the page of that game's card.
+`#mylibrary` is yours, `#library/<person>` someone else's and `#library` everyone's. Each is a list of cards, drawn as boxes on a shelf like the ones on your page (`tileHTML`: a box in its picture's shape, learned as it loads, `pictureShapes`); with a game after it (`#mylibrary/<game>`, `#library/<person>/<game>`, `#library/everyone/<game>`) it's the page of that game's card.
 
 - **A card is a family** (`libraryEntries`): the games in that library with the same `games.family`, whatever the capitals. A game without one is a family by itself, under its own name (`familyKey`), so a game called Bohnanza is in the Bohnanza family without saying so. There's no table of families, and nothing says how its games go together (an edition, a series, a spin-off). A card is called after its family, or after its game when there's just one.
 - **Its page** (`renderLibraryPage`) has a card for each of those games: first the one the family is called after, then A–Z. Any of them will do in the address. When that game isn't in the library any more the rest of its family is shown, or else the list. Going back to the list puts you where you were in it (`state.libFrom`).

@@ -10,7 +10,7 @@ test('a visitor sees only the sign-in page, whichever page the link is to', asyn
   for (const view of ['#home', '#record', '#history', '#tournaments', '#library', '#library/p-cleo', '#tonight', '#players', '#player/p-cleo', '#mygames', '#updates']) {
     await go(page, view);
     assert.equal(await page.locator('.welcome #email-form').count(), 1, view);
-    assert.equal(await page.locator('.lib-card, .standings, .pf-head').count(), 0, view);
+    assert.equal(await page.locator('.shelf-game, .lib-page, .standings, .pf-head').count(), 0, view);
   }
   assert.equal(await page.locator('.needs-edit:visible').count(), 0);
   assert.equal(await page.locator('.welcome-more').count(), 0, 'no links to the tournaments or the library');

@@ -25,7 +25,7 @@ async function open(who, path) {
 const hash = (page) => page.evaluate(() => location.hash);
 const title = (page) => page.locator('h1:visible').textContent();
 const text = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim();
-const entry = (page, name) => page.locator('.lib-entry', { has: page.locator('.lib-name', { hasText: name }) });
+const entry = (page, name) => page.locator('.shelf-game', { has: page.locator('.shelf-name', { hasText: name }) });
 /** Who has what of Woods: { game: ['p-ada'], Homeland: ['p-ada+p-ben'] }. */
 async function copies(game = 'g-w') {
   const { rows } = await db.query(`select coalesce((select b ->> 'name' from jsonb_array_elements(g.boxes) b where b ->> 'id' = c.box), 'game') as what,
@@ -53,7 +53,7 @@ test('only an expansion: found by its name; the game is there in grey, with just
   assert.equal(await card.locator('.heart').count(), 0);
   // In the list it says so; and it's a game in his library, here and on his page.
   await page.click('#view .back-link');
-  assert.equal(await entry(page, 'Woods').locator('p').textContent(), 'Only Homeland');
+  assert.equal(await entry(page, 'Woods').locator('.shelf-fact').textContent(), 'Only Homeland');
   // Its own page: what it brings to have pictures of, who shares it, notes.
   await openCopy(page, 'g-w', 'Homeland');
   assert.deepEqual([await hash(page), await title(page), await page.title()], ['#copy/g-w/xh', 'My copy of Homeland', 'My copy of Homeland · BBBGBB']);
@@ -170,8 +170,8 @@ test('the rest of a family is there in grey, after yours: I have it; only in you
   await add('g-w2', 'Woods: the Second Edition', ben);
   await add('g-w3', 'Woods for Two', null); // nobody's
   const page = await open(ada, '#mylibrary');
-  await page.waitForSelector('.lib-card');
-  assert.match(await entry(page, 'Woods').locator('p').textContent(), /^2–6 players · 1 expansion$/, 'one game here');
+  await page.waitForSelector('.shelf-game, .lib-page');
+  assert.deepEqual(await entry(page, 'Woods').locator('.shelf-fact').allTextContents(), ['2–6 players', '1 expansion'], 'one game here');
   await entry(page, 'Woods').click();
   await page.waitForSelector('.lib-page');
   const there = () => page.locator('.lib-page .lib-card').evaluateAll((els) => els.map((el) => `${el.matches('.not-had') ? '+ ' : ''}${el.querySelector('.lib-name')?.textContent ?? 'alone'}`));

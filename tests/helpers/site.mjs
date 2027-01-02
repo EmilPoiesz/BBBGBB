@@ -185,7 +185,7 @@ export async function gamePage(page, game) {
 /** From there back to the list it's from. */
 export async function toList(page) {
   await page.click('#view .back-link');
-  await page.waitForSelector('#lib-grid .lib-card');
+  await page.waitForSelector('#lib-grid .shelf-game');
 }
 /** An expansion's tile there: tapped, unless it is already. */
 const tapOpen = async (tile) => (await tile.getAttribute('aria-expanded')) === 'true' || tile.click();

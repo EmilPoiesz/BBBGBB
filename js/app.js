@@ -1288,14 +1288,12 @@ const SHELF_GAMES = 16; // at most this many on a library's card: two rows on a 
 function libraryCardHTML(person) {
   const games = boardGames().filter((g) => holdersOf(g).includes(person)).sort(favoritesFirst(undefined, person));
   const mine = person === myPerson();
-  const tile = (e) => `<a class="shelf-game" href="${libraryHash(person, e.games[0].id)}" ${accentOf(pictured(e).id)}>
-        <span class="lib-thumb" style="--w:${widthFor(pictureShapes.get(pictureKey(pictured(e))))}" aria-hidden="true">${entryThumb(e)}</span><span class="shelf-name">${esc(e.name)}</span></a>`;
   return `<section class="card pf-library">
       <div class="pf-library-head">
         <h2>${esc(libraryTitle(person))}</h2>
         <a class="pf-library-all" href="${libraryHash(person)}" ${mine ? 'data-action="my-library"' : ''}>${games.length ? plural(games.length, 'game') : 'No games yet'} <span aria-hidden="true">›</span></a>
       </div>
-      ${games.length ? `<div class="shelf">${libraryEntries(games).slice(0, SHELF_GAMES).map(tile).join('')}</div>` : mine ? '<p class="muted">Add the games you own, and they’re here.</p>' : ''}
+      ${games.length ? `<div class="shelf">${libraryEntries(games).slice(0, SHELF_GAMES).map((e) => tileHTML(e, person)).join('')}</div>` : mine ? '<p class="muted">Add the games you own, and they’re here.</p>' : ''}
     </section>`;
 }
 
@@ -4945,7 +4943,7 @@ function renderLibrary(root, { owner = null } = {}) {
       <label><input type="radio" name="lib-kind" value="board" ${cards ? '' : 'checked'}><span>Board games <em>${nBoard}</em></span></label>
       <label><input type="radio" name="lib-kind" value="cards" ${cards ? 'checked' : ''}><span>Card games <em>${nCards}</em></span></label>
     </div>
-    <div class="toolbar">
+    <div class="toolbar lib-tools">
       <input type="search" id="lib-search" placeholder="${mine ? 'Search my games…' : own ? `Search ${esc(playerName(own))}’s games…` : cards ? 'Search card games…' : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
       <select id="lib-sort" aria-label="Sort library">
         ${[
@@ -4960,7 +4958,7 @@ function renderLibrary(root, { owner = null } = {}) {
           .join('')}
       </select>
     </div>
-    <div class="lib-grid" id="lib-grid"></div>
+    <div id="lib-grid"></div>
 `;
 
   keepPanelsOpen(root);
@@ -5451,7 +5449,7 @@ function renderLibraryGrid() {
           : emptyState('The shelf is empty', 'Add the games in your collection to start tracking them.');
     return;
   }
-  grid.className = 'lib-grid';
+  grid.className = games.length ? 'card shelf lib-shelf' : '';
   if (!games.length) {
     grid.innerHTML = `<p class="muted">No ${cards ? 'card games' : 'games'} match “${esc(state.libQuery)}”.</p>`;
     return;
@@ -5502,13 +5500,21 @@ const hadHere = (g) => !state.libOwner || isCardGame(g) || ownersOf(g).includes(
 /** Whose picture and colour a card has: the first of its games with one. */
 const pictured = (e) => e.games.find((x) => x.image) ?? e.games[0];
 const entryThumb = (e) => (isCardGame(pictured(e)) || pictured(e).image ? gameThumbHTML(pictured(e)) : thumbFallback(e.name));
-/** One card in the list: the picture, the name, and a line about it; all of them as high. found: what you were looking for, when it's in there. */
+/** A card's tile, on your page and in the list: its box (see widthFor) with the name under it, and its page behind it. facts: each on a line
+ * of its own. */
+const tileHTML = (e, owner, { facts = [], loved = false } = {}) => `<a class="shelf-game" href="${libraryHash(owner, e.games[0].id)}" ${accentOf(pictured(e).id)}>
+    <span class="lib-thumb" style="--w:${widthFor(pictureShapes.get(pictureKey(pictured(e))))}" aria-hidden="true">${entryThumb(e)}</span>
+    <span class="shelf-text"><span class="shelf-name"><span>${loved ? `<span class="shelf-heart" role="img" aria-label="A favorite">${HEART}</span>` : ''}${esc(e.name)}</span></span>${facts
+      .map((fact) => `<span class="shelf-fact">${esc(fact)}</span>`)
+      .join('')}</span>
+  </a>`;
+/** One in the list: with what it's for. found: what you were looking for, when it's in there. */
 function entryHTML(e, found = []) {
   const [one, more] = [e.games[0], e.games.length > 1];
   const boxes = e.games.flatMap((x) => expansionsOf(x));
   const had = e.games.filter(hadHere).length;
-  const line = found.length
-    ? found
+  const facts = found.length
+    ? [shortList(found, 2)]
     : !had
       ? [`Only ${boxes.length === 1 ? boxes[0] : plural(boxes.length, 'expansion')}`]
       : [
@@ -5516,16 +5522,7 @@ function entryHTML(e, found = []) {
           boxes.length ? plural(boxes.length, 'expansion') : !more && one.playTime ? `~${one.playTime} min` : '',
           !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
         ].filter(Boolean);
-  const loved = e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson()));
-  return `<a class="card lib-card lib-entry" href="${libraryHash(state.libOwner, one.id)}" ${accentOf(pictured(e).id)}>
-    <div class="lib-band"></div>
-    <div class="lib-body">
-      <div class="lib-thumb">${entryThumb(e)}</div>
-      <div class="entry-text"><h2 class="lib-name">${esc(e.name)}</h2><p class="muted small">${esc(line.join(' · '))}</p></div>
-      ${loved ? `<span class="entry-heart" role="img" aria-label="A favorite">${HEART}</span>` : ''}
-      <span class="pf-more" aria-hidden="true">›</span>
-    </div>
-  </a>`;
+  return tileHTML(e, state.libOwner, { facts, loved: e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson())) });
 }
 
 /** The rest of a family: the games that go with these, that aren't in this library (that you know of: someone you play with has them). */
@@ -5930,7 +5927,7 @@ const pictureSrc = (image) => trimmedPictures.get(image) || image;
 // A wide box (a picture at least 1.2 times as wide as tall) goes across the top of its card, to be seen at a good size;
 // square and tall ones sit beside the name. Learned as each picture loads, kept for the visit.
 const pictureShapes = new Map(); // picture key → how many times as wide as tall
-/** On a library's card on your page every box has its own shape, and about the same area: how wide one is, next to a square one. */
+/** On a shelf (your page, a library's list) every box has its own shape, and about the same area: how wide one is, next to a square one. */
 const widthFor = (shape = 1) => Math.sqrt(shape).toFixed(3);
 const pictureKey = (g) => `${g.id}:${g.image?.length ?? 0}`;
 const isWidePicture = (g) => Boolean(g.image) && pictureShapes.get(pictureKey(g)) >= 1.2;
@@ -5960,7 +5957,7 @@ document.addEventListener(
     }
     const shape = img.naturalWidth / img.naturalHeight;
     if (img.dataset.key) pictureShapes.set(img.dataset.key, shape);
-    img.closest('.lib-card:not(.lib-entry)')?.classList.toggle('wide-pic', shape >= 1.2); // (in the list they're all as high)
+    img.closest('.lib-card')?.classList.toggle('wide-pic', shape >= 1.2);
     img.closest('.shelf .lib-thumb')?.style.setProperty('--w', widthFor(shape));
   },
   true

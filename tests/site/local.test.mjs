@@ -103,8 +103,9 @@ test('the library: copies, families and card games', async () => {
   const page = await open();
   page.setDefaultTimeout(5000);
   await go(page, '#library');
-  const entry = (name) => page.locator('.lib-entry', { has: page.locator('.lib-name', { hasText: name }) });
+  const entry = (name) => page.locator('.shelf-game', { has: page.locator('.shelf-name', { hasText: name }) });
   const names = () => page.locator('.lib-card .lib-name').allTextContents();
+  const listed = () => page.locator('.shelf-name').allTextContents();
   const azul = await gamePage(page, 'g-azul');
   assert.match(await azul.locator('.owners').innerText(), /Co-owned by Ada & Ben/);
   assert.equal(await azul.locator('.game-board').count(), 1, 'played: its leaderboard');
@@ -133,7 +134,7 @@ test('the library: copies, families and card games', async () => {
   assert.equal(await page.locator('h1:visible').textContent(), 'Wingspan');
   // A family is one card, called after it once it has more than one game here.
   await toList(page);
-  assert.match(await entry('Al Cabohne').innerText(), /1–2 players · ~60 min/);
+  assert.match(await entry('Al Cabohne').innerText(), /1–2 players\s+~60 min/);
   await page.click('[data-action="add-game"]');
   await newGame(page, 'Ladybohn');
   assert.equal(await page.locator('#family-section').getAttribute('open'), null, 'the family starts folded');
@@ -149,10 +150,10 @@ test('the library: copies, families and card games', async () => {
   assert.match(await entry('Bohnanza').innerText(), /2 games/);
   // A–Z: under the family's name (B), not its first game's (A); looking for one game in it says it's in there.
   await page.selectOption('#lib-sort', 'name');
-  assert.deepEqual(await names(), ['Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
+  assert.deepEqual(await listed(), ['Azul', 'Bohnanza', 'Bomb Busters', 'Pairs Game', 'Root', 'Skibbo', 'Wingspan']);
   await page.fill('#lib-search', 'lady');
   await page.locator('#lib-search').dispatchEvent('input');
-  assert.deepEqual(await names(), ['Bohnanza']);
+  assert.deepEqual(await listed(), ['Bohnanza']);
   assert.match(await entry('Bohnanza').innerText(), /Bohnanza\s+Ladybohn/);
   assert.equal(await overflow(page), 0);
   await page.locator('input[name="lib-kind"][value="cards"]').check({ force: true });
