@@ -414,7 +414,7 @@ test('hirelings and landmarks: more than one per game, offered with the expansio
   assert.deepEqual(page.errors, []);
 });
 
-const request = (page, name = 'Hive') => page.locator('.pf-votes .pf-request', { hasText: name });
+const request = (page, name = 'Hive') => page.locator('.pf-request[data-vote]', { hasText: name });
 
 test('a game someone else has too: adding an expansion is saved, changing one goes to a vote that says what changes', async () => {
   await root(BOXES.slice(0, 2), { ada: ['Riverfolk'] });
@@ -465,7 +465,7 @@ test('a game someone else has too: adding an expansion is saved, changing one go
   await page.waitForSelector('#toast.show:has-text("goes to a vote")');
   const his = () => db.boxesOf('p-ben', 'g-root');
   assert.deepEqual(await his(), ['Riverfolk', 'Homeland']);
-  const hers = await as(ada, '?db=test#home');
+  const hers = await as(ada, '?db=test#updates');
   assert.match(await flat(request(hers, 'Root')), /Expansions ~ Riverfolk: now called The Riverfolk/);
   await hers.getByRole('button', { name: 'Yes, change it' }).click();
   await settled(hers);

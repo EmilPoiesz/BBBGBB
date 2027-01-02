@@ -7,7 +7,7 @@ import { openPage, go, overflow, toast, settled } from '../helpers/site.mjs';
 
 test('a visitor sees only the sign-in page, whichever page the link is to', async () => {
   const page = await as(null);
-  for (const view of ['#home', '#record', '#history', '#tournaments', '#library', '#library/p-cleo', '#tonight', '#players', '#player/p-cleo', '#mygames']) {
+  for (const view of ['#home', '#record', '#history', '#tournaments', '#library', '#library/p-cleo', '#tonight', '#players', '#player/p-cleo', '#mygames', '#updates']) {
     await go(page, view);
     assert.equal(await page.locator('.welcome #email-form').count(), 1, view);
     assert.equal(await page.locator('.lib-card, .standings, .pf-head').count(), 0, view);
@@ -213,17 +213,25 @@ test('finding friends: start as a player without an invite, search joined player
   await page.waitForSelector('#find-results :text("Asked")');
   assert.match(await toast(page), /Asked Ben\. You’re friends once they accept\./);
   await page.click('#find-dialog button[value="done"]');
-  assert.match(await page.locator('.pf-asked').innerText(), /Asked Ben to be friends \(waiting\)/);
+  assert.equal(await page.locator('#updates-link b').textContent(), '', 'nothing for her to answer');
+  await page.click('#updates-link');
+  assert.match(await page.locator('.pf-section', { hasText: 'Waiting for others' }).innerText(), /Asked Ben to be friends\. Cancel/);
 
   const benPage = await as(ben, '?db=test#home');
-  const request = benPage.locator('.pf-request');
+  assert.equal(await benPage.locator('#updates-link').getAttribute('aria-label'), 'Updates: 1 for you');
+  assert.equal(await benPage.locator('.pf-request').count(), 0, 'not on his own page');
+  await benPage.click('#updates-link');
+  const request = benPage.locator('.pf-section', { hasText: 'For you to answer' }).locator('.pf-request');
   assert.match(await request.innerText(), /Zoe wants to be friends\./);
   await request.locator('[data-action="friend-accept"]').click();
   await benPage.waitForFunction(() => !document.querySelector('.pf-request'));
   assert.match(await toast(benPage), /You and Zoe are friends now\./);
+  assert.match(await benPage.locator('#view').innerText(), /Nothing new/i);
+  await go(benPage, '#home');
   assert.equal((await benPage.locator('.pf-friend > span:last-child').allTextContents()).includes('Zoe'), true);
 
   await page.reload();
+  await go(page, '#home');
   await page.waitForSelector('.pf-head');
   assert.deepEqual(await page.locator('.pf-friend > span:last-child').allTextContents(), ['Ben'], 'Zoe’s friends: Ben');
   await go(page, '#record');

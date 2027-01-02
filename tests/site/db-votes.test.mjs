@@ -82,7 +82,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   assert.deepEqual([await overflow(page), await overflow(hers), ...page.errors, ...hers.errors], [0, 0]);
 });
 
-const request = (page, name = 'Hive') => page.locator('.pf-votes .pf-request', { hasText: name });
+const request = (page, name = 'Hive') => page.locator('.pf-request[data-vote]', { hasText: name });
 /** Someone else who joined on their own and has Hive. */
 async function owner(name) {
   const who = { id: await db.login(`${name.toLowerCase()}@example.test`), email: `${name.toLowerCase()}@example.test` };
@@ -118,13 +118,13 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   assert.equal(await toast(page), 'That’s being voted on already. Wait for the answers first.');
   assert.equal(await page.locator('#game-page').isVisible(), true);
   await page.click('#game-page [data-action="close-form"]');
-  await go(page, '#home');
+  await go(page, '#updates');
   assert.match(await text(request(page)), /Your change to Hive is being voted on: Max players 2 → 4 Player roles \+ Spider “It says so on the box” 0 of 1 answered\. It’s decided by \d+ \w+ at the latest\. Take it back$/);
 
-  const hers = await as(zoe, '?db=test#home');
+  const hers = await as(zoe, '?db=test#updates');
   assert.match(await text(request(hers)), /^B Ben suggests a change to Hive, for everyone who has it: Max players 2 → 4 Player roles \+ Spider “It says so on the box” If nobody says no by \d+ \w+, it goes live\. Yes, change it No$/);
   await request(hers).locator('[data-action="vote-yes"]').click();
-  await hers.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await hers.waitForFunction(() => !document.querySelector('[data-vote]'));
   assert.equal(await toast(hers), 'Hive is changed, for everyone who has it.');
   game = await hive();
   assert.deepEqual([game.max_players, game.roles], [4, ['Queen', 'Ant', 'Spider']]);
@@ -132,7 +132,7 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   assert.match(await text(request(page)), /Your change to Hive is live, for everyone who has it \(1 yes, 0 no\): Max players 2 → 4 Player roles \+ Spider “It says so on the box” OK$/);
   assert.deepEqual([await overflow(page), await overflow(hers)], [0, 0]);
   await request(page).locator('[data-action="vote-seen"]').click();
-  await page.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await page.waitForFunction(() => !document.querySelector('[data-vote]'));
   assert.deepEqual([...page.errors, ...hers.errors], []);
 });
 
@@ -140,18 +140,18 @@ test('a week’s silence makes it live; whoever disagrees objects, and the other
   const [yan, una] = [await owner('Yan'), await owner('Una')];
   await change(ben, { max_players: 4 });
   await db.query(`update public.game_changes set created_at = created_at - interval '7 days'`);
-  const hers = await as(zoe, '?db=test#home'); // opening a page settles it
+  const hers = await as(zoe, '?db=test#updates'); // opening a page settles it
   assert.match(await text(request(hers)), /Hive has changed, for everyone who has it \(nobody said no\): Max players 2 → 4 OK Object$/);
   assert.equal((await hive()).max_players, 4);
   assert.equal(await overflow(hers), 0);
   hers.answer = 'It’s for two';
   await request(hers).locator('[data-action="vote-object"]').click();
-  await hers.waitForFunction(() => /is being voted on/.test(document.querySelector('.pf-votes')?.innerText));
+  await hers.waitForFunction(() => /is being voted on/.test(document.querySelector('[data-vote]')?.innerText));
   assert.match(hers.dialogs.at(-1), /^Object to this change to Hive\? Others who have it are asked about changing it back\. You can do this once\. Say why \(optional\):$/);
   assert.equal(await toast(hers), '3 people are asked about changing it back.');
   assert.match(await text(request(hers)), /Your objection to a change to Hive is being voted on: Max players 4 → 2 .*0 of 3 answered/);
 
-  const his = await as(yan, '?db=test#home');
+  const his = await as(yan, '?db=test#updates');
   const ask = his.locator('[data-vote="vote"]');
   assert.match(await text(ask), /Someone objects to a change to Hive, and wants it back: Max players 4 → 2 .*it changes back\. Yes, change it back No, keep it$/, 'he doesn’t know her: no name');
   assert.match(await text(his.locator('[data-vote="news"]')), /Someone objected: it’s being voted on again\. OK$/);
@@ -167,27 +167,35 @@ test('a week’s silence makes it live; whoever disagrees objects, and the other
 
 test('turned down: it stays, and the admin can settle it; not in Player view; and a vote you take back is gone', async () => {
   await change(ben, { max_players: 4 });
-  const hers = await as(zoe, '?db=test#home');
+  const hers = await as(zoe, '?db=test#updates');
   await request(hers).locator('[data-action="vote-no"]').click();
-  await hers.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await hers.waitForFunction(() => !document.querySelector('[data-vote]'));
   assert.equal(await toast(hers), 'Hive stays as it is.');
-  const page = await as(ben, '?db=test#home');
+  const page = await as(ben, '?db=test#updates');
   assert.match(await text(request(page)), /Your change to Hive was turned down \(0 yes, 1 no\): Max players 2 → 4 OK$/);
-  const admin = await as(ada, '?db=test#home');
+  const admin = await as(ada, '?db=test#updates');
   assert.match(await text(request(admin)), /A change to Hive was turned down \(0 yes, 1 no\): Max players 2 → 4 OK Make it live anyway$/);
+  const bell = (n) => admin.waitForFunction((x) => document.querySelector('#updates-link b').textContent === x, n);
+  await bell('1');
+  await go(admin, '#home');
   await admin.click('.pf-name-btn');
   await admin.click('[data-role="player-view"]');
-  await admin.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await bell('');
+  await go(admin, '#updates');
+  assert.equal(await request(admin).count(), 0);
+  await go(admin, '#home');
   await admin.click('.pf-mode');
   await admin.click('[data-role="player-view"]');
+  await bell('1');
+  await go(admin, '#updates');
   await request(admin).locator('[data-action="vote-live"]').click();
-  await admin.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await admin.waitForFunction(() => !document.querySelector('[data-vote]'));
   assert.equal(await toast(admin), 'Hive is changed, for everyone who has it.');
   assert.equal((await hive()).max_players, 4);
   await page.reload();
   assert.match(await text(request(page)), /is live, for everyone who has it \(settled by the admin\)/);
   await request(page).locator('[data-action="vote-seen"]').click();
-  await page.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await page.waitForFunction(() => !document.querySelector('[data-vote]'));
 
   // An objection the admin settles while it's going.
   await db.value(zoe.id, `select public.object_change((select max(id) from (select (c ->> 'id')::bigint id from jsonb_array_elements(public.load_all() -> 'game_changes') c) x))`);
@@ -195,13 +203,13 @@ test('turned down: it stays, and the admin can settle it; not in Player view; an
   assert.match(await text(request(admin)), /Zoe objects to a change to Hive, and wants it back: Max players 4 → 2 0 of 1 answered \(nobody said no\)\. It’s decided by \d+ \w+, or you settle it now, as the admin\. Change it back Turn it down$/);
   assert.equal(await overflow(admin), 0);
   await request(admin).locator('[data-action="vote-down"]').click();
-  await admin.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await admin.waitForFunction(() => !document.querySelector('[data-vote]'));
   assert.equal(await toast(admin), 'Hive stays as it is.');
 
   await change(ben, { family: 'Hive' });
   await page.reload();
   await request(page).locator('[data-action="vote-back"]').click();
-  await page.waitForFunction(() => !document.querySelector('.pf-votes'));
+  await page.waitForFunction(() => !document.querySelector('[data-vote]'));
   assert.equal(await toast(page), 'Took it back.');
   assert.deepEqual([...page.errors, ...hers.errors, ...admin.errors], []);
 });
@@ -229,13 +237,13 @@ test('a change is shown like a diff: only what comes and goes, under what it’s
     { id: 'b-sky', name: 'Sky', type: 'Extras' },
   ];
   await db.query(`update public.games set roles = $1, setup = $2, boxes = $3 where id = 'g-hive'`, [roles, JSON.stringify(setup), JSON.stringify(boxes)]);
-  const page = await as(ben, '?db=test#home');
+  const page = await as(ben, '?db=test#updates');
   const shown = async (changes) => {
     await change(ben, changes);
     await page.reload();
     const list = await diffOf(request(page));
     await request(page).locator('[data-action="vote-back"]').click();
-    await page.waitForFunction(() => !document.querySelector('.pf-votes'));
+    await page.waitForFunction(() => !document.querySelector('[data-vote]'));
     return list;
   };
   const now = { roles, setup: structuredClone(setup), boxes: structuredClone(boxes) };
@@ -309,7 +317,7 @@ test('a friend’s game you don’t have: suggest changes to what it is, not to 
   await page.fill('#game-form [name="changeNote"]', 'It took us that long');
   await saveDialog(page);
   assert.equal(await toast(page), 'Your change to Pairs Game goes to a vote: 1 person is asked.');
-  const his = await as(ben, '?db=test#home');
+  const his = await as(ben, '?db=test#updates');
   assert.match(await text(request(his, 'Pairs Game')), /Zoe suggests a change to Pairs Game, for everyone who has it: Play time \+ 45 min “It took us that long” .* Yes, change it No$/);
 
   // The admin, while testing: no vote.

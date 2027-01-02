@@ -255,6 +255,8 @@ export async function nameTeams(page, ...names) {
 }
 
 /** The text of the last toast. */
+/** The games that show on a library's card, on your page or a friend's. */
+export const shelf = (page) => page.locator('.pf-library .shelf-name:visible').allTextContents();
 export const toast = (page) => page.locator('#toast').textContent();
 
 /** Record a game, with a game chosen: who the form says played, in the open list or as the line it folds to. */

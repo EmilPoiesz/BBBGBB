@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ada, addPlayer, as, ben, db, givePictures, recordRows } from '../helpers/site-db.mjs';
-import { friendNames, go, overflow, recordGame, settled, toast, whoPlayed } from '../helpers/site.mjs';
+import { friendNames, go, overflow, recordGame, settled, shelf, toast, whoPlayed } from '../helpers/site.mjs';
 
 test('the front page is your page: library, tournaments with your place, friends, your games newest first', async () => {
   const page = await as(ada, '?db=test#home');
@@ -20,9 +20,9 @@ test('the front page is your page: library, tournaments with your place, friends
   await go(page, '#mylibrary');
   assert.equal(await page.locator('.new-btn:visible').count(), 0, 'no + New on other pages');
   await go(page, '#home');
-  assert.match(await page.locator('.pf-library').innerText(), /2 games\s+Azul & Wingspan/);
+  assert.match(await page.locator('.pf-library').innerText(), /^My games library\s+2 games ›/);
+  assert.deepEqual(await shelf(page), ['Azul', 'Wingspan']);
   const rows = async () => (await page.locator('.pf-list:visible .pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.match(await page.locator('.pf-library').innerText(), /My games library/i);
   assert.deepEqual(await rows(), ['Weekend Tournament · 2nd of 5 · avg 1.75 ›', 'Season League · Season 1 · 1st of 4 · avg 1.00 ›'], 'running ones');
   assert.equal(await page.locator('.pf-done summary').textContent(), 'Completed tournaments (1)');
   await page.locator('.pf-done summary').click();
@@ -50,6 +50,29 @@ test('the front page is your page: library, tournaments with your place, friends
   assert.match(await bomb.locator('.session-facts').innerText(), /Completed missions: 1–3\s*Group: Crew/);
   assert.equal(await bomb.locator('.coop-list li').count(), 3, 'and who was in it');
   assert.equal(await overflow(page), 0);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the library’s card: the first games in it, two rows of them, a family as one; each opens its own page, the rest of the card the library', async () => {
+  for (const [id, name, family] of [['g-1', 'Bohnanza'], ['g-2', 'Ladybohn', 'Bohnanza'], ['g-3', 'Catan'], ['g-4', 'Dixit'], ['g-5', 'Everdell'], ['g-6', 'Fresco'], ['g-7', 'Hive']]) {
+    await db.query('insert into public.games (id, name, family) values ($1, $2, $3)', [id, name, family ?? null]);
+    await db.value(ada.id, 'select public.own_game($1)', [id]);
+  }
+  const page = await as(ada, '?db=test#home');
+  assert.match(await page.locator('.pf-library').innerText(), /9 games ›/);
+  assert.deepEqual(await shelf(page), ['Azul', 'Bohnanza', 'Catan', 'Dixit', 'Everdell', 'Fresco'], 'as the library has them: most played, then A–Z');
+  const tiles = await page.locator('.shelf .lib-thumb:visible').evaluateAll((els) => els.map((el) => [Math.round(el.offsetWidth), Math.round(el.offsetHeight)].join()));
+  assert.equal(new Set(tiles).size, 1, 'all as big');
+  assert.equal(await overflow(page), 0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  assert.equal((await shelf(page)).length, 8, 'all of them on a wide screen');
+  await page.locator('.shelf-game', { hasText: 'Catan' }).click();
+  await page.waitForSelector('.lib-page');
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary/g-3');
+  await go(page, '#home');
+  await page.locator('.pf-library').click({ position: { x: 300, y: 20 } });
+  await page.waitForSelector('.lib-entry');
+  assert.equal(await page.evaluate(() => location.hash), '#mylibrary');
   assert.deepEqual(page.errors, []);
 });
 
@@ -131,7 +154,8 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   assert.equal(await page.locator('.pf-sum').textContent(), 'Not joined yet · 2 games together · head to head: you 2, Cleo 0');
   assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Edit', 'Invite', 'Merge…', 'Remove'], 'what Ada (an admin) may do');
   const section = (title) => page.locator('.pf-section', { hasText: title });
-  assert.match(await page.locator('.pf-library').innerText(), /Cleo’s games library\s+2 games\s+Al Cabohne & Root/i);
+  assert.match(await page.locator('.pf-library').innerText(), /^Cleo’s games library\s+2 games ›/);
+  assert.deepEqual(await shelf(page), ['Al Cabohne', 'Root']);
   const rows = (await section('both in').locator('.pf-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
   assert.deepEqual(rows, ['Weekend Cleo 4th · you 2nd ›', 'Season Cleo 2nd · you 1st ›']);
   const games = (await section('Games together').locator('.pf-game').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
@@ -148,7 +172,7 @@ test('a friend’s page: their games library, tournaments you’re both in, game
   const ben = await as(ada, '?db=test#player/p-ben');
   await ben.waitForSelector('.pf-head');
   assert.match(await ben.locator('.pf-sum').textContent(), /^Joined · 5 games together · head to head: you 2, Ben 0$/);
-  assert.match(await ben.locator('.pf-library').innerText(), /2 games\s+Azul & Pairs Game/);
+  assert.deepEqual(await shelf(ben), ['Azul', 'Pairs Game']);
   const lines = await ben.locator('.pf-together').allTextContents();
   assert.deepEqual(lines, ['Ben & you vs Cleo & Dev', 'Ben, Fay & you', 'Ben, Eli & you', 'Ben, Cleo & you', 'You vs Ben'], 'who played');
   const places = await ben.locator('.pf-game').evaluateAll((all) => all.map((el) => [...el.querySelectorAll('summary .place')].map((p) => p.textContent).join(' ')));

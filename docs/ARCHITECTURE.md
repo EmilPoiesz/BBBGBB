@@ -139,7 +139,7 @@ A game someone has already added doesn't need typing in again ([migration](../su
 
 Your library is yours to change; for someone else's, you ask ([migration](../supabase/migrations/20261231000007_requests.sql)):
 
-- **Ask to share** (`ask_share`): on a copy owned by someone who has joined (and you play with), not one you're on. On their page: "Ben asks to share your copy of Wingspan" with **Share it** / **No thanks**. Yes (`answer_request`) puts you on their copy and removes a copy of the same game that's only yours (the same box).
+- **Ask to share** (`ask_share`): on a copy owned by someone who has joined (and you play with), not one you're on. On their Updates: "Ben asks to share your copy of Wingspan" with **Share it** / **No thanks**. Yes (`answer_request`) puts you on their copy and removes a copy of the same game that's only yours (the same box).
 - **Suggest a change** is a vote now (see below). `suggest_change`, free text to each owner who has joined, is from before that: the site no longer sends it, but still shows what's waiting, with **Edit …** and **Done**.
 - `requests` has no rules of its own: yours (both ways, with names) come through `load_all`; only these functions and `cancel_request` change it. Each request goes into the change log, so it reaches the other person's page live. It's in the nightly backup.
 

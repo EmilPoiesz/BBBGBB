@@ -17,20 +17,20 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;600;700;800&display=swap">
   <!-- Version stamp: bump "v=" on these lines whenever the CSS or JS changes, so browsers load the new
        files instead of a cached old copy (a stale stylesheet with new code breaks the layout). -->
-  <link rel="stylesheet" href="css/style.css?v=2027-01-02.7">
+  <link rel="stylesheet" href="css/style.css?v=2027-01-02.8">
   <script type="importmap">
     {
       "imports": {
-        "./js/store.js": "./js/store.js?v=2027-01-02.7",
-        "./js/scoring.js": "./js/scoring.js?v=2027-01-02.7",
-        "./js/pictures.js": "./js/pictures.js?v=2027-01-02.7",
-        "./js/config.js": "./js/config.js?v=2027-01-02.7",
-        "./js/db.js": "./js/db.js?v=2027-01-02.7",
-        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-02.7"
+        "./js/store.js": "./js/store.js?v=2027-01-02.8",
+        "./js/scoring.js": "./js/scoring.js?v=2027-01-02.8",
+        "./js/pictures.js": "./js/pictures.js?v=2027-01-02.8",
+        "./js/config.js": "./js/config.js?v=2027-01-02.8",
+        "./js/db.js": "./js/db.js?v=2027-01-02.8",
+        "./js/dbshape.js": "./js/dbshape.js?v=2027-01-02.8"
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=2027-01-02.7"></script>
+  <script type="module" src="js/app.js?v=2027-01-02.8"></script>
 </head>
 <body>
   <header class="site-header">
@@ -51,6 +51,8 @@
         </nav>
         <!-- + New lives by your name on your page; up here only in local test mode, which has no page of your own -->
         <button type="button" class="new-btn needs-edit files-only" popovertarget="new-menu" aria-haspopup="menu">+ New</button>
+        <!-- Updates: what waits for an answer, with how many there are (signed in) -->
+        <a id="updates-link" class="bell" href="#updates" aria-label="Updates" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg><b></b></a>
         <div id="new-menu" class="new-menu" popover role="menu" aria-label="New">
           <a role="menuitem" href="#record"><strong>Record a game</strong><span>Places, scores, who played</span></a>
           <a role="menuitem" href="#tonight"><strong>Plan a game night</strong><span>What can we play with who’s coming?</span></a>

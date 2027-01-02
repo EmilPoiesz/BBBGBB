@@ -136,13 +136,13 @@ test('sharing the game: its expansions as well, or not; each can be shared with 
   assert.deepEqual([await overflow(page), ...page.errors], [0]);
 });
 
-test('a friend’s expansion: ask to share just that one; they say yes on their page', async () => {
+test('a friend’s expansion: ask to share just that one; they say yes on Updates', async () => {
   const page = await open(ben, '#library/p-ada/g-w');
   await page.waitForSelector('.lib-page');
   await page.evaluate(() => (window.prompt = () => 'Shall we?'));
   await page.locator('.lib-page [data-action="ask-share"]').click();
   await page.waitForSelector('#toast.show:has-text("Asked Ada to share")');
-  const hers = await open(ada, '#home');
+  const hers = await open(ada, '#updates');
   await hers.waitForSelector('.pf-request');
   assert.match(await text(hers.locator('.pf-request').first()), /Ben[\s\S]*Woods and Riverfolk/, 'the game, with what she has for it');
   await hers.locator('.pf-request [data-action="request-yes"]').first().click();
@@ -229,7 +229,7 @@ test('one expansion taken off with what’s on it: it says what goes, and who’
   await page.waitForSelector('#toast.show:has-text("Riverfolk is off your library. Ben gets a note.")');
   assert.equal(page.dialogs.at(-1), 'Remove Riverfolk from your library? Ben gets a note and chooses whether to keep it.', 'the pictures stay with him');
   assert.deepEqual(await boxesThere(page), { Expansions: ['+ Riverfolk', '+ Homeland'], Extras: ['+ Landmarks'] });
-  const his = await open(ben, '#home');
+  const his = await open(ben, '#updates');
   await his.waitForSelector('.pf-request');
   assert.match(await text(his.locator('.pf-request')), /Ada removed Riverfolk \(Woods\) from their games library/);
   assert.deepEqual([...page.errors, ...his.errors], []);

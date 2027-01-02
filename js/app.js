@@ -1283,10 +1283,25 @@ function profileGameHTML(game, personId, { named = true } = {}) {
     <span class="pf-game-text">${named ? `<strong>${esc(gameName(game.gameId))}</strong>` : ''}<span class="pf-together">${esc(whoPlayed(game))}</span><span class="muted">${esc(facts.join(' · '))}</span></span></li>`;
 }
 
+const SHELF_GAMES = 16; // at most this many on a library's card: two rows on a wide screen (fewer on a phone, by the stylesheet)
+/** The way into someone's games library, with a look at it: the games that are first there, each with its picture and a way to its own page. */
+function libraryCardHTML(person) {
+  const games = boardGames().filter((g) => holdersOf(g).includes(person)).sort(favoritesFirst(undefined, person));
+  const mine = person === myPerson();
+  const tile = (e) => `<a class="shelf-game" href="${libraryHash(person, e.games[0].id)}" ${accentOf(pictured(e).id)}>
+        <span class="lib-thumb" aria-hidden="true">${entryThumb(e)}</span><span class="shelf-name">${esc(e.name)}</span></a>`;
+  return `<section class="card pf-library">
+      <div class="pf-library-head">
+        <h2>${esc(libraryTitle(person))}</h2>
+        <a class="pf-library-all" href="${libraryHash(person)}" ${mine ? 'data-action="my-library"' : ''}>${games.length ? plural(games.length, 'game') : 'No games yet'} <span aria-hidden="true">›</span></a>
+      </div>
+      ${games.length ? `<div class="shelf">${libraryEntries(games).slice(0, SHELF_GAMES).map(tile).join('')}</div>` : mine ? '<p class="muted">Add the games you own, and they’re here.</p>' : ''}
+    </section>`;
+}
+
 function renderProfile(root) {
   const me = playerById(myPerson());
   const games = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(me.id))).reverse(); // newest first
-  const library = boardGames().filter((g) => holdersOf(g).includes(me.id)).sort(favoritesFirst());
   const tournaments = competitionsInOrder().filter((t) => t.players.includes(me.id));
   const running = tournaments.filter((t) => t.open);
   const completed = tournaments.filter((t) => !t.open);
@@ -1332,16 +1347,7 @@ function renderProfile(root) {
           : ''
       }
     </div>
-    ${votesHTML()}
-    ${gameRequestsHTML()}
-    <button type="button" class="card pf-library" data-action="my-library">
-      <span class="pf-library-text">
-        <span class="exp-label">My games library</span>
-        <strong>${library.length ? plural(library.length, 'game') : 'No games yet'}</strong>
-        <span class="muted">${library.length ? esc(shortList(library.map((g) => g.name))) : 'Add the games you own'}</span>
-      </span>
-      <span class="pf-arrow" aria-hidden="true">›</span>
-    </button>
+    ${libraryCardHTML(me.id)}
     <a class="card pf-row pf-stats" href="#stats">
       <span class="pf-row-text">
         <span class="exp-label">My statistics</span>
@@ -1363,7 +1369,6 @@ function renderProfile(root) {
 
     <section class="pf-section">
       <div class="pf-section-head"><h2>Friends</h2><button type="button" class="link-btn pf-add needs-edit" data-action="find-friends">+ Add player</button></div>
-      ${friendRequestsHTML()}
       ${joined.length ? `<div class="pf-friends">${joined.map(chip).join('')}</div>` : ''}
       ${
         notYet.length
@@ -1455,7 +1460,6 @@ function renderFriend(root) {
   }
   const together = sortGames(state.data.games.filter((g) => gamePlayers(g).includes(them.id) && gamePlayers(g).includes(me))).reverse();
   const { mine, theirs } = headToHead(together, them.id, me);
-  const library = boardGames().filter((g) => holdersOf(g).includes(them.id)).sort(favoritesFirst(undefined, them.id));
   const shared = competitionsInOrder().filter((t) => t.players.includes(them.id) && t.players.includes(me));
   const running = shared.filter((t) => t.open);
   const completed = shared.filter((t) => !t.open);
@@ -1496,14 +1500,7 @@ function renderFriend(root) {
     </div>
     ${playerActionsHTML(them, friendButtons(them)).replace('lib-actions', 'lib-actions pf-actions')}
 
-    <a class="card pf-library" href="#library/${encodeURIComponent(them.id)}">
-      <span class="pf-library-text">
-        <span class="exp-label">${esc(them.name)}’s games library</span>
-        <strong>${library.length ? plural(library.length, 'game') : 'No games yet'}</strong>
-        ${library.length ? `<span class="muted">${esc(shortList(library.map((g) => g.name)))}</span>` : ''}
-      </span>
-      <span class="pf-arrow" aria-hidden="true">›</span>
-    </a>
+    ${libraryCardHTML(them.id)}
 
     <section class="pf-section">
       <div class="pf-section-head"><h2>Tournaments you’re both in</h2></div>
@@ -5502,9 +5499,11 @@ function libraryEntry(id) {
 }
 /** Is the game itself in the library on screen, or only an expansion for it? */
 const hadHere = (g) => !state.libOwner || isCardGame(g) || ownersOf(g).includes(state.libOwner);
+/** Whose picture and colour a card has: the first of its games with one. */
+const pictured = (e) => e.games.find((x) => x.image) ?? e.games[0];
+const entryThumb = (e) => (isCardGame(pictured(e)) || pictured(e).image ? gameThumbHTML(pictured(e)) : thumbFallback(e.name));
 /** One card in the list: the picture, the name, and a line about it; all of them as high. found: what you were looking for, when it's in there. */
 function entryHTML(e, found = []) {
-  const g = e.games.find((x) => x.image) ?? e.games[0]; // whose picture and colour
   const [one, more] = [e.games[0], e.games.length > 1];
   const boxes = e.games.flatMap((x) => expansionsOf(x));
   const had = e.games.filter(hadHere).length;
@@ -5518,11 +5517,10 @@ function entryHTML(e, found = []) {
           !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
         ].filter(Boolean);
   const loved = e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson()));
-  const thumb = isCardGame(g) || g.image ? gameThumbHTML(g) : thumbFallback(e.name);
-  return `<a class="card lib-card lib-entry" href="${libraryHash(state.libOwner, one.id)}" ${accentOf(g.id)}>
+  return `<a class="card lib-card lib-entry" href="${libraryHash(state.libOwner, one.id)}" ${accentOf(pictured(e).id)}>
     <div class="lib-band"></div>
     <div class="lib-body">
-      <div class="lib-thumb">${thumb}</div>
+      <div class="lib-thumb">${entryThumb(e)}</div>
       <div class="entry-text"><h2 class="lib-name">${esc(e.name)}</h2><p class="muted small">${esc(line.join(' · '))}</p></div>
       ${loved ? `<span class="entry-heart" role="img" aria-label="A favorite">${HEART}</span>` : ''}
       <span class="pf-more" aria-hidden="true">›</span>
@@ -9775,12 +9773,42 @@ async function claimInvite() {
 }
 
 /* =========================================================================
+   Updates: everything that waits for an answer, and how votes ended. The bell in the top bar leads here, from every page.
+   ========================================================================= */
+const updatesForYou = () => [...friendRequests('in'), ...gameRequests('in'), ...voteCards('vote', 'settle')];
+function renderUpdates(root) {
+  if (!myPerson()) return renderHome(root);
+  const parts = [
+    ['For you to answer', updatesForYou()],
+    ['News', voteCards('news')],
+    ['Waiting for others', [...voteCards('mine'), ...gameRequests('out'), ...friendRequests('out')]],
+  ].filter(([, list]) => list.length);
+  root.innerHTML = `
+    <div class="view-head">
+      <div>
+        <a class="back-link" href="#home">‹ Your page</a>
+        <h1>Updates</h1>
+      </div>
+    </div>
+    ${parts.map(([title, list]) => `<section class="pf-section"><h2>${title}</h2><div class="pf-requests">${list.join('')}</div></section>`).join('') ||
+      emptyState('Nothing new', 'What your friends ask you, and changes to your games, show up here.', '#home', 'Go to your page')}`;
+}
+/** The bell: with how many there are for you to answer or read, without a number when there's nothing (or you're waiting for others). */
+function showBell() {
+  const bell = $('#updates-link');
+  bell.hidden = state.mode !== 'db' || !myPerson();
+  const count = bell.hidden ? 0 : updatesForYou().length + votesOf('news').length;
+  bell.querySelector('b').textContent = count || '';
+  bell.setAttribute('aria-label', count ? `Updates: ${count} for you` : 'Updates');
+  if (state.view === 'updates') bell.setAttribute('aria-current', 'page');
+  else bell.removeAttribute('aria-current');
+}
+
+/* =========================================================================
    Requests about someone else's games: share their copy, suggest a change
    ========================================================================= */
-function gameRequestsHTML() {
-  const incoming = requestsOf('in');
-  const outgoing = requestsOf('out');
-  if (!incoming.length && !outgoing.length) return '';
+/** What others ask you (direction 'in'), or what you asked and wait for ('out'): a card or a line for each. */
+function gameRequests(direction) {
   const note = (r) => (r.note ? `<span class="rq-note">“${esc(r.note)}”</span>` : '');
   const buttons = (...list) => `<span class="btn-row tight">${list.join('')}</span>`;
   const yes = (r, label) => `<button type="button" class="btn small primary" data-action="request-yes" data-id="${r.id}">${label}</button>`;
@@ -9806,16 +9834,11 @@ function gameRequestsHTML() {
     add: (r) => `Suggested ${esc(r.game_name)} for ${esc(r.name)}’s library`,
     coown: (r) => `Asked ${esc(r.name)} to confirm they co-own ${esc(r.game_name)}`,
   };
-  return `<section class="pf-requests">${incoming
-    .filter((r) => asking[r.kind])
-    .map((r) => `<div class="pf-request">${foundAvatar(r)}<span>${asking[r.kind](r)}</span>${answers[r.kind](r)}</div>`)
-    .join('')}${outgoing
-    .filter((r) => waiting[r.kind])
-    .map(
-      (r) => `<p class="pf-asked muted small">${waiting[r.kind](r)} (waiting).
-        <button type="button" class="link-btn" data-action="request-cancel" data-id="${r.id}">Cancel</button></p>`
-    )
-    .join('')}</section>`;
+  const line = (r) => `<p class="pf-asked muted small">${waiting[r.kind](r)}.
+        <button type="button" class="link-btn" data-action="request-cancel" data-id="${r.id}">Cancel</button></p>`;
+  const card = (r) => `<div class="pf-request">${foundAvatar(r)}<span>${asking[r.kind](r)}</span>${answers[r.kind](r)}</div>`;
+  const [known, html] = direction === 'in' ? [asking, card] : [waiting, line];
+  return requestsOf(direction).filter((r) => known[r.kind]).map(html);
 }
 
 async function requestAction(kind, el) {
@@ -9861,10 +9884,9 @@ async function requestAction(kind, el) {
 /* =========================================================================
    Votes: a change to a game several people have
    ========================================================================= */
-/** On your page: what you're asked, what an admin can settle, how votes ended, and your own that are still going. */
-function votesHTML() {
-  const list = [...votesOf('vote'), ...votesOf('settle'), ...votesOf('news'), ...votesOf('mine')];
-  if (!list.length) return '';
+/** A card for each vote that is one of these to you (see votesOf): what you're asked, what an admin can settle, how votes ended, or your own
+ * that are still going. */
+function voteCards(...roles) {
   const button = (action, label, c, look = 'ghost') => `<button type="button" class="btn small ${look}" data-action="vote-${action}" data-id="${c.id}">${label}</button>`;
   const who = (c) => (c.name ? `<strong>${esc(c.name)}</strong>` : 'Someone'); // who has a game is only told to people who play together
   const by = (c) => fmtDate(c.until.slice(0, 10), 'short');
@@ -9900,12 +9922,10 @@ function votesHTML() {
     }
     return [`${game} has changed since you suggested this, so there’s no vote on it any more:${what}`, ok];
   };
-  return `<section class="pf-requests pf-votes">${list
-    .map((c) => {
-      const [text, actions] = card(c);
-      return `<div class="pf-request" data-vote="${c.role}">${c.name && c.role === 'vote' ? foundAvatar(c) : `<span aria-hidden="true">${c.role === 'news' ? '📣' : '🗳️'}</span>`}<span>${text}</span><span class="btn-row tight">${actions}</span></div>`;
-    })
-    .join('')}</section>`;
+  return roles.flatMap((role) => votesOf(role)).map((c) => {
+    const [text, actions] = card(c);
+    return `<div class="pf-request" data-vote="${c.role}">${c.name && c.role === 'vote' ? foundAvatar(c) : `<span aria-hidden="true">${c.role === 'news' ? '📣' : '🗳️'}</span>`}<span>${text}</span><span class="btn-row tight">${actions}</span></div>`;
+  });
 }
 
 let votingNow = false; // one answer at a time
@@ -9949,20 +9969,13 @@ async function voteAction(kind, id) {
    ========================================================================= */
 const found = new Map(); // the last search results, by id (for their names)
 
-/** On your page: requests to you (Accept / No thanks), and yours that are waiting. */
-function friendRequestsHTML() {
-  const incoming = friendships().filter((f) => f.direction === 'in' && !f.accepted);
-  const outgoing = friendships().filter((f) => f.direction === 'out' && !f.accepted);
-  return [
-    ...incoming.map(
-      (f) => `<div class="pf-request">${foundAvatar(f)}<span><strong>${esc(f.name)}</strong> wants to be friends.</span>
+/** Who asks to be your friend (Accept / No thanks), or who you asked. */
+function friendRequests(direction) {
+  const card = (f) => `<div class="pf-request">${foundAvatar(f)}<span><strong>${esc(f.name)}</strong> wants to be friends.</span>
         <span class="btn-row tight"><button type="button" class="btn small primary" data-action="friend-accept" data-id="${esc(f.person)}">Accept</button>
-        <button type="button" class="btn small ghost" data-action="friend-decline" data-id="${esc(f.person)}">No thanks</button></span></div>`
-    ),
-    ...outgoing.map(
-      (f) => `<p class="pf-asked muted small">Asked ${esc(f.name)} to be friends (waiting). <button type="button" class="link-btn" data-action="friend-cancel" data-id="${esc(f.person)}">Cancel</button></p>`
-    ),
-  ].join('');
+        <button type="button" class="btn small ghost" data-action="friend-decline" data-id="${esc(f.person)}">No thanks</button></span></div>`;
+  const line = (f) => `<p class="pf-asked muted small">Asked ${esc(f.name)} to be friends. <button type="button" class="link-btn" data-action="friend-cancel" data-id="${esc(f.person)}">Cancel</button></p>`;
+  return friendships().filter((f) => f.direction === direction && !f.accepted).map(direction === 'in' ? card : line);
 }
 
 /** An avatar for someone from a search or a request (who may not be among the players you see yet). */
@@ -10238,6 +10251,7 @@ const VIEWS = {
   mygames: { title: 'My games history', render: renderMyGames },
   stats: { title: 'My statistics', render: renderStats },
   notjoined: { title: 'Not joined yet', render: renderNotJoined },
+  updates: { title: 'Updates', render: renderUpdates },
   tournament: { title: 'Tournament', render: renderTournament },
   player: { title: 'Player', render: renderFriend },
   game: { title: 'Game', render: () => {} }, // pages of their own in index.html: see FORMS
@@ -10260,6 +10274,7 @@ function render() {
   main.hidden = state.view in FORMS;
   for (const view of Object.keys(FORMS)) $(`#${view}-page`).hidden = state.view !== view;
   VIEWS[state.view].render(main);
+  showBell();
   learnBoxColors(); // new pictures: their box colours fill in as they're worked out
 }
 

@@ -124,6 +124,14 @@ body:not([data-source="files"]) .files-only { display: none !important; }
   border: 2px solid var(--ink); background: var(--yellow); color: var(--ink); box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
 }
 .new-btn:hover { transform: translateY(-1px); }
+/* The bell: in the corner, level with the logo */
+.header-inner { position: relative; }
+.bell { position: absolute; top: .95rem; right: 0; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 999px; color: var(--paper); text-decoration: none; }
+.bell[hidden] { display: none; }
+.bell:hover, .bell[aria-current] { background: rgba(255, 255, 255, .14); }
+.bell svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.bell b { position: absolute; top: .05rem; right: .05rem; min-width: 1.2rem; padding: 0 .3rem; border-radius: 999px; background: var(--yellow); color: var(--ink); font-size: .74rem; line-height: 1.2rem; text-align: center; }
+.bell b:empty { display: none; }
 /* An admin's name opens the player-view switch */
 .pf-name-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-transform: inherit; letter-spacing: inherit; }
 .pf-name-btn:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
@@ -1513,14 +1521,29 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .pf-tile .lib-fallback { font-size: 1.5rem; }
 .pf-head h1 { margin: 0; }
 .pf-sum { margin: .2rem 0 0; color: var(--muted); font-weight: 600; }
-.pf-library { text-decoration: none; margin-top: .25rem; }
-.pf-library, .pf-row { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .9rem 1.1rem; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+/* Someone's games library, with the games that are first in it. All of the card leads there, but for the games: each to its own page */
+.pf-library { position: relative; display: grid; gap: .8rem; margin: .25rem 0 1rem; padding: 1rem 1.1rem 1.1rem; }
+.pf-actions + .pf-library { margin-top: 1rem; }
+.pf-library-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .1rem .5rem; }
+.pf-library-head h2 { margin: 0; font-size: 1.35rem; }
+.pf-library-all { font-weight: 700; color: var(--blue); text-decoration: none; white-space: nowrap; }
+.pf-library-all::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.pf-library p { margin: 0; }
+.shelf { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .9rem .8rem; }
+.shelf-game { position: relative; z-index: 1; display: grid; gap: .4rem; align-content: start; color: inherit; text-decoration: none; }
+.shelf .lib-thumb { width: 100%; aspect-ratio: 1; transition: transform .15s; }
+.shelf .lib-img { height: 100%; max-height: none; }
+.shelf .lib-fallback { font-size: 1.9rem; }
+.shelf-game:hover .lib-thumb { transform: translateY(-2px); }
+.shelf-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .84rem; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .shelf { grid-template-columns: repeat(6, minmax(0, 1fr)); } .shelf-game:nth-child(n + 13) { display: none; } }
+@media (max-width: 560px) { .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); } .shelf-game:nth-child(n + 7) { display: none; } .shelf-name { font-size: .78rem; } .pf-library-head h2 { font-size: 1.2rem; } }
+.pf-row { display: flex; align-items: center; gap: .8rem; width: 100%; padding: .9rem 1.1rem; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pf-library { border-left: 8px solid var(--yellow); }
-.pf-library:hover, .pf-row:hover { background: var(--paper-2); }
-.pf-library-text, .pf-row-text { display: grid; gap: .15rem; flex: 1; min-width: 0; }
-.pf-library-text strong { font-size: 1.2rem; }
+.pf-library:has(.pf-library-all:hover), .pf-row:hover { background: var(--paper-2); }
+.pf-row-text { display: grid; gap: .15rem; flex: 1; min-width: 0; }
 .pf-row-text strong { overflow-wrap: anywhere; }
-.pf-row-text .muted, .pf-library-text .muted { font-size: .88rem; }
+.pf-row-text .muted { font-size: .88rem; }
 .pf-arrow { font-size: 1.8rem; line-height: 1; color: var(--muted); }
 .pf-section { margin-top: 1.6rem; display: grid; gap: .6rem; }
 .pf-section h2 { margin: 0; font-size: 1.2rem; }
@@ -1630,8 +1653,9 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .gf-img { flex: none; width: 2.6rem; height: 2.6rem; border: 2px solid var(--ink); border-radius: 8px; object-fit: cover; display: grid; place-items: center; background: var(--paper-2); font-family: var(--font-display); font-size: .9rem; }
 .gf-row .find-name { display: grid; gap: .05rem; }
 .gf-row .find-name .muted { font-weight: 600; }
-/* Requests about games, on your page */
-.pf-requests { display: grid; gap: .5rem; margin-bottom: 1rem; }
+/* What waits for an answer, on Updates */
+.pf-requests { display: grid; gap: .5rem; }
+.view-head + .pf-section { margin-top: 0; }
 .rq-note { display: block; margin-top: .15rem; color: var(--muted); font-style: italic; }
 .rq-how { display: block; margin-top: .15rem; color: var(--muted); font-size: .85rem; }
 /* What a change to a game is, like git shows it: what comes and goes, under what it's about */
