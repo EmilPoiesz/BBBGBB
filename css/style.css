@@ -643,8 +643,17 @@ body:has(> :is(#game-page, #copy-page):not([hidden])) .toast { bottom: 5rem; } /
 #team-list > .team-card { display: grid; align-items: start; gap: .5rem; padding: .6rem; background: var(--paper-2); border: 2px solid var(--line-soft); border-radius: 10px; }
 #team-list > .team-new { display: block; }
 .team-card .row-line > .team-name { font-weight: 700; }
-.team-goal { display: flex; align-items: center; gap: .6rem; font-size: .88rem; font-weight: 700; }
-.ask .team-goal input { width: 4.5rem; text-align: center; font-weight: 700; }
+:is(.team-goal, .team-size) { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; font-size: .88rem; font-weight: 700; }
+:is(.team-goal, .team-size) > span { margin-right: .1rem; }
+.ask :is(.team-goal, .team-size) input { width: 4.5rem; text-align: center; font-weight: 700; }
+.ask .team-size input { width: 3.4rem; min-height: 2.1rem; padding: .2rem; }
+.ask .team-size input::placeholder { font-weight: 500; }
+.team-size label { display: grid; justify-items: center; }
+.team-size:has(small) > span { align-self: end; margin-bottom: .5rem; }
+.team-size small { font-size: .74rem; font-weight: 500; color: var(--muted); }
+.team-card > .size-more { margin-top: -.2rem; font-size: .86rem; }
+.team-size[data-when]::after { content: attr(data-when); font-weight: 500; color: var(--muted); }
+#team-list > .team-come { display: block; padding: .55rem .7rem; border: 2px dashed var(--line-soft); border-radius: 10px; font-size: .88rem; color: var(--muted); }
 .team-part { display: grid; gap: .3rem; }
 .team-part > p { margin: 0; }
 .team-part:not(:has(> .exp-list > li[data-row])):not(:has(> .exp-list > .add-row > .inline-add:not([hidden]))),

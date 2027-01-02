@@ -478,7 +478,9 @@ const roleLabelOf = (game) => game?.roleLabel || 'Faction';
    saving asks when it doesn't add up (againstRestrictions).
    And how many points it takes to win (goalsOf): { label: 'Points to win', options: ['Most points'], goal: 30, of: ['Most points'] }, or one
    for each team: { …, options: ['Most points', 'Free Peoples'], goal: 4, of: ['Most points', 'Teams'] }. Does it depend on how many play,
-   then goal says from how many it is what: { 2: 40, 3: 35, 4: 30 } (goalWith). */
+   then goal says from how many it is what: { 2: 40, 3: 35, 4: 30 } (numberWith).
+   And how many players are in a team (sizesOf), the same way: { label: 'Players in a team', options: [], size: 2 } when the teams are alike, or
+   one for a team with a name: { …, options: ['Shadow'], size: { 2: 1, 3: 2 }, of: ['Teams'] }. */
 /** Winning on points, as it's called among the ways to win (games.scores_points, and low_wins for the second). */
 const POINTS_WAYS = ['Most points', 'Fewest points'];
 const pointsWay = (game) => POINTS_WAYS[game?.lowWins ? 1 : 0];
@@ -500,7 +502,7 @@ function choicesOf(game) {
   const setup = game?.setup ?? [];
   if (!setup.some((c) => c.win && Object.keys(c.win).some((k) => k !== 'shares'))) return setup;
   const was = oldWays.get(setup);
-  if (was?.points === game.scoresPoints && was.low === game.lowWins) return was.choices;
+  if (was && was.points === game.scoresPoints && was.low === game.lowWins) return was.choices;
   const restrictions = setup.filter((c) => c.win).flatMap(({ label, win }) => {
     const roles = (kind, one, list) => pickedIn(list).map((role) => restrictionEntry(kind, [one, role], [label, '']));
     return [
@@ -520,8 +522,8 @@ function choicesOf(game) {
 }
 const oldWays = new WeakMap(); // what that made of one, so it's only done once
 const relationOf = (c) => Object.keys(RELATIONS).find((kind) => c[kind]);
-/** Is there nothing to pick? A restriction, or how many points it takes to win. */
-const isRestriction = (c) => Boolean(relationOf(c)) || c.goal != null;
+/** Is there nothing to pick? A restriction, how many points it takes to win, or how many are in a team. */
+const isRestriction = (c) => Boolean(relationOf(c)) || c.goal != null || c.size != null;
 /** "Frog requires Lilypad Diaspora", "Dominance from 3 players". */
 const restrictionText = (kind, [one, other], players) => `${one} ${RELATIONS[kind].say} ${kind === 'from' ? plural(players || '…', 'player') : other}`;
 const byPlayer = (c) => Boolean(c?.for || c?.each);
@@ -585,29 +587,50 @@ const noPointsBy = (game, result, setup) =>
   });
 /** How many points it takes to win, where the game says so: { points, team: whose that is, or nothing when it's the same for everyone }. */
 const goalsOf = (game) => (game?.scoresPoints && !game.lowWins ? choicesOf(game).filter((c) => c.goal).map((c) => ({ points: c.goal, team: c.options[1] })) : []);
-/** Does it depend on how many play? Then it's { players: points }, each from that many on. */
-const byCount = (points) => typeof points === 'object';
-/** What it takes with this many players. */
-const goalWith = (points, players) => (byCount(points) ? points[Object.keys(points).findLast((n) => n <= players)] : points);
-/** "30 to win", "10 for Shadow, 4 for Free Peoples", "40 with 2 players, 35 with 3, 30 with 4"; '' when it doesn't say. most: how many can play. */
-const goalsText = (goals, most = Infinity) =>
-  goals
-    .flatMap(({ points, team }) => {
-      if (!byCount(points)) return `${points} ${team ? `for ${team}` : 'to win'}`;
-      const from = Object.keys(points).map(Number);
-      return from.map((n, i) => {
-        const to = (from[i + 1] ?? most + 1) - 1;
-        const who = to === Infinity ? `${n} or more` : to > n ? `${n}–${to}` : n;
-        return `${points[n]} with ${i ? who : plural(who, 'player')}`;
-      });
+/** Does a number depend on how many play? Then it's { players: number }, each from that many on. */
+const byCount = (number) => typeof number === 'object';
+/** What it is with this many players. */
+const numberWith = (number, players) => (byCount(number) ? number[Object.keys(number).findLast((n) => n <= players)] : number);
+/** "40 with 2 players, 35 with 3, 30 with 4"; just the number when it's that for all. most: how many can play. */
+function numberText(number, most = Infinity) {
+  if (!byCount(number)) return String(number);
+  const from = Object.keys(number).map(Number);
+  return from
+    .map((n, i) => {
+      const to = (from[i + 1] ?? most + 1) - 1;
+      const who = to === Infinity ? `${n} or more` : to > n ? `${n}–${to}` : n;
+      return `${number[n]} with ${i ? who : plural(who, 'player')}`;
     })
     .join(', ');
+}
+/** "30 to win", "10 for Shadow, 4 for Free Peoples", or by how many play; '' when it doesn't say. */
+const goalsText = (goals, most) => goals.map(({ points, team }) => `${numberText(points, most)}${byCount(points) ? '' : team ? ` for ${team}` : ' to win'}`).join(', ');
 /** For how many a game is at most, with any of its expansions; Infinity when it doesn't say. */
 const seats = (max, boxes) => (max ? Math.max(max, ...(boxes ?? []).map((b) => b.players ?? 0)) : Infinity);
 /** What it takes for who plays it now (players, or teams), with this many players: { id: points }. */
 function goalsFor(game, ids, players) {
   const goals = goalsOf(game);
-  return Object.fromEntries(ids.map((id) => [id, goalWith((goals.find((x) => x.team === id) ?? goals.find((x) => !x.team))?.points, players)]).filter(([, n]) => n));
+  return Object.fromEntries(ids.map((id) => [id, numberWith((goals.find((x) => x.team === id) ?? goals.find((x) => !x.team))?.points, players)]).filter(([, n]) => n));
+}
+/** How many players are in a team, where the game says so: { size, team: which one, or nothing when they're all alike }. */
+const sizesOf = (game) => (game?.setup ?? []).filter((c) => c.size).map((c) => ({ size: c.size, team: c.options[0] }));
+/** "2", "Free Peoples: 1, Shadow: 2". */
+const sizesText = (sizes, most) => sizes.map(({ size, team }) => `${team ? `${team}: ` : ''}${numberText(size, most)}`).join(', ');
+/** How many go in each team with this many players: { A: 2, B: 2, C: 2 }, or { 'Free Peoples': 1, Shadow: 2 }. teams: those that are there, by
+ * name; null when they're alike, and then there are as many as that makes. One it doesn't say gets the others; are there more of those,
+ * then it's null for them: any number. null for all of it when it doesn't say, or doesn't come out (five players, in pairs): any split will do. */
+function splitOf(sizes, teams, players) {
+  const sizeOf = (team) => numberWith(sizes.find((x) => x.team === team)?.size, players);
+  if (!teams) {
+    const each = sizeOf(undefined);
+    const n = players / each;
+    return Number.isInteger(n) && n >= 2 && n <= TEAMS.length ? Object.fromEntries(TEAMS.slice(0, n).split('').map((l) => [l, each])) : null;
+  }
+  const said = teams.map((team) => [team, sizeOf(team)]);
+  const open = said.filter(([, n]) => !n).length;
+  const rest = players - said.reduce((sum, [, n]) => sum + (n ?? 0), 0);
+  if (open === teams.length || (open ? rest < open : rest !== 0)) return null;
+  return Object.fromEntries(said.map(([team, n]) => [team, n ?? (open === 1 ? rest : null)]));
 }
 /** What someone with this role picks: what goes with it, then what every player does. */
 /** What players pick besides their role (a character, captains): not what they won by, or a restriction. */
@@ -710,7 +733,7 @@ const inTeams = (libraryGame) => libraryGame?.teamSize >= 2 || Boolean(sidesOf(l
 /** How a game is played and won, besides co-op, for its chips: what's different from most. */
 const ruleChips = (g) =>
   [
-    sidesOf(g) ? esc(sidesOf(g).join(' vs ')) : inTeams(g) ? 'In teams' : '',
+    sidesOf(g) ? esc(sidesOf(g).join(' vs ')) : !inTeams(g) ? '' : sizesOf(g).some((x) => !byCount(x.size)) ? `Teams of ${sizesOf(g)[0].size}` : 'In teams',
     g.winnerOnly ? 'Winners and losers' : '',
     g.canLose ? 'The game can beat you all' : '',
     g.lowWins ? 'Fewest points win' : '',
@@ -2552,6 +2575,7 @@ function newDraft(previous) {
     wonBy: '', // how, when it wasn't on points: "4 mermaids"
     nobodyWon: false, // games that can beat everyone: they did
     teamCount: null, // team games: how many teams, once that's picked (draftTeamCount)
+    anySplit: false, // the game says how many are in a team, but this time it was different
     teamOf: {}, // team games: playerId → team letter (A, B, C…), or the team's name in a game where they're always the same
     teamPlaces: {}, // team games: team → place
     winners: [], // winner-only games: who won
@@ -2694,12 +2718,33 @@ function draftInTeams() {
 const mostTeams = () => Math.min(TEAMS.length, Math.max(2, draftPlaying().length - 1, draft.teamCount ?? 0));
 /** The last game of this one that was recorded (and that fits). */
 const lastOf = (gameId, fits = () => true) => state.data.games.filter((g) => g.gameId === gameId && fits(g)).reduce((a, b) => (a && a.date > b.date ? a : b), null);
-/** Someone is in this team. With two players and two teams, the other one is in the other. Whoever has a role that isn't for their team is
- * without one again. */
+/** How many go in each team, where the game says so (see splitOf), or null. (An edited game stays as it was recorded.) */
+const draftSplit = () =>
+  draft.anySplit || !draftInTeams() || state.editingRecord?.gameId === draft.gameId ? null : splitOf(sizesOf(gameById(draft.gameId)), draftSides()?.filter(teamThere) ?? null, draftPlaying().length);
+/** Who's in a team, in the order they joined it. */
+const inTeam = (team) => Object.keys(draft.teamOf).filter((id) => draft.teamOf[id] === team);
+/** No more in a team than go in it: whoever came last is without one again. And with room left in just one, everyone else is in that one. */
+function fillTeams() {
+  const split = draftSplit();
+  if (!split) return;
+  for (const [team, n] of Object.entries(split)) for (const id of n ? inTeam(team).slice(n) : []) delete draft.teamOf[id];
+  const room = Object.keys(split).filter((team) => !split[team] || inTeam(team).length < split[team]);
+  if (room.length === 1) for (const { id } of draftPlaying()) draft.teamOf[id] ??= room[0];
+}
+/** Someone is in this team. Is it full? Then whoever was in it first goes where they were. With two players and two teams, the other one is in
+ * the other. Whoever has a role that isn't for their team is without one again. */
 function joinTeam(pid, team) {
   const playing = draftPlaying().map((p) => p.id);
   const [letters, sides] = [teamLetters(), draftSides()];
+  const was = draft.teamOf[pid];
+  if (was !== team && inTeam(team).length === draftSplit()?.[team]) {
+    const [first] = inTeam(team);
+    delete draft.teamOf[first];
+    if (was) draft.teamOf[first] = was;
+  }
+  delete draft.teamOf[pid]; // (the last one in it now)
   draft.teamOf[pid] = team;
+  fillTeams();
   if (playing.length === 2 && letters.length === 2) draft.teamOf[playing.find((id) => id !== pid)] = letters.find((l) => l !== team);
   for (const el of document.querySelectorAll('#place-grid [data-role="team"]')) el.checked = draft.teamOf[el.dataset.player] === el.value;
   for (const id of sides ? playing : []) {
@@ -2711,8 +2756,10 @@ function joinTeam(pid, team) {
   renderRolePickers(); // the roles of that team
   aimsChanged(); // (and what it can go for)
 }
-/** How many there are, when they have no names: as picked, else as many as in the last one of this game, else two. */
+/** How many there are, when they have no names: as many as the game says, or as picked, else as many as in the last one of this game, else two. */
 function draftTeamCount() {
+  const split = draftSplit();
+  if (split) return Object.keys(split).length;
   if (draft.teamCount) return Math.max(2, draft.teamCount);
   const last = lastOf(draft.gameId, teamsIn);
   return Math.min(last ? teamsIn(last).length : 2, mostTeams());
@@ -3069,6 +3116,7 @@ function renderRecord(root) {
             <div id="coop-result"></div>
             <p class="muted small turn-note" id="turn-note"></p>
             <div class="ask team-count" id="team-count" role="radiogroup" aria-label="How many teams?"></div>
+            <p class="muted small turn-note" id="team-split"></p>
             <div class="place-grid" id="place-grid"></div>
             <div class="team-places" id="team-places"></div>
             <div id="nobody-won"></div>
@@ -3445,7 +3493,9 @@ function renderPlaceGrid() {
   // Team games: each player picks a team (A, B…) here; the teams are placed below.
   const letters = teamLetters();
   for (const [pid, l] of Object.entries(draft.teamOf)) if (!letters.includes(l) || !inGame.has(pid)) delete draft.teamOf[pid];
-  const counts = letters.length && !draftSides() ? Array.from({ length: mostTeams() - 1 }, (_, i) => i + 2) : [];
+  fillTeams();
+  $('#team-split').innerHTML = splitHTML();
+  const counts = letters.length && !draftSides() && !draftSplit() ? Array.from({ length: mostTeams() - 1 }, (_, i) => i + 2) : [];
   $('#team-count').innerHTML = counts.length > 1
     ? `<p class="exp-label">How many teams?</p><div class="owner-options">${counts
         .map((n) => `<label class="owner-opt"><input type="radio" class="visually-hidden" name="team-count" data-role="team-count" value="${n}" ${n === letters.length ? 'checked' : ''}><span>${n}</span></label>`)
@@ -3502,6 +3552,12 @@ function renderPlaceGrid() {
   updatePlaces();
 }
 
+/** How many are in each team, when that's known and there's a choice left: "Teams of 2", "1 in Free Peoples, 2 in Shadow". */
+function splitHTML() {
+  const sizes = Object.entries(draftSplit() ?? {}).filter(([, n]) => n);
+  if (!sizes.length || draftPlaying().length <= teamLetters().length) return '';
+  return `${draftSides() ? esc(sizes.map(([team, n]) => `${n} in ${team}`).join(', ')) : `Teams of ${sizes[0][1]}`}. <button type="button" class="link-btn" data-action="any-split">Not this time?</button>`;
+}
 const aimLinkHTML = (id) => `<button type="button" class="link-btn aim-link" data-action="aim" data-id="${esc(id)}" hidden></button>`;
 /** A team's colour, by its letter; those with a name have them in their order. */
 const teamClass = (team) => `team-${teamName(team) === team ? TEAMS[Math.max(0, (draftSides() ?? []).indexOf(team))] : team}`;
@@ -3642,6 +3698,12 @@ function bindTurnOrder(grid) {
       renderTurns();
       window.scrollBy({ top: top(row) - was, behavior: 'instant' });
     },
+  });
+  $('#team-split').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-action="any-split"]')) return;
+    Object.assign(draft, { teamCount: teamLetters().length, anySplit: true });
+    renderPlaceGrid();
+    $('#places').focus({ preventScroll: true });
   });
   $('#turn-note').addEventListener('click', (e) => {
     const { action } = e.target.closest('[data-action]')?.dataset ?? {};
@@ -5946,16 +6008,25 @@ function goalsFollow() {
   // Left empty, it's the same as with fewer players: that number is in the box, in grey.
   if (way === 'count') goalInputs().reduce((before, x) => (x.placeholder = before, x.value || before), '');
 }
-/** The numbers of players to ask it for: what the game and its expansions are for, and those that have a number already. Ten will do: the last
- * is for more as well. */
-function goalCounts() {
-  const { minPlayers, maxPlayers } = $('#game-form').elements;
-  const min = Number(minPlayers.value) || 2;
-  const most = seats(Number(maxPlayers.value), formBoxes);
+/** For how many the game in the form is, with its expansions: [2, 4]; [2, Infinity] when it doesn't say. */
+const formSeats = () => [Number($('#game-form').elements.minPlayers.value) || 2, seats(Number($('#game-form').elements.maxPlayers.value), formBoxes)];
+/** The numbers of players to ask something for: what the game and its expansions are for, and those that have a number already (typed). Ten will
+ * do: the last is for more as well. */
+function askedCounts([min, most], typed) {
   const last = Math.min(most === Infinity ? 4 : most, min + 9);
-  const typed = [...formGoals].filter(([row, points]) => row.startsWith('with ') && (points || document.activeElement?.dataset.goal === row)).map(([row]) => Number(row.slice(5)));
   const counts = [...new Set([...Array.from({ length: Math.max(1, last - min + 1) }, (_, i) => min + i), ...typed])].sort((a, b) => a - b);
-  return counts.map((n, i) => ({ n, name: most > n && i === counts.length - 1 ? `${n}+ players` : plural(n, 'player') }));
+  return counts.map((n, i) => ({ n, more: most > n && i === counts.length - 1 }));
+}
+const goalCounts = () =>
+  askedCounts(
+    formSeats(),
+    [...formGoals].filter(([row, points]) => row.startsWith('with ') && (points || document.activeElement?.dataset.goal === row)).map(([row]) => Number(row.slice(5)))
+  ).map(({ n, more }) => ({ n, name: more ? `${n}+ players` : plural(n, 'player') }));
+/** What's typed for each number of players, [[2, 40], [3, 35], …], as it's saved (see numberWith): what's the same as with fewer says nothing, and
+ * when that leaves one for all of them it's just that number. first: the first it's asked for. */
+function countsToSave(typed, first) {
+  const steps = typed.filter(([, x], i) => x !== typed[i - 1]?.[1]);
+  return steps.length === 1 && steps[0][0] === first ? steps[0][1] : Object.fromEntries(steps);
 }
 /** One number, or one for each number of players: what's there goes along, as the first. */
 function switchGoals() {
@@ -5970,10 +6041,8 @@ function switchGoals() {
 function typedGoals() {
   const typed = goalInputs().map((x) => [x.dataset.goal, Number(x.value)]).filter(([, points]) => points > 0);
   if (pointsRow()?.querySelector('.goals')?.dataset.for !== 'count') return typed.map(([, points]) => ({ points }));
-  const steps = typed.filter(([, points], i) => points !== typed[i - 1]?.[1]); // the same as with fewer says nothing
-  if (!steps.length) return [];
-  const all = steps.length === 1 && steps[0][0] === goalInputs()[0].dataset.goal;
-  return [{ points: all ? steps[0][1] : Object.fromEntries(steps.map(([row, points]) => [row.slice(5), points])) }];
+  const players = (row) => Number(row.slice(5));
+  return typed.length ? [{ points: countsToSave(typed.map(([row, points]) => [players(row), points]), players(goalInputs()[0].dataset.goal)) }] : [];
 }
 /** And on the teams' cards. */
 const teamGoals = () =>
@@ -6003,6 +6072,11 @@ $('#game-form').addEventListener('change', (e) => {
   if (e.target.name === 'against') formTouched();
   const { scenarioCount } = e.currentTarget.elements;
   if (e.target.value === 'scenarios' && e.target.name === 'coopEnds' && !scenarioCount.value) scenarioCount.focus();
+});
+// How many are in a team; the same for all of them without a name. (Before the form's own: see formTouched.)
+$('#team-list').addEventListener('input', ({ target }) => {
+  if (target.dataset.size == null) return;
+  for (const li of teamsAlike() ? teamCards() : [target.closest('.team-card')]) li.sizes.set(target.dataset.size, target.value);
 });
 // Tapping one of those leaves the field beside them as it is: what's empty closes when you leave it, and they'd be gone before the tap is over.
 $('#way-list').addEventListener('mousedown', (e) => e.target.closest('.taps button') && e.preventDefault());
@@ -6328,7 +6402,7 @@ function addListRow(editor, name, original = '', box = '') {
   return li;
 }
 /** On a list, after the others and before the place to add one. */
-const placeRow = (list, li) => list.insertBefore(li, list.querySelector(':scope > :is(.nobody-row, .add-row, .team-new)'));
+const placeRow = (list, li) => list.insertBefore(li, list.querySelector(':scope > :is(.nobody-row, .add-row, .team-come, .team-new)'));
 /** "+ Add a faction" is in the first free place on its list, and in the one under each expansion's name: there it's for that one. Tapped,
  * there's a field to type in there instead, for as long as you're adding. */
 function openAdd(input) {
@@ -6414,6 +6488,8 @@ function boxHeading(key) {
    lists. A role or a way to win is a team's when it requires it. That's a restriction like any other (so that's what's saved), only shown
    another way: chosen on its line, it goes to that card, and one that requires either of two teams has those as lines. */
 const teamCards = () => rowsIn($('#team-list'));
+/** Without names they're all alike. */
+const teamsAlike = () => teamCards().every((li) => !nameInRow(li));
 const teamGoal = (li) => li.querySelector('.team-goal input');
 /** What it's called, or "Team A". */
 const teamTitle = (li) => nameInRow(li) || `Team ${TEAMS[teamCards().indexOf(li)]}`;
@@ -6421,7 +6497,10 @@ function addTeam(name = '') {
   const li = document.createElement('li');
   const row = (li.dataset.row = String(++rowCount));
   li.className = 'team-card';
+  li.sizes = new Map(!name && teamsAlike() ? teamCards()[0]?.sizes : []); // (see sizesFollow)
   li.innerHTML = `<div class="row-line"><input class="team-name" value="${esc(name)}" data-original="${esc(name)}" maxlength="30" autocomplete="off" aria-label="Team name"><button type="button" class="icon-btn" data-action="remove-list-item">✕</button></div>
+    <div class="team-size"></div>
+    <button type="button" class="link-btn size-more" data-action="sizes-by-count" hidden></button>
     <label class="team-goal"><span>Points needed</span><input type="number" min="1" step="any" inputmode="decimal"></label>
     <div class="team-part" data-part="way-list"><p class="exp-label">Ways to win</p><ul class="exp-list"></ul></div>
     <div class="team-part board-only" data-part="role-list"><input class="exp-label role-called" maxlength="30" autocomplete="off" placeholder="Faction" aria-label="What roles are called"><ul class="exp-list"></ul></div>
@@ -6434,6 +6513,119 @@ function addTeam(name = '') {
 function loadTeams(names) {
   for (const li of teamCards()) li.remove();
   names.forEach((name) => addTeam(name));
+  while (teamCards().length < 2) addTeam();
+}
+/* How many players are in each team: nothing typed is any number. Teams without a name are alike, so a number on one is on all of them, and that says
+   how many teams there are: a third one with 6 players, in pairs. Teams with a name have their own, and the one that says nothing gets the others
+   (see splitOf): that's in the box, in grey. For each number of players, if it depends on that (sizesByCount), for all teams at once.
+   What's typed is kept with the card: li.sizes, '' or the number of players → the number. */
+let sizesByCount = false;
+const sizesOn = (li) => (teamsAlike() ? teamCards()[0] : li).sizes;
+const sizeInputs = () => [...document.querySelectorAll('#team-list .team-size input')];
+/** What's typed on a card, now that it does or doesn't depend on how many play: [[2, 1], [3, 2]], or [['', 2]]. */
+const sizesTyped = (li) => [...sizesOn(li)].filter(([n, x]) => Boolean(n) === sizesByCount && Number(x) > 0).map(([n, x]) => [n && Number(n), Math.round(Number(x))]).sort(([a], [b]) => a - b);
+/** As sizesOf has them, with a team's row for its name. */
+const typedSizes = () =>
+  (teamsAlike() ? teamCards().slice(0, 1) : teamCards()).map((li) => ({ li, typed: sizesTyped(li) })).filter((x) => x.typed.length)
+    .map(({ li, typed }) => ({ size: sizesByCount ? Object.fromEntries(typed) : typed[0][1], ...(!teamsAlike() && { team: li.dataset.row }) }));
+/** From how many players a team is there, by its restrictions. */
+const teamFrom = (li, lines = restrictionLines()) => Math.max(2, ...lines.filter((x) => x.kind === 'from' && x.two[0]?.row === li.dataset.row).map((x) => x.players));
+/** The numbers of players the game is for, each with how many are in each team then (splitOf). Doesn't it say how many can play, then as many as make a third team. */
+function formSplits(lines) {
+  const sizes = typedSizes();
+  const [min, most] = formSeats();
+  const from = new Map(teamCards().map((li) => [li.dataset.row, teamFrom(li, lines)]));
+  const last = most === Infinity ? Math.max(4, 3 * (sizesByCount ? 0 : sizes[0]?.size ?? 0)) : most;
+  const all = Array.from({ length: Math.max(0, last - Math.max(2, min) + 1) }, (_, i) => Math.max(2, min) + i);
+  return new Map(all.map((n) => [n, splitOf(sizes, teamsAlike() ? null : [...from.keys()].filter((row) => from.get(row) <= n), n)]));
+}
+function sizesFollow(lines = restrictionLines()) {
+  const [min, most] = formSeats();
+  const cards = teamCards();
+  const alike = teamsAlike();
+  const splits = formSplits(lines);
+  const typing = document.activeElement?.dataset.size;
+  const counts = askedCounts([Math.max(2, min), most], [...new Set([...cards.flatMap((li) => (sizesByCount ? sizesTyped(li).map(([n]) => n) : [])), ...(typing ? [Number(typing)] : [])])]);
+  const first = cards.find((li) => sizesTyped(li).length) ?? cards[0];
+  cards.forEach((li, i) => {
+    const box = li.querySelector('.team-size');
+    const field = (n, name = '') => `<label>${name && `<small>${name}</small>`}<input type="number" data-size="${n}" min="1" step="1" inputmode="numeric" aria-label="Players in ${esc(teamTitle(li))}${name && ` ${name}`}"></label>`;
+    const from = teamFrom(li, lines);
+    const html = `<span>Players</span>${sizesByCount ? counts.filter(({ n }) => n >= from).map(({ n, more }) => field(n, `with ${n}${more ? '+' : ''}`)).join('') : field('')}`;
+    if (box.dataset.shown !== html) box.innerHTML = box.dataset.shown = html;
+    const mine = sizesByCount ? Object.fromEntries(sizesTyped(li)) : undefined;
+    const left = (n) => splits.get(n)?.[alike ? 'A' : li.dataset.row];
+    for (const x of box.querySelectorAll('input')) {
+      if (x !== document.activeElement) x.value = sizesOn(li).get(x.dataset.size) ?? '';
+      x.placeholder = sizesByCount ? numberWith(mine, Number(x.dataset.size)) ?? left(Number(x.dataset.size)) ?? 'any' : rangeText([...splits.keys()].map(left).filter(Boolean), most);
+    }
+    const more = li.querySelector('.size-more');
+    more.hidden = li !== first || !(sizesByCount || (sizesTyped(li).length && counts.length > 1));
+    more.textContent = sizesByCount ? 'The same however many play?' : 'Depends on how many play?';
+    // A third team without a name is there when enough play.
+    const when = alike && i > 1 ? teamWhen(splits, i, most) : '';
+    if (when) box.dataset.when = `${when} players`;
+    else delete box.dataset.when;
+  });
+  // And those that come by themselves: "Team C from 6 players, D with 8".
+  const come = alike ? [...TEAMS].map((l, i) => [l, i >= cards.length && teamWhen(splits, i, most)]).filter(([, when]) => when) : [];
+  const html = come.map(([l, when], i) => `<b>${i ? '' : 'Team '}${l}</b> ${i ? when : `${when} players`}`).join(', ');
+  let li = $('#team-list > .team-come');
+  if (!html) return li?.remove();
+  if (!li) placeRow($('#team-list'), (li = Object.assign(document.createElement('li'), { className: 'team-come' })));
+  if (li.innerHTML !== html) li.innerHTML = html;
+}
+/** "2", "1–3", "2+": what it can be; "any" when there's nothing to go by. */
+function rangeText(numbers, most) {
+  const [low, high] = [Math.min(...numbers), Math.max(...numbers)];
+  return !numbers.length ? 'any' : most === Infinity ? `${low}+` : low === high ? String(low) : `${low}–${high}`;
+}
+/** With how many players there's a team more than this many: "from 6", "with 6" when that's all it's for, or ''. */
+function teamWhen(splits, many, most) {
+  const n = [...splits.keys()].find((x) => Object.keys(splits.get(x) ?? {}).length > many);
+  return !n ? '' : n === most ? `with ${n}` : `from ${n}`;
+}
+/** One number for a team, or one for each number of players: what's there goes along, as the first. */
+function switchSizes() {
+  const cards = teamCards();
+  const first = new Map(cards.map((li) => [li, String(Math.max(formSeats()[0], teamFrom(li)))]));
+  const typed = cards.map((li) => [li, sizesTyped(li)[0]?.[1]]);
+  sizesByCount = !sizesByCount;
+  for (const [li, x] of typed) if (x) li.sizes.set(sizesByCount ? first.get(li) : '', String(x));
+  sizesFollow();
+  (sizeInputs().find((x) => !x.value) ?? sizeInputs()[0]).focus();
+}
+/** As they're saved. */
+const sizeEntries = () =>
+  against() !== 'teams' ? [] : typedSizes().filter((x) => !x.team || nameInRow(rowOf(x.team))).map(({ size, team }) => ({
+    label: 'Players in a team',
+    options: team ? [nameInRow(rowOf(team))] : [],
+    size: byCount(size) ? countsToSave(Object.entries(size).map(([n, x]) => [Number(n), x]), Math.max(formSeats()[0], team ? teamFrom(rowOf(team)) : 2)) : size,
+    ...(team && { of: [OF_TEAMS] }),
+  }));
+function loadSizes(game) {
+  const sizes = sizesOf(game);
+  sizesByCount = sizes.some((x) => byCount(x.size));
+  for (const { size, team } of sizes) {
+    for (const li of teamCards().filter((x) => !team || nameInRow(x) === team)) {
+      for (const [n, x] of byCount(size) ? Object.entries(size) : [[sizesByCount ? Math.max(formSeats()[0], teamFrom(li)) : '', size]]) li.sizes.set(String(n), String(x));
+    }
+  }
+}
+/** What's typed there and can't be, or '': it's for up to 4, and the teams are of 3. By how many play, that's for each of those. */
+function sizesProblem() {
+  const sizes = typedSizes();
+  const splits = formSplits();
+  const [min, most] = formSeats();
+  const say = (n, players) => {
+    const these = sizes.map(({ size, team }) => [numberWith(size, n), team && teamTitle(rowOf(team))]).filter(([x]) => x);
+    return `${teamsAlike() ? `Teams of ${these[0][0]} don’t` : `${joinNames(these.map(([x, team]) => `${team} with ${x}`))} ${these.length > 1 ? 'don’t' : 'doesn’t'}`} fit with ${players} players.`;
+  };
+  if (sizesByCount) {
+    const wrong = [...splits.keys()].find((n) => !splits.get(n) && sizes.some(({ size }) => size[n]));
+    return wrong ? say(wrong, wrong) : '';
+  }
+  return sizes.length && most !== Infinity && splits.size && ![...splits.values()].some(Boolean) ? say(most, Math.max(2, min) === most ? most : `${Math.max(2, min)}–${most}`) : '';
 }
 /** Is there something on it, besides a name? */
 const hasItsOwn = (li) => Boolean(teamGoal(li).value && goalsAsked()) || Boolean(li.querySelector('.exp-list > li[data-row], .panel-lines > *')) || [...li.querySelectorAll('.list-new')].some((x) => x.value.trim());
@@ -6482,6 +6674,7 @@ function cardsFollow() {
     li.querySelector('[data-action="team-add"][data-part="role-list"]').textContent = `+ ${label.trim() ? roleWord() : 'role'}`;
   });
   $('#team-list > .team-new').hidden = cards.length >= TEAMS.length;
+  sizesFollow();
 }
 /** The points it takes this team: in a game on points, so it's that from now on. */
 function askTeamGoal(li) {
@@ -6989,7 +7182,7 @@ function readSetup() {
     said.add(key);
   }
   choices.push(...notAdded);
-  choices.push(...[...typedGoals(), ...teamGoals()].map(goalEntry));
+  choices.push(...[...typedGoals(), ...teamGoals()].map(goalEntry), ...sizeEntries());
   return { choices, renamedLabels, renamedOptions, problem, where, atRow };
 }
 
@@ -7600,6 +7793,7 @@ function fillGameForm(id = null, { kind = 'board', owner = null, suggest = false
     } else if (!team) formGoals.set('', String(points));
     else if (teamCards().some((li) => nameInRow(li) === team)) teamGoal(teamCards().find((li) => nameInRow(li) === team)).value = points;
   }
+  loadSizes(game);
   $('#setup-section').open = false;
   $('#role-label').value = game?.roleLabel ?? '';
   updateRolePlaceholder();
@@ -7688,6 +7882,7 @@ const GAME_VALUES = [
   [['jokers'], 'Jokers', (g) => yesNo(g.jokers)],
   [['coop', 'team_size'], 'Who plays against whom', (g) => (g.coop ? 'Cooperative' : g.team_size ? 'In teams' : 'Everyone for themselves')],
   [['sides'], 'Team names', (g) => g.sides?.join(' vs ')],
+  [['setup'], 'Players in a team', (g) => sizesText(sizesOf(g), seats(g.max_players, g.boxes))],
   [['winner_only', 'scenario_count', 'scenario_label'], 'How it ends', (g) => {
     const chapters = g.scenario_count ? plural(g.scenario_count, (g.scenario_label || 'Scenario').toLowerCase()) : '';
     if (g.coop) return chapters ? `Chapter by chapter: ${chapters}` : 'Won or lost';
@@ -8200,7 +8395,7 @@ function readGameForm() {
     ...(cards && { image: '', imageCredit: '', pictures: undefined, expansions: [], notes: f.notes.value.trim(), color: formColor || undefined }),
     roleLabel: !cards && roles.names.length ? $('#role-label').value.trim() || 'Faction' : '',
     roles: cards ? [] : roles.names,
-    setup: cards ? setup.choices.filter((c) => !byPlayer(c) && (!isRestriction(c) || c.of?.every(Boolean))) : setup.choices,
+    setup: cards ? setup.choices.filter((c) => !byPlayer(c) && (!isRestriction(c) || c.options.every((_, i) => c.of?.[i]))) : setup.choices,
     minPlayers: num(f.minPlayers),
     maxPlayers: num(f.maxPlayers),
     playTime: num(f.playTime),
@@ -8215,7 +8410,7 @@ const teamsProblem = ({ names, duplicate }, without = teamCards().find((li) => !
     : names.length === 1 ? `Who does ${names[0]} play against? Name the other team as well, or leave the names out.`
     : names.some((n) => TEAMS.includes(n)) ? 'Give the teams names longer than one letter.'
     : names.length > TEAMS.length ? 'That’s more than 10 teams.'
-    : '';
+    : sizesProblem();
 async function saveGameForm() {
   if ($('#game-form').dataset.step === 'which') return addNewGame();
   const { fields, cards, expansions, roles, teams, setup } = readGameForm();
@@ -10598,6 +10793,9 @@ document.addEventListener('click', async (e) => {
     case 'team-add':
       openAdd(el.closest('.team-card').querySelector(`[data-part="${el.dataset.part}"] .list-new`));
       break;
+    case 'sizes-by-count':
+      switchSizes();
+      break;
     case 'team-goal':
       askTeamGoal(el.closest('.team-card'));
       break;
@@ -10686,10 +10884,11 @@ $('#game-form').addEventListener('keydown', (e) => {
     e.preventDefault(); // don't submit the game form
     if (e.target.dataset.list === 'expansion') addBox();
     else addFromInput(editorOf(e.target));
-  } else if (e.target.matches('.team-name, .team-goal input, .role-called')) {
+  } else if (e.target.matches('.team-name, .team-size input, .team-goal input, .role-called')) {
     e.preventDefault();
-    const next = e.target.matches('.team-name') && teamCards().find((li) => !nameInRow(li)); // the next one without a name
-    if (next) next.querySelector('.team-name').focus();
+    const names = e.target.matches('.team-name') && teamCards().map((li) => li.querySelector('.team-name'));
+    const next = (names || [...e.target.closest('.team-card').querySelectorAll('.team-size input')].filter((x) => e.target.dataset.size && Number(x.dataset.size) > Number(e.target.dataset.size))).find((x) => !x.value.trim());
+    if (next) next.focus(); // the next one without a name, or the next number of players
     else e.target.blur();
   } else if (e.target.matches('.setup-label')) {
     e.preventDefault();

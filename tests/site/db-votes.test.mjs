@@ -249,6 +249,8 @@ test('a change is shown like a diff: only what comes and goes, under what it’s
     { label: 'Requires', options: ['North', 'Ant'], needs: true, of: ['Siege', ''] },
   ];
   assert.deepEqual(await shown({ setup: now.setup }), [['Restrictions', '+ North requires Ant']]);
+  const sizes = { label: 'Players in a team', options: ['Queens'], size: { 2: 1, 3: 2 }, of: ['Teams'] };
+  assert.deepEqual(await shown({ setup: [...now.setup, sizes] }), [['Players in a team', '+ Queens: 1 with 2 players, 2 with 3'], ['Restrictions', '+ North requires Ant']]);
   // Names come and go with the expansion they're with; a list with another name is still that list; how many someone picks.
   assert.deepEqual(
     await shown({

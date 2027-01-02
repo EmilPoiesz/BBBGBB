@@ -209,6 +209,140 @@ test('in teams: you say how many when you record it, as many as last time for a 
   assert.deepEqual(page.errors, []);
 });
 
+test('how many are in a team, all alike: a number on one is on all, and says how many teams there are; recording fills them, and asks when it doesn’t come out', async () => {
+  await db.query(`update public.games set min_players = 4, max_players = 6, scores_points = null where id = 'g-wing'`);
+  const page = await as(ada, '?db=test#home');
+  const size = (i, n = '') => teamCard(page, i).locator(`.team-size [data-size="${n}"]`);
+  const come = async () => (await settled(page), (await page.locator('.team-come').allInnerTexts()).join());
+  const entrySaved = async () => (await db.query(`select sides, setup from public.games where id = 'g-wing'`)).rows[0];
+  await rules(page, 'Wingspan', async (r) => {
+    await answer(page, 'In teams');
+    assert.deepEqual([await size(0).getAttribute('placeholder'), await r.locator('.size-more').first().isVisible()], ['any', false]);
+    await size(1).fill('2');
+    assert.deepEqual([await come(), await size(0).inputValue()], ['Team C with 6 players', '2'], 'the same for all');
+    await r.locator('[name="maxPlayers"]').fill('10');
+    assert.equal(await come(), 'Team C from 6 players, D from 8, E with 10');
+    await r.locator('[name="maxPlayers"]').fill('');
+    assert.equal(await come(), 'Team C from 6 players');
+    await r.locator('[name="maxPlayers"]').fill('6');
+    await size(0).fill('4');
+    await page.click('#game-save');
+    assert.equal(await page.locator('#game-error').textContent(), 'Teams of 4 don’t fit with 4–6 players.');
+    await size(0).fill('2');
+    // The third one, to do something with: it's alike too, and then it doesn't come by itself.
+    await page.click('[data-action="team-new"]');
+    assert.deepEqual([await come(), await size(2).inputValue(), await teamCard(page, 2).locator('.team-size').getAttribute('data-when')], ['', '2', 'with 6 players']);
+    await teamCard(page, 2).locator('.icon-btn').first().click();
+    assert.equal(await come(), 'Team C with 6 players');
+    assert.equal(await overflow(page), 0);
+  });
+  assert.deepEqual(await entrySaved(), { sides: null, setup: [{ label: 'Players in a team', options: [], size: 2 }] });
+  assert.match(await page.locator('.lib-card[data-accent="g-wing"] .chips').first().innerText(), /Teams of 2/);
+  // Recording: pairs. Once a team is full the others are in the one that's left.
+  await record(page, 'Wingspan', ['Ben', 'Cleo', 'Dev']);
+  const teams = () => page.locator('#place-grid .place-row').evaluateAll((rows) => rows.map((el) => el.querySelector('.team-opt input:checked')?.value ?? '-').join(''));
+  const letters = () => row(page, 'Ada').locator('label.place-opt').allInnerTexts();
+  const split = () => page.locator('#team-split').innerText();
+  const asked = () => page.locator('#team-count input').count();
+  assert.deepEqual([await letters(), await asked(), await split()], [['A', 'B'], 0, 'Teams of 2. Not this time?']);
+  await tapPlace(page, 'Ada', 'A');
+  assert.equal(await teams(), 'A---');
+  await tapPlace(page, 'Cleo', 'A');
+  assert.equal(await teams(), 'ABAB');
+  await tapPlace(page, 'Ben', 'A');
+  assert.equal(await teams(), 'BAAB', 'it’s full: who was in it first goes where Ben was');
+  // Two more: another team, and as they're all of two nobody has to change.
+  await addPlayer(page, 'Eli', 'Fay');
+  assert.deepEqual([await letters(), await teams()], [['A', 'B', 'C'], 'BAABCC']);
+  await page.locator('.team-row[data-team="C"] label.place-opt').first().click();
+  // With five it doesn't come out: as if it didn't say.
+  await takeOut(page, 'Fay');
+  assert.deepEqual([await asked(), await split(), await teams()], [3, '', 'BAAB-']);
+  await addPlayer(page, 'Fay');
+  await takeOut(page, 'Eli', 'Fay');
+  // Another time it's one against three.
+  await page.click('[data-action="any-split"]');
+  assert.deepEqual([await asked(), await split(), await teams()], [2, '', 'BAAB']);
+  await tapPlace(page, 'Ada', 'A');
+  assert.equal(await teams(), 'AAAB');
+  await page.locator('.team-row[data-team="B"] label.place-opt').click();
+  assert.equal(await overflow(page), 0);
+  await save(page);
+  assert.deepEqual((await latest()).results, { Ada: [2, null, 'A'], Ben: [2, null, 'A'], Cleo: [2, null, 'A'], Dev: [1, null, 'B'] });
+  // And what's recorded opens as it was.
+  await go(page, '#mygames');
+  const played = page.locator('.pf-game', { hasText: 'Wingspan' }).first();
+  await played.locator('summary').first().click();
+  await played.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  assert.deepEqual([[...(await teams())].sort().join(''), await split()], ['AAAB', '']);
+  assert.deepEqual(page.errors, []);
+});
+
+test('how many are in a team, by name and by how many play: what one doesn’t say is for the others, and recording goes by it', async () => {
+  await db.query(`update public.games set min_players = 2, max_players = 4, scores_points = null where id = 'g-wing'`);
+  const page = await as(ada, '?db=test#home');
+  /** A card's boxes: what's typed, and in brackets what's in grey. */
+  const sizes = async () => {
+    await settled(page);
+    return page.locator('.team-size').evaluateAll((all) => all.map((el) => [...el.querySelectorAll('input')].map((x) => x.value || `(${x.placeholder})`).join(' ')));
+  };
+  const size = (i, n = '') => teamCard(page, i).locator(`.team-size [data-size="${n}"]`);
+  const problem = async () => (await page.click('#game-save'), page.locator('#game-error').textContent());
+  const wing = async () => (await db.query(`select setup from public.games where id = 'g-wing'`)).rows[0].setup;
+  const players = (team, size) => ({ label: 'Players in a team', options: [team], size, of: ['Teams'] });
+  await rules(page, 'Wingspan', async (r) => {
+    await answer(page, 'In teams');
+    await nameTeams(page, 'Free Peoples', 'Shadow');
+    await size(0).fill('5');
+    assert.equal(await problem(), 'Free Peoples with 5 doesn’t fit with 2–4 players.');
+    await size(0).fill('1');
+    assert.deepEqual(await sizes(), ['1', '(1–3)']);
+    await teamCard(page, 0).locator('[data-action="sizes-by-count"]').click();
+    assert.deepEqual([await sizes(), await page.evaluate(() => document.activeElement.ariaLabel)], [['1 (1) (1)', '(1) (2) (3)'], 'Players in Free Peoples with 3']);
+    await page.keyboard.press('Enter'); // on to the next
+    await page.keyboard.type('2');
+    assert.deepEqual(await sizes(), ['1 (1) 2', '(1) (2) (2)']);
+    await size(1, 3).fill('3');
+    assert.equal(await problem(), 'Free Peoples with 1 & Shadow with 3 don’t fit with 3 players.');
+    await size(1, 3).fill('');
+    assert.equal(await overflow(page), 0);
+  });
+  assert.deepEqual(await wing(), [players('Free Peoples', { 2: 1, 4: 2 })]);
+  const first = await wing();
+  await rules(page, 'Wingspan', async () => assert.deepEqual(await sizes(), ['1 (1) 2', '(1) (2) (2)']));
+  assert.deepEqual(await wing(), first, 'looked at: the same');
+  // With three: one against two, and it says so.
+  await record(page, 'Wingspan', ['Ben', 'Cleo']);
+  const teams = () => page.locator('#place-grid .place-row').evaluateAll((rows) => rows.map((el) => el.querySelector('.team-opt input:checked')?.value[0] ?? '-').join(''));
+  const split = () => page.locator('#team-split').innerText();
+  assert.equal(await split(), '1 in Free Peoples, 2 in Shadow. Not this time?');
+  await tapPlace(page, 'Ada', 'Free Peoples');
+  assert.equal(await teams(), 'FSS');
+  await tapPlace(page, 'Ben', 'Free Peoples');
+  assert.equal(await teams(), 'SFS');
+  await addPlayer(page, 'Dev');
+  assert.deepEqual([await teams(), await split()], ['SFSF', '2 in Free Peoples, 2 in Shadow. Not this time?']);
+  await takeOut(page, 'Cleo', 'Dev');
+  assert.deepEqual([await teams(), await split()], ['SF', ''], 'nothing left to say');
+  await page.locator('.team-row[data-team="Shadow"] label.place-opt').click();
+  await save(page);
+  assert.deepEqual((await latest()).results, { Ada: [1, null, 'Shadow'], Ben: [2, null, 'Free Peoples'] });
+  // The same however many play; a third team, from 4 players; another name; and none of it when it isn't in teams.
+  await rules(page, 'Wingspan', async () => {
+    await teamCard(page, 0).locator('[data-action="sizes-by-count"]').click();
+    await nameTeams(page, 'The Free Peoples', 'Shadow', 'Ringbearers');
+    await size(2).fill('1');
+    await teamCard(page, 2).locator('.team-adds [data-action="row-restriction"]').click();
+    await page.keyboard.type('4');
+    assert.deepEqual(await sizes(), ['1', '(1–2)', '1']);
+  });
+  assert.deepEqual((await wing()).filter((c) => c.size), [players('The Free Peoples', 1), players('Ringbearers', 1)]);
+  await rules(page, 'Wingspan', () => answer(page, 'Everyone for themselves'));
+  assert.deepEqual(await wing(), []);
+  assert.deepEqual(page.errors, []);
+});
+
 test('a recorded team game shows its teams: who against whom, and opened a block per team with its players together', async () => {
   await db.query(`update public.games set sides = '{Mr. X,Detectives}', can_lose = true where id = 'g-wing'`);
   const play = async (id, game, date, lost, results) => {
