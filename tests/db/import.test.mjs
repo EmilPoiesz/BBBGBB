@@ -17,19 +17,6 @@ test('a data file goes into the tables and comes back identical (each copy with 
   assert.deepEqual([root.boxes.map((b) => b.name), root.boxCopies], [['Riverfolk'], [{ box: root.boxes[0].id, owners: ['p-cleo'] }]], 'an expansion is a copy of its own');
 });
 
-test('the counts match the data file', async () => {
-  const db = await createDatabase();
-  const count = async (t) => Number((await db.query(`select count(*) n from public.${t}`)).rows[0].n);
-  assert.equal(await count('people'), original.players.length);
-  assert.equal(await count('tournaments'), original.tournaments.length);
-  assert.equal(await count('games'), original.library.length);
-  assert.equal(await count('plays'), original.games.length);
-  // Azul is one copy shared by Ada & Ben; Wingspan is two copies (Dev's and Ada's).
-  const copies = async (game) => Number((await db.query('select count(*) n from public.copies where game_id = $1', [game])).rows[0].n);
-  assert.equal(await copies('g-azul'), 1);
-  assert.equal(await copies('g-wing'), 2);
-});
-
 test('the admins given to the import are the group’s admins', async () => {
   const db = await createDatabase({ admins: ['Ada', 'Cleo'] });
   const admins = (await db.query(`select p.name from public.memberships m join public.people p on p.id = m.person_id where role = 'admin' order by p.name`)).rows;

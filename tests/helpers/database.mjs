@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kept } from './cache.mjs';
 
 export const REPO = fileURLToPath(new URL('../..', import.meta.url));
 export const FIXTURE = join(REPO, 'tests/fixtures/sample.json');
@@ -37,22 +38,30 @@ export function importSql(dataFile = FIXTURE, { group = 'BBBGBB', admins = ['Ada
 
 /**
  * A database with the schema and (unless data is null) the test data. The first one of each kind is built from the
- * migrations and the import, then kept as a snapshot: every later one is a copy of it (several times quicker).
+ * migrations and the import, then kept as a snapshot: every later one is a copy of it (several times quicker), also in
+ * the other files and the next runs, until the SQL, the data or the import changes (see cache.mjs).
  */
 const snapshots = new Map();
+const IMPORT = ['tools/import-sql.mjs', 'js/dbshape.js', 'js/store.js'];
+const read = (path) => readFileSync(path, 'utf8');
 export async function createDatabase({ data = FIXTURE, group = 'BBBGBB', admins = ['Ada'], migrations = MIGRATIONS } = {}) {
   const key = JSON.stringify([data, group, admins, migrations]);
   if (!snapshots.has(key)) {
     snapshots.set(
       key,
       (async () => {
-        const pg = new PGlite();
-        await pg.exec(SUPABASE);
-        for (const file of migrations) await pg.exec(readFileSync(join(REPO, 'supabase/migrations', file), 'utf8'));
-        if (data) await pg.exec(importSql(data, { group, admins }));
-        const snapshot = await pg.dumpDataDir('none');
-        await pg.close();
-        return snapshot;
+        const scripts = migrations.map((file) => read(join(REPO, 'supabase/migrations', file)));
+        const from = [SUPABASE, scripts, data && [read(data), group, admins, IMPORT.map((file) => read(join(REPO, file)))], read(join(REPO, 'tests/package.json'))];
+        const snapshot = await kept(key, from, async () => {
+          const pg = new PGlite();
+          await pg.exec(SUPABASE);
+          for (const sql of scripts) await pg.exec(sql);
+          if (data) await pg.exec(importSql(data, { group, admins }));
+          const dump = await pg.dumpDataDir('none');
+          await pg.close();
+          return dump.arrayBuffer();
+        });
+        return new Blob([snapshot]);
       })()
     );
   }

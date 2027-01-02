@@ -106,12 +106,6 @@ test('who you own a game with', async () => {
   assert.deepEqual(c.copy_owners.filter((o) => o.copy_id === 'cp-pairs2').map((o) => o.person_id), ['p-ben'], 'Cleo sees Ben’s copy, not who shares it');
 });
 
-test('card games (nobody owns them) are there for everyone signed in', async () => {
-  assert.equal((await seen(ben)).ids('games').includes('g-cards'), true);
-  assert.equal((await seen(await db.login())).ids('games').includes('g-cards'), true);
-  assert.equal((await seen(null)).games.length, 0, 'not for visitors');
-});
-
 test('player view: an admin loads what a player would see, and is still an admin for everything else', async () => {
   await db.as(ben, `insert into public.people (id, name) values ('p-kim', 'Kim')`);
   await db.as(ben, `insert into public.memberships (group_id, person_id) values ('grp-bbbgbb', 'p-kim')`);

@@ -1,11 +1,13 @@
 // The site in a real browser (Playwright, phone-sized), served from this repo by a small local web server.
 // In database mode (?db=test) the test project's API is answered by a local database (helpers/database.mjs), so the
-// real SQL and rules run without touching Supabase; the live-update connection is intercepted and goes nowhere.
+// real SQL and rules run without touching Supabase; the live-update connection is intercepted and goes nowhere. The
+// fonts are the real ones, for how things fit, from a copy that's kept (helpers/cache.mjs).
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
 import { REPO } from './database.mjs';
+import { kept } from './cache.mjs';
 import { SUPABASE } from '../../js/config.js';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -42,6 +44,27 @@ const loginOf = (authorization = '') => {
   }
 };
 
+/** The site's fonts, from Google's servers the first time. Without internet: the computer's own, like the site does. */
+const FONTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+const fonts = new Map();
+async function routeFonts(context) {
+  await context.route((url) => FONTS.includes(url.host), async (route) => {
+    const url = route.request().url();
+    if (!fonts.has(url)) fonts.set(url, kept(url, [url], async () => {
+      const answer = await route.fetch();
+      if (!answer.ok()) throw new Error(`${answer.status()} ${url}`);
+      return answer.body();
+    }));
+    try {
+      const body = await fonts.get(url);
+      await route.fulfill({ body, contentType: url.includes('/css') ? 'text/css' : 'font/woff2', headers: { 'Access-Control-Allow-Origin': '*' } });
+    } catch {
+      fonts.delete(url);
+      await route.abort().catch(() => {});
+    }
+  });
+}
+
 /** Answer the test project's API from the local database: every rpc (load_all, apply_changes, invites…), sign-out,
  * which sign-ins are on (google: Google too), and the start of a Google sign-in (a stand-in page). */
 async function routeSupabase(context, db, { google = false } = {}) {
@@ -77,6 +100,7 @@ async function routeSupabase(context, db, { google = false } = {}) {
  */
 export async function openPage(browser, site, { db, login, google, path = '?db=test#home', viewport = { width: 345, height: 700 } } = {}) {
   const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true });
+  await routeFonts(context);
   if (db) await routeSupabase(context, db, { google });
   if (login) {
     const session = { access_token: token(login.id, login.email), token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: 'r',
@@ -90,6 +114,9 @@ export async function openPage(browser, site, { db, login, google, path = '?db=t
     }, session);
   }
   const page = await context.newPage();
+  page.busy = 0; // what's being asked now (settled)
+  page.on('request', () => page.busy++);
+  for (const done of ['requestfinished', 'requestfailed']) page.on(done, () => page.busy--);
   page.errors = [];
   page.dialogs = [];
   page.answer = true;
@@ -99,6 +126,11 @@ export async function openPage(browser, site, { db, login, google, path = '?db=t
     page.dialogs.push(d.message());
     page.answer ? d.accept(typeof page.answer === 'string' ? page.answer : undefined) : d.dismiss();
   });
+  const reload = page.reload.bind(page);
+  page.reload = async (options) => {
+    await reload(options);
+    if (!options) await settled(page); // (options: a test that looks at it while it loads)
+  };
   await page.goto(site + path);
   await page.waitForSelector('.view-head, .board-section, .empty, .claim');
   return page;
@@ -116,6 +148,14 @@ export async function go(page, hash) {
       }),
     hash
   );
+}
+
+/** Until what was just done is saved and drawn: nothing is being asked of the database, and hasn't been for a moment. */
+export async function settled(page) {
+  for (let quiet = 0, n = 0; quiet < 3 && n < 250; n++) {
+    await page.waitForTimeout(20);
+    quiet = page.busy > 0 ? 0 : quiet + 1;
+  }
 }
 
 /** Wider than the phone screen? */
@@ -235,7 +275,7 @@ export async function countFor(page, tournament) {
   if ((await line.getAttribute('open')) === null) await line.locator('summary').click();
   while (await page.locator('[data-role="tournament"]:checked').count()) {
     await page.locator('[data-role="tournament"]:checked').first().click();
-    await page.waitForTimeout(100);
+    await settled(page);
   }
   if (tournament) await page.locator('#tournament-picker label.owner-opt', { hasText: tournament }).locator('input').click();
   await line.locator('summary').click();
@@ -266,12 +306,12 @@ export async function recordGame(page, { tournament, game, places, others = [] }
   const asked = page.dialogs.length;
   await page.click('#record-form button[type=submit]');
   // Saved (the page moves on), refused (an error), or a question answered no: then it's done.
-  for (const t0 = Date.now(); Date.now() - t0 < 5000; await page.waitForTimeout(50)) {
+  for (const t0 = Date.now(); Date.now() - t0 < 5000; await page.waitForTimeout(20)) {
     if (!new URL(page.url()).hash.startsWith('#record')) break;
     if (await page.locator('#toast.show.error').count()) break;
     if (page.dialogs.length > asked && !page.answer) break;
   }
-  await page.waitForTimeout(50);
+  await settled(page);
 }
 
 /** Your friends' names (sorted): the ones who joined, on your page, and the ones who haven't, on Not joined yet. Ends

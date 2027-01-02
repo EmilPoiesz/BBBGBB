@@ -4,9 +4,9 @@
   "type": "module",
   "description": "Tests for BBBGBB. See tests/README.md.",
   "scripts": {
-    "test": "node --test --test-force-exit db/ site/",
+    "test": "node --test --test-force-exit --test-concurrency=8 db/ site/",
     "test:db": "node --test --test-force-exit db/",
-    "test:site": "node --test --test-force-exit site/",
+    "test:site": "node --test --test-force-exit --test-concurrency=8 site/",
     "test:live": "node --test --test-force-exit --test-concurrency=1 live/",
     "setup": "npm install && npx playwright install chromium"
   },

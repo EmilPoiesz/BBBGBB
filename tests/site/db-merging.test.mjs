@@ -1,8 +1,8 @@
 // The site on the shared database (?db=test), answered by a local database. Merging players: the same person added twice, merged from your page, a player’s page, or an invite.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { db, ada, ben, as, addPlayer, recordRows } from '../helpers/site-db.mjs';
+import { go, overflow, toast, settled } from '../helpers/site.mjs';
 
 test('merging: Ben and Cleo each added Xavier; after a game all three, Ben’s page says so, and he merges them', async () => {
   const cleo = await db.login('cleo@example.test');
@@ -29,7 +29,7 @@ test('merging: Ben and Cleo each added Xavier; after a game all three, Ben’s p
   assert.equal(await overflow(page), 0);
   await page.click('#merge-form button[type="submit"]');
   await page.waitForSelector('#merge-dialog', { state: 'hidden' });
-  await page.waitForTimeout(300);
+  await settled(page);
   assert.match(page.dialogs.at(-1), /Merge Xavier into Xavier\? This can’t be undone here\./);
   assert.match(await toast(page), /Merged: Xavier now has 2 games\./);
   assert.equal(await page.locator('.pf-dupe').count(), 0, 'one Xavier now');
@@ -84,7 +84,7 @@ test('the same name twice: asked first, told apart, and merged from your page wh
   for (let i = 0; i < 2; i++) {
     await page.fill('#add-player-name', 'Gus');
     await page.press('#add-player-name', 'Enter');
-    await page.waitForTimeout(600);
+    await settled(page);
   }
   assert.match(page.dialogs.at(-1), /There’s already a player called Gus\. Add Gus anyway, as someone else with the same name\?/);
   const guses = page.locator('.who-opt', { hasText: 'Gus' });
@@ -97,7 +97,7 @@ test('the same name twice: asked first, told apart, and merged from your page wh
   await page.waitForSelector('#merge-dialog[open]');
   await page.click('#merge-form button[type="submit"]');
   await page.waitForSelector('#merge-dialog', { state: 'hidden' });
-  await page.waitForTimeout(300);
+  await settled(page);
   assert.match(await toast(page), /Merged: Gus now has 0 games\./);
   assert.equal(Number((await db.query(`select count(*) n from public.people where name = 'Gus'`)).rows[0].n), 1);
   assert.equal(await page.locator('.pf-dupe').count(), 0);

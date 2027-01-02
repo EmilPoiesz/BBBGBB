@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { boxesThere, fillNew, gamePage, go, openCopy, overflow, playing, saveCopy, setupSaid, toast, toList, wonOn } from '../helpers/site.mjs';
+import { boxesThere, fillNew, gamePage, go, openCopy, overflow, playing, saveCopy, settled, setupSaid, toast, toList, wonOn } from '../helpers/site.mjs';
 
 // Zoe joined on her own, is friends with Ben, and added Hive. Ben has it too, a box of his own.
 let zoe, z;
@@ -32,7 +32,7 @@ const edit = async (page, name = 'Hive') => {
 const saveDialog = async (page) => {
   await page.click('#game-save');
   await page.waitForSelector('#game-page', { state: 'hidden' });
-  await page.waitForTimeout(200);
+  await settled(page);
 };
 /** What the form starts with: its page's title, and everything showing down to the name's label. */
 const topOf = (page) =>
@@ -77,7 +77,7 @@ test('your copy: its notes, expansions and colour are yours, and nobody else’s
   // Taking it off your library says what goes with it.
   await openCopy(page, 'g-hive');
   await page.click('#copy-remove');
-  await page.waitForTimeout(400);
+  await settled(page);
   assert.equal(page.dialogs.at(-1), 'Remove Hive and Mosquito from your library? Your notes for them go too.');
   assert.deepEqual([await overflow(page), await overflow(hers), ...page.errors, ...hers.errors], [0, 0]);
 });
@@ -101,7 +101,7 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   await page.fill('#game-form [name="maxPlayers"]', '4');
   await page.click('#roles-section summary');
   await fillNew(page.locator('#role-new'), 'Spider');
-  await page.waitForTimeout(50);
+  await settled(page);
   assert.equal(await text(page.locator('#vote-note')), 'Goes to a vote: Max players 2 → 4 Player roles + Spider');
   await page.fill('#game-form [name="changeNote"]', 'It says so on the box');
   await saveDialog(page);
@@ -114,7 +114,7 @@ test('what the game is: what’s missing is saved, the rest goes to a vote; yes 
   // The same again: the dialog stays open and says why not.
   await page.fill('#game-form [name="maxPlayers"]', '5');
   await page.click('#game-save');
-  await page.waitForTimeout(300);
+  await settled(page);
   assert.equal(await toast(page), 'That’s being voted on already. Wait for the answers first.');
   assert.equal(await page.locator('#game-page').isVisible(), true);
   await page.click('#game-page [data-action="close-form"]');
@@ -295,20 +295,6 @@ test('a change is shown like a diff: only what comes and goes, under what it’s
   assert.deepEqual(page.errors, []);
 });
 
-test('only yours: no votes, you just change it', async () => {
-  await db.value(zoe.id, `select public.leave_copy('g-hive')`);
-  const page = await as(ben, '?db=test#mylibrary');
-  await card(page);
-  await edit(page);
-  await page.fill('#game-form [name="maxPlayers"]', '4');
-  await page.waitForTimeout(50);
-  assert.equal(await page.locator('#vote-note').isVisible(), false);
-  await saveDialog(page);
-  assert.equal(await toast(page), 'Hive updated.');
-  assert.equal((await hive()).max_players, 4);
-  assert.deepEqual([await overflow(page), ...page.errors], [0]);
-});
-
 test('a friend’s game you don’t have: suggest changes to what it is, not to their copy; one you have too, you edit', async () => {
   const page = await as(zoe, '?db=test#library/p-ben');
   await card(page, 'Pairs Game');
@@ -361,7 +347,7 @@ test('card games: you know them, and play them your way: no votes, and nobody el
   await page.fill('#game-form [name="decks"]', '2');
   await wonOn(page, 'Fewest points');
   await page.click('#color-options label[title="#1f9e89"]');
-  await page.waitForTimeout(50);
+  await settled(page);
   assert.equal(await text(page.locator('#vote-note')), 'Your own version: the others keep theirs.');
   assert.equal(await page.locator('#vote-why').isVisible(), false, 'nothing to vote on');
   await saveDialog(page);
@@ -467,8 +453,12 @@ test('renaming a role renames it in the recorded games that are yours to change;
   await edit(page);
   await page.click('#roles-section summary');
   await page.locator('#role-list input').nth(1).fill('Soldier Ant');
+  await page.fill('#game-form [name="maxPlayers"]', '4');
+  await settled(page);
+  assert.equal(await page.locator('#vote-note').isVisible(), false, 'nobody else has it: nothing to vote on');
   await saveDialog(page);
   assert.equal(await toast(page), 'Hive updated.');
+  assert.equal((await hive()).max_players, 4);
   assert.deepEqual((await hive()).roles, ['Queen', 'Soldier Ant']);
   const roles = (await db.query(`select play_id, role from public.results where play_id in ('r-zoes', 'r-bens') and person_id = $1 order by 1`, [z])).rows.map((r) => r.role);
   assert.deepEqual(roles, ['Ant', 'Soldier Ant'], 'Ben’s recorded game is his');

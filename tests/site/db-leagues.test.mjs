@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { db, ada, ben, as } from '../helpers/site-db.mjs';
-import { go, overflow, recordGame } from '../helpers/site.mjs';
+import { go, overflow, recordGame, settled } from '../helpers/site.mjs';
 
 const texts = async (locator) => (await locator.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 
@@ -14,7 +14,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   await page.click('.new-tourney label:has-text("League")');
   for (const id of ['p-ada', 'p-ben', 'p-cleo']) await page.check(`[data-role="new-player"][value="${id}"]`);
   await page.click('#new-tournament-form button.primary');
-  await page.waitForTimeout(500); // started: its page
+  await settled(page); // started: its page
   const league = decodeURIComponent((await page.evaluate(() => location.hash)).replace('#tournament/', ''));
   assert.match(league, /^l-/);
   assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Thursdays');
@@ -32,7 +32,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
 
   // End it: the season's own page, with its champion first and who won each game.
   await page.click('.finish-row button');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.match(page.dialogs.at(-1), /^End Season 1 of Thursdays\? Ben is the champion after 2 games\. The league’s next game starts Season 2\.$/);
   const season1 = decodeURIComponent((await page.evaluate(() => location.hash)).replace('#tournament/', ''));
   assert.notEqual(season1, league);
@@ -46,7 +46,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
 
   // The league: Season 2 running, Season 1 under Past seasons, Ben's title and the standings over both.
   await page.click('.back-link');
-  await page.waitForTimeout(300);
+  await settled(page);
   assert.equal(await page.locator('.lg-season').textContent(), 'Season 2');
   assert.match(await page.locator('.board-empty').textContent(), /No games yet/);
   const [row] = await texts(page.locator('.lg-seasons .pf-row'));
@@ -60,7 +60,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   // Season 2: Cleo wins. Ended, its page says how each did against Season 1.
   await recordGame(page, { tournament: 'Thursdays', game: 'Azul', places: { Cleo: 1, Ada: 2, Ben: 3 } });
   await page.click('.finish-row button');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Season 2');
   const cleo = page.locator('.standings:not(.champs) tbody tr', { hasText: 'Cleo' });
   assert.equal(await cleo.locator('.move').textContent(), '▲2', '3rd in Season 1, 1st now');
@@ -70,7 +70,7 @@ test('a league: its season’s games, ending it crowns the champion, and the nex
   // Ended too soon: Season 3 has no games, so Season 2 can be reopened, and Season 3 goes.
   assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Reopen Season 2', 'Delete Season 2']);
   await page.click('[data-action="reopen-tournament"]');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.match(page.dialogs.at(-1), /^Reopen Season 2\? Season 3 has no games yet, so it goes, and new games count for Season 2 again\.$/);
   assert.equal(await page.evaluate(() => location.hash), `#tournament/${league}`);
   assert.equal(await page.locator('.lg-season').textContent(), 'Season 2');
@@ -97,7 +97,7 @@ test('a league’s players see it; only whoever started it, or an admin, ends a 
   assert.equal(await theirs.locator('[data-action="record-for-tournament"]').count(), 1, 'he records games for it');
   // An old link to its running season opens the league.
   await go(theirs, '#tournament/s-season-s1');
-  await theirs.waitForTimeout(200);
+  await settled(theirs);
   assert.equal((await theirs.locator('h1:visible').textContent()).trim(), 'Season');
   assert.deepEqual([...mine.errors, ...theirs.errors], []);
 });
@@ -113,17 +113,17 @@ test('a league lists only its players; whoever started it (or an admin) adds, ta
   await page.click('[data-action="players-add-open"]');
   assert.deepEqual(await texts(page.locator('.tp-add-opt')), ['E Eli +', 'F Fay +']);
   await page.click('.tp-add-opt:has-text("Eli")');
-  await page.waitForTimeout(400);
+  await settled(page);
   assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli']);
   assert.equal(Number((await db.query(`select count(*) n from public.roster where tournament_id = 's-season' and person_id = 'p-eli'`)).rows[0].n), 1);
   await page.fill('#tp-new-player', 'Gus');
   await page.press('#tp-new-player', 'Enter');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli', 'Gus'], 'someone new, in the league in the same save');
   assert.match((await db.query('select summary from public.changes order by id desc limit 1')).rows[0].summary, /^Add player Gus to Season$/);
   // × takes someone out (asked first).
   await page.click('.tp-player:has-text("Gus") .chip-x');
-  await page.waitForTimeout(400);
+  await settled(page);
   assert.equal(page.dialogs.at(-1), 'Take Gus out of Season?');
   assert.deepEqual(await players(), ['Ada', 'Ben', 'Cleo', 'Dev', 'Eli']);
   assert.equal(await overflow(page), 0);
@@ -132,18 +132,18 @@ test('a league lists only its players; whoever started it (or an admin) adds, ta
   await page.click('h1 [data-action="rename-tournament"]');
   await page.fill('#tp-rename input', 'Weekend');
   await page.click('#tp-rename button.primary');
-  await page.waitForTimeout(300);
+  await settled(page);
   assert.match(await page.locator('#toast').textContent(), /There’s already one called Weekend\./);
   assert.equal(await page.locator('#tp-rename').count(), 1, 'still open, to fix it');
   await page.fill('#tp-rename input', 'Thursdays');
   await page.click('#tp-rename button.primary');
-  await page.waitForTimeout(400);
+  await settled(page);
   assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Thursdays');
   assert.equal((await db.query(`select name from public.tournaments where id = 's-season'`)).rows[0].name, 'Thursdays');
   await page.click('h1 [data-action="rename-tournament"]');
   await page.fill('#tp-rename input', 'Something else');
   await page.press('#tp-rename input', 'Escape');
-  await page.waitForTimeout(200);
+  await settled(page);
   assert.equal((await page.locator('h1:visible').textContent()).trim(), 'Thursdays');
   assert.equal(await page.locator('.tp-manage input').count(), 0, 'no name box at the bottom any more');
 
@@ -180,13 +180,13 @@ test('whoever started a league deletes its games, a season (the next ones move u
   assert.equal(await card(2).locator('[data-action="delete-result"]').count(), 0, 'it also counts for Weekend');
   await card(3).locator(':scope > details > summary').click();
   await card(3).locator('[data-action="delete-result"]').click();
-  await page.waitForTimeout(400);
+  await settled(page);
   assert.deepEqual(await plays(), ['r-s1a', 'r-s1b', 'r-s2a']);
 
   // Delete Season 1: its own game goes, the Weekend one stays there, and Season 2 becomes Season 1.
   assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['Delete Season 1']);
   await page.click('.tp-manage button');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.equal(
     page.dialogs.at(-1),
     'Delete Season 1 of Ben’s league?\n\n1 game that counts only for Season 1 will be deleted. 1 game that also counts for something else will stay there. The seasons after it move up a number.'
@@ -201,7 +201,7 @@ test('whoever started a league deletes its games, a season (the next ones move u
   // The running season can go too: the league goes on with a new, empty one.
   assert.deepEqual(await page.locator('.tp-manage button').allTextContents(), ['End Season 1 & crown the champion', 'Delete Season 1', 'Delete league']);
   await page.click('.tp-manage button:has-text("Delete Season 1")');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.match(page.dialogs.at(-1), /Ben’s league goes on with a new, empty Season 1\.$/);
   assert.deepEqual(await plays(), ['r-s1b']);
   assert.equal(await page.locator('.lg-season').textContent(), 'Season 1');
@@ -209,7 +209,7 @@ test('whoever started a league deletes its games, a season (the next ones move u
 
   // And the league.
   await page.click('.tp-manage button:has-text("Delete league")');
-  await page.waitForTimeout(500);
+  await settled(page);
   assert.equal(page.dialogs.at(-1), 'Delete Ben’s league?');
   assert.equal(await page.evaluate(() => location.hash), '#home');
   assert.equal(Number((await db.query(`select count(*) n from public.tournaments where id like 'l-ben%'`)).rows[0].n), 0);

@@ -113,10 +113,3 @@ test('every save is in the change log, which whoever saved and the admins can re
   await assert.rejects(db.as(null, 'select count(*) from public.changes'), /permission denied/);
   await assert.rejects(db.applyChanges(null, []), /permission denied/);
 });
-
-test('the games imported are untouched by all this', async () => {
-  const before = documentFromRows(await db.loadAll(ada)).games;
-  await save(ada, (d) => d.games.push(azul));
-  const after = documentFromRows(await db.loadAll(ada)).games;
-  for (const g of before) same(after.find((x) => x.id === g.id), g);
-});

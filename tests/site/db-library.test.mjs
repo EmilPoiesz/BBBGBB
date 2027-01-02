@@ -2,6 +2,7 @@
 // each of its games, with the expansions you have and the others there are. (What a game and your copy of it are: db-game-page.test.mjs.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PNG } from '../helpers/expansions.mjs';
 import { db, ada, ben, as, givePictures } from '../helpers/site-db.mjs';
 import { boxesThere, gamePage, go, haveBox, newGame, overflow, toList, toast } from '../helpers/site.mjs';
 
@@ -201,7 +202,7 @@ test('what each adds: the main thing by name and the rest in numbers, all of it 
   ];
   await add('g-far', 'Far Lands', { boxes, expansions: boxes.slice(0, 5).map((b) => b.name) });
   await db.query(`update public.games set role_label = 'Faction', setup = '[{"label":"Map","options":["Plain"]},{"label":"Deck","options":["Basic"]}]' where id = 'g-far'`);
-  await givePictures(ada, 'g-far', { 'name:Wanderers': 'data:image/png;base64,iVBORw0KGgo=' });
+  await givePictures(ada, 'g-far', { 'name:Wanderers': `data:image/png;base64,${PNG.toString('base64')}` });
   const page = await open('?db=test#mylibrary/g-far');
   const says = () => page.locator('.exp-text').evaluateAll((all) => all.map((el) => [...el.children].map((x) => x.textContent)));
   assert.deepEqual(await says(), [

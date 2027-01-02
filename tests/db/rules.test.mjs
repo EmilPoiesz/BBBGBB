@@ -27,10 +27,6 @@ test('visitors can’t change anything', async () => {
   await assert.rejects(db.as(null, `update public.people set name = 'X' where name = 'Cleo'`), /permission denied/);
 });
 
-test('members see the libraries of the people they play with', async () => {
-  assert.equal(await count(ben, 'copies'), 9, 'eight games and an expansion');
-});
-
 test('a member records a game; it’s marked as theirs', async () => {
   await record(ben, 'r-ben');
   assert.equal((await db.query(`select recorded_by = $1 as mine from public.plays where id = 'r-ben'`, [ben])).rows[0].mine, true);

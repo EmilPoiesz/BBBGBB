@@ -20,16 +20,9 @@ test('you heart games; the people you play with see them, nobody else', async ()
   await heart(ada, 'g-azul'); // twice is still once
   assert.deepEqual(favoritesOf(await db.loadAll(ada), 'p-ada'), ['g-wing', 'g-azul']);
   assert.deepEqual(favoritesOf(await db.loadAll(ben), 'p-ada'), ['g-wing', 'g-azul'], 'Ben plays with Ada');
-  assert.deepEqual((await db.loadAll(await db.login())).favorites, [], 'a stranger sees none');
+  for (const nobody of [await db.login(), null]) assert.deepEqual((await db.loadAll(nobody)).favorites, [], 'a stranger and a visitor see none');
   await heart(ada, 'g-wing', false);
   assert.deepEqual(favoritesOf(await db.loadAll(ada), 'p-ada'), ['g-azul']);
-});
-
-test('visitors load nothing, favorites included', async () => {
-  await heart(ada, 'g-azul');
-  const visitor = await db.loadAll(null);
-  assert.deepEqual(visitor.favorites, []);
-  assert.equal(visitor.plays.length, 0);
 });
 
 test('only a signed-in player keeps favorites, and only their own', async () => {

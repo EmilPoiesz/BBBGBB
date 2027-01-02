@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answer, boxesThere, gamePage, go, haveBox, launch, newGame, openCopy, openPage, overflow, recordGame, saveCopy, startServer, toast, toList } from '../helpers/site.mjs';
+import { answer, boxesThere, gamePage, go, haveBox, launch, newGame, openCopy, openPage, overflow, recordGame, saveCopy, settled, startServer, toast, toList } from '../helpers/site.mjs';
 import { FIXTURE } from '../helpers/database.mjs';
 import { computeStandings } from '../../js/scoring.js';
 
@@ -26,6 +26,8 @@ function expected(tournamentId, games = data.games) {
 
 test('every page loads on a phone without errors or sideways scrolling', async () => {
   const page = await open();
+  assert.deepEqual(await page.locator('.tabs .tab').allTextContents(), ['History', 'Tournaments', 'Library', 'Players'], 'no page of your own here');
+  assert.equal(await page.locator('.new-btn').isVisible(), true);
   for (const view of ['#home', '#record', '#history', '#tournaments', '#library', '#tonight', '#players']) {
     await go(page, view);
     assert.equal(await overflow(page), 0, `${view} fits`);
@@ -45,21 +47,6 @@ test('the footer links to the privacy page, which reads on a phone and leads bac
   assert.deepEqual(page.errors, []);
 });
 
-test('local test mode keeps its tabs (no page of your own there), plus + New', async () => {
-  const page = await open();
-  assert.deepEqual(await page.locator('.tabs .tab').allTextContents(), ['History', 'Tournaments', 'Library', 'Players']);
-  assert.equal(await page.locator('.new-btn').isVisible(), true);
-});
-
-test('the leaderboard shows what the scoring rules work out', async () => {
-  const page = await open();
-  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Weekend');
-  assert.deepEqual(await table(page), expected('t-weekend'));
-  await page.selectOption('[data-role="board-filter"]', { label: 'Season · Season 1' });
-  await page.waitForTimeout(200);
-  assert.deepEqual(await table(page), expected('s-season'));
-});
-
 test('“Most played”: only once a game is played twice; up to three games, the most recent first, fewer if they don’t fit, then “and X more”', async () => {
   // Each played once: no Most played yet.
   const once = await open();
@@ -76,7 +63,7 @@ test('“Most played”: only once a game is played twice; up to three games, th
     const tile = page.locator('.stat', { hasText: 'Most played' }).locator('.stat-value');
     assert.match(await page.locator('.stat', { hasText: 'Most played' }).innerText(), /2 times/);
     await page.evaluate(() => document.fonts.ready); // measured with the real font, as people see it
-    await page.waitForTimeout(100);
+    await settled(page);
     const text = await tile.textContent();
     const shown = 5 - Number(/ and (\d) more$/.exec(text)?.[1] ?? 0);
     assert.ok(shown >= 1 && shown <= 3, `${viewport.width}px: “${text}”`);
@@ -87,7 +74,7 @@ test('“Most played”: only once a game is played twice; up to three games, th
     assert.equal(await tile.getAttribute('title'), 'Al Cabohne, Pairs Game, Skibbo, Bomb Busters & Azul');
     // Season: two games (twice each), both shown, no tooltip needed.
     await page.selectOption('[data-role="board-filter"]', { label: 'Season · Season 1' });
-    await page.waitForTimeout(200);
+    await settled(page);
     assert.equal(await tile.textContent(), 'Root & Azul');
     assert.equal(await tile.getAttribute('title'), null);
     assert.equal(await overflow(page), 0);
@@ -95,8 +82,14 @@ test('“Most played”: only once a game is played twice; up to three games, th
   }
 });
 
-test('recording a game updates the leaderboard and History', async () => {
+test('the leaderboard shows what the scoring rules work out, and a game recorded updates it and History', async () => {
   const page = await open();
+  assert.equal(await page.locator('[data-role="board-filter"] option:checked').textContent(), 'Weekend');
+  for (const [season, id] of [['Season · Season 1', 's-season'], ['Weekend', 't-weekend']]) {
+    await page.selectOption('[data-role="board-filter"]', { label: season });
+    await settled(page);
+    assert.deepEqual(await table(page), expected(id));
+  }
   await recordGame(page, { tournament: 'Weekend', game: 'Azul', places: { Cleo: 1, Dev: 2 }, others: ['Ada', 'Ben', 'Eli', 'Fay'] });
   assert.match(await toast(page), /Saved! Cleo wins Azul/);
   const added = { id: 'x', date: '2026-12-31', gameId: 'g-azul', tournaments: ['t-weekend'], results: [{ playerId: 'p-cleo', rank: 1 }, { playerId: 'p-dev', rank: 2 }] };
@@ -163,7 +156,7 @@ test('the library: copies, families and card games', async () => {
   assert.match(await entry('Bohnanza').innerText(), /Bohnanza\s+Ladybohn/);
   assert.equal(await overflow(page), 0);
   await page.locator('input[name="lib-kind"][value="cards"]').check({ force: true });
-  await page.waitForTimeout(200);
+  await settled(page);
   await page.fill('#lib-search', '');
   await page.locator('#lib-search').dispatchEvent('input');
   assert.match(await entry('Amerikaner').innerText(), /2 decks/);
@@ -179,12 +172,12 @@ test('Game night: what fits who’s coming, and Play this', async () => {
   assert.deepEqual((await names()).sort(), ['Pairs Game', 'Skibbo']);
   await page.click('[data-action="tonight-none"]');
   for (const who of ['Ada', 'Ben', 'Cleo']) await page.locator('.tn-who label.owner-opt', { hasText: who }).locator('input').check();
-  await page.waitForTimeout(200);
+  await settled(page);
   assert.deepEqual((await names()).sort(), ['Amerikaner', 'Azul', 'Root', 'Wingspan']);
   const azul = page.locator('.tn-card', { hasText: 'Azul' });
   assert.match(await azul.innerText(), /Brought by\s+Ada & Ben/i);
   await azul.locator('[data-action="play-tonight"]').click();
-  await page.waitForTimeout(300);
+  await settled(page);
   assert.equal(await page.locator('#record-game option:checked').textContent(), 'Azul');
   const playing = await page.locator('#place-grid .place-row .player-cell > span:last-child').allTextContents();
   assert.deepEqual(playing, ['Ada', 'Ben', 'Cleo']);

@@ -2,8 +2,8 @@
 // Player view, and nothing flashing up while the page loads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, ada, ben, server, browser, as, playCount, addPlayer, recordRows } from '../helpers/site-db.mjs';
-import { openPage, go, overflow, toast, recordGame } from '../helpers/site.mjs';
+import { db, ada, ben, server, browser, as } from '../helpers/site-db.mjs';
+import { openPage, go, overflow, toast, settled } from '../helpers/site.mjs';
 
 test('a visitor sees only the sign-in page, whichever page the link is to', async () => {
   const page = await as(null);
@@ -18,17 +18,12 @@ test('a visitor sees only the sign-in page, whichever page the link is to', asyn
   assert.deepEqual(page.errors, []);
 });
 
-test('signing in from a link carries on to the page it was for', async () => {
-  const page = await openPage(browser, server.url, { db, login: ada, path: '?db=test#library/p-cleo' });
-  await page.waitForSelector('.lib-card');
-  assert.equal(await page.locator('h1:visible').textContent(), 'Cleo’s games library');
-});
-
 test('Sign out at the bottom of every page, while signed in', async () => {
   const visitor = await as(null);
   assert.equal(await visitor.locator('#footer-account').isVisible(), false, 'nothing to sign out of');
   const page = await as(ada, '?db=test#library/p-cleo');
   const button = page.locator('.site-footer [data-action="sign-out"]');
+  assert.equal(await page.locator('h1:visible').textContent(), 'Cleo’s games library', 'on the page the link was for');
   assert.equal(await button.isVisible(), true);
   await go(page, '#home');
   assert.equal(await button.isVisible(), true, 'on your page too');
@@ -84,7 +79,7 @@ test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used
 
   const visitor = await as(null, path);
   await visitor.waitForSelector('.claim h1');
-  await visitor.waitForTimeout(300);
+  await settled(visitor);
   assert.equal(await visitor.locator('.claim h1').textContent(), 'Hi Cleo!');
   assert.match(await visitor.locator('.claim').innerText(), /Ada invited you to BBBGBB/);
   assert.equal(await visitor.locator('#email-form').count(), 1, 'asks her to sign in first');
@@ -92,7 +87,7 @@ test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used
   const cleo = await as({ id: await db.login('cleo@example.test'), email: 'cleo@example.test' }, path);
   await cleo.waitForSelector('[data-action="claim-invite"]');
   await cleo.click('[data-action="claim-invite"]');
-  await cleo.waitForTimeout(800);
+  await settled(cleo);
   assert.match(await toast(cleo), /Welcome, Cleo!/);
   await cleo.waitForSelector('.pf-head');
   assert.equal(await cleo.locator('.pf-head h1').textContent(), 'Cleo', 'on her own page');
@@ -105,7 +100,7 @@ test('invites: Ada invites Cleo, Cleo signs in and claims, the link is then used
 
   const again = await as(null, path);
   await again.waitForSelector('.claim h1');
-  await again.waitForTimeout(300);
+  await settled(again);
   assert.equal(await again.locator('.claim h1').textContent(), 'This invite has been used');
   assert.deepEqual([...page.errors, ...cleo.errors], []);
 });
@@ -150,6 +145,8 @@ test('player view: an admin taps their name to see the site as a player does, an
   await page.waitForSelector('.pf-mode');
   assert.match(await toast(page), /Player view: the site as a player sees it\./);
   assert.equal((await picker()).some((n) => n.includes('Kim')), false, 'as a player: they never played');
+  await go(page, '#mygames');
+  assert.deepEqual([await page.locator('.pf-game').count(), await page.locator('.pf-editable').count()], [5, 0], 'games recorded by nobody are an admin’s to edit');
   await go(page, '#player/p-ben');
   assert.deepEqual(await page.locator('.pf-actions button').allTextContents(), ['Remove friend'], 'no admin buttons: no Unlink login');
   await go(page, '#player/p-cleo');
@@ -206,11 +203,9 @@ test('finding friends: start as a player without an invite, search joined player
 
   await page.click('[data-action="find-friends"]');
   await page.fill('#find-q', 'c');
-  await page.waitForTimeout(400);
-  assert.match(await page.locator('#find-results').innerText(), /at least 2 letters/);
+  await page.waitForSelector('#find-results:has-text("at least 2 letters")');
   await page.fill('#find-q', 'cle');
-  await page.waitForTimeout(500);
-  assert.match(await page.locator('#find-results').innerText(), /Nobody who has joined has that name/, 'Cleo hasn’t joined');
+  await page.waitForSelector('#find-results:has-text("Nobody who has joined has that name")'); // Cleo hasn't joined
   await page.fill('#find-q', 'be');
   await page.waitForSelector('#find-results .find-row');
   assert.deepEqual(await page.locator('#find-results .find-name').allTextContents(), ['Ben']);
@@ -239,21 +234,4 @@ test('finding friends: start as a player without an invite, search joined player
   assert.match(await page.locator('#add-player-found').innerText(), /Ada\s+Ask to be friends/, 'Ada: ask first');
   assert.equal(await overflow(page), 0);
   assert.deepEqual([...page.errors, ...benPage.errors], []);
-});
-
-test('in Player view an admin still edits their own history: games from before the move count as theirs', async () => {
-  const { readFileSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const { REPO } = await import('../helpers/database.mjs');
-  const page = await as(ada, '?db=test#home');
-  await page.click('.pf-name-btn');
-  await page.locator('[data-role="player-view"]').check();
-  await page.waitForSelector('.pf-mode');
-  await go(page, '#mygames');
-  assert.equal(await page.locator('.pf-editable').count(), 0, 'before: recorded by nobody, so only for an admin (not in Player view)');
-  await db.exec(readFileSync(join(REPO, 'supabase/migrations/20261231000008_imported_plays.sql'), 'utf8'));
-  await page.reload();
-  await page.waitForSelector('.pf-games');
-  assert.equal(await page.locator('.pf-editable').count(), 5, 'after: all five are hers, in Player view too');
-  assert.deepEqual(page.errors, []);
 });
