@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { asked, editRoot, entry, faction, flat, goTo, latest, link, noPoints, open, pick, record, restrict, restrictions, saveRoot, wayPanel } from '../helpers/ways.mjs';
 import { places, points, row, save, status, tapPlace } from '../helpers/recording.mjs';
-import { answer, fillNew, gamePage, go, overflow, playing, setupPick, skipSetup, wonOn } from '../helpers/site.mjs';
+import { answer, fillNew, gamePage, go, overflow, playing, setupPick, skipSetup, takeOut, wonOn } from '../helpers/site.mjs';
 import { as, ben, db } from '../helpers/site-db.mjs';
 
 test('any game: who can go for a way to win is a restriction on it, with one faction or more; who can’t isn’t offered it, and saving asks who it was', async () => {
@@ -157,7 +157,7 @@ test('any game: joining another player is what you pick for a way to win, from h
   assert.deepEqual(await page.locator('#way-list .row-has').evaluateAll((els) => els.map((el) => el.title)), ['Most points: 1 restriction', 'Pact: joins another player, 1 restriction', 'Heist: 1 option, 2 restrictions']);
   assert.deepEqual(await saveRoot(page), now, 'opened and saved: the same');
 
-  // Recording: with three, no pact; the map asks when it's saved.
+  // Recording: with three, no pact, and only the other map.
   await record(page, ['Ada', 'Ben', 'Cleo'], null);
   await link(page, 'Ada').click();
   assert.deepEqual(await asked(page, 'Ada'), { what: 'Heist', offers: ['Vault'] });
@@ -166,7 +166,12 @@ test('any game: joining another player is what you pick for a way to win, from h
   await go(page, '#record');
   await page.selectOption('#record-game', { label: 'Root' });
   await playing(page, ['Ada', 'Ben', 'Cleo']);
+  const maps = () => page.locator('.setup-step .owner-opt').allTextContents();
+  assert.deepEqual(await maps(), ['Plains']);
+  await playing(page, ['Ada', 'Ben', 'Cleo', 'Dev']);
+  assert.deepEqual(await maps(), ['Plains', 'Peaks']);
   await setupPick(page, 'Peaks');
+  await takeOut(page, 'Dev'); // it was picked already: saving asks
   for (const [name, n] of [['Ada', 9], ['Ben', 12], ['Cleo', 4]]) await points(page, name).fill(String(n));
   page.answer = false;
   await page.click('#record-form button[type=submit]');
@@ -440,17 +445,26 @@ test('in teams, more than two: a way that excludes points comes last unless it w
   await save(page);
   const dominance = { way: 'Dominance' };
   assert.deepEqual((await latest()).results, { Ada: [1, null, dominance], Ben: [3, 10, null], Cleo: [2, 20, null], Dev: [1, null, dominance] });
-  // A faction that's only for one of the teams: saving asks.
-  await db.query(`update public.games set sides = '{Shadow,Free Peoples}', setup = $1 where id = 'g-wing'`, [JSON.stringify([entry('needs', ['Wolves', 'Shadow'], ['', 'Teams']), entry('apart', ['Bears', 'Shadow'], ['', 'Teams'])])]);
+  // A faction that's only for one of the teams isn't on the list in another one. In a game from before the library said so, saving asks.
+  await db.query(`update public.games set sides = '{Shadow,Free Peoples}', setup = '[]' where id = 'g-wing'`);
   await page.reload();
   await go(page, '#record');
   await page.selectOption('#record-game', { label: 'Wingspan' });
   await playing(page, ['Ada', 'Ben']);
   await tapPlace(page, 'Ada', 'Free Peoples');
-  await tapPlace(page, 'Ben', 'Shadow');
   await faction(page, 'Ada', 'Wolves');
   await faction(page, 'Ben', 'Bears');
   await teamRow(page, 'Shadow').locator('.win-opt').click();
+  await save(page);
+  await db.query(`update public.games set setup = $1 where id = 'g-wing'`, [JSON.stringify([entry('needs', ['Wolves', 'Shadow'], ['', 'Teams']), entry('apart', ['Bears', 'Shadow'], ['', 'Teams'])])]);
+  await page.reload();
+  await go(page, '#mygames');
+  const played = page.locator('.pf-game[data-accent="g-wing"]').first();
+  await played.locator('summary').first().click();
+  await played.locator('[data-action="edit-result"]').click();
+  await page.waitForSelector('#record-form');
+  const offered = (name) => row(page, name).locator('[data-role="player-role"] option').allTextContents();
+  assert.deepEqual([await offered('Ada'), await offered('Ben')], [['Faction…', 'Wolves', 'Bears'], ['Faction…', 'Wolves', 'Bears']], 'what they had stays');
   await save(page);
   assert.equal(page.dialogs.at(-1), 'Ben is noted as Bears and is in Shadow, but those can’t go together.\nAda is noted as Wolves, but isn’t in Shadow.\n\nSave it anyway?');
   assert.deepEqual(page.errors, []);

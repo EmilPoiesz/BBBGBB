@@ -900,11 +900,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .box-body .owner-opt:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
 .box-players input { width: 6.5rem; }
 .box-body .link-btn.danger { justify-self: start; text-align: left; font-size: .85rem; color: var(--red); }
-.by-box:empty, .setup-choice:not(.way-choice):has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
+:is(.by-team, .by-box):empty, .setup-choice:not(.way-choice):has(.by-box li) [data-action="remove-setup-choice"] { display: none; }
 .plus-body > .link-btn { justify-self: start; text-align: left; }
-/* What expansions add to a list, under the game's own: a small heading for each */
-.by-box { display: grid; gap: .3rem; }
-.by-box .exp-label, .own-label { margin: .25rem 0 0; }
+/* What expansions add to a list, under the game's own, and the roles for one team, above it: a small heading for each */
+:is(.by-team, .by-box) { display: grid; gap: .3rem; }
+:is(.by-team, .by-box) .exp-label, .own-label { margin: .25rem 0 0; }
 .setup-choice :is(.by-box, .own-label) { padding-left: .9rem; }
 .exp-list li[data-deck-of] > .row-line > input { background: none; border-color: var(--line-soft); }
 .exp-list li[data-deck-of] > .row-line > .icon-btn { display: none; }
@@ -921,7 +921,7 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
   linear-gradient(var(--ink) 0 0) center / .5rem 1.5px no-repeat, linear-gradient(var(--ink) 0 0) center / 1.5px .5rem no-repeat, var(--yellow); }
 .plus-section[open] > summary .plus { background: linear-gradient(var(--ink) 0 0) center / .5rem 1.5px no-repeat, #fff; }
 .plus-body { display: grid; gap: .45rem; padding: 0 0 .7rem 1.65rem; } /* under the heading's text */
-.plus-body > p { margin: 0; font-size: .82rem; color: var(--muted); }
+.plus-body > p:not(.exp-label) { margin: 0; font-size: .82rem; color: var(--muted); }
 .plus-section .field > span { font-size: .82rem; }
 .plus-section .field.beside { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .5rem; }
 :is(.plus-section, .ask) input { min-height: 2.1rem; padding: .2rem .55rem; border-width: 2px; }

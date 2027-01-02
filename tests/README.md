@@ -26,7 +26,7 @@ What each `site/db-…` file is about. Add a test to the one it fits, next to wh
 | `db-games` | Recording a game: saving, editing, conflicts, who may change what, co-op games and missions |
 | `db-setup` | Recording: factions, maps, decks, what each player picks, the turn order |
 | `db-points` | Points and the places that follow, points needed to win, a game's edit history |
-| `db-teams` | Teams, winners and losers, games nobody won |
+| `db-teams` | Teams, and roles that go with one; winners and losers; games nobody won |
 | `db-ways`, `db-ways-rules` | Other ways to win (dominance, a coalition); who can go for one, and a team's own |
 | `db-tournaments`, `db-leagues` | Tournament pages, ranking, finishing, the summary, Game night; leagues and seasons |
 | `db-merging` | Merging two players |
