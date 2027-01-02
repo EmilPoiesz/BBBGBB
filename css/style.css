@@ -1534,6 +1534,14 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .shelf-name { font-size: .84rem; font-weight: 700; }
 .shelf-fact { font-size: .8rem; color: var(--muted); }
 .shelf-heart svg { width: .95em; height: .95em; margin-right: .25em; vertical-align: -.1em; fill: var(--red); stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; }
+/* What to narrow the library down by: small and quiet, yellow once picked */
+.lib-tools { margin-bottom: 1.2rem; }
+.lib-filters { display: flex; gap: .45rem; min-width: 0; }
+.lib-filters select { flex: 0 1 auto; field-sizing: content; min-width: 0; min-height: 2.25rem; padding: .2rem 1.55rem .2rem .75rem; appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 7' fill='none' stroke='%23221c35' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 5 5l3.5-3.5'/%3E%3C/svg%3E") no-repeat right .65rem center / .6rem; border-width: 2px; border-radius: 999px; font-size: .86rem; font-weight: 600; color: var(--muted); text-overflow: ellipsis; }
+.lib-filters select.on { background-color: var(--yellow); color: var(--ink); font-weight: 700; }
+.lib-count { display: flex; gap: .2rem .7rem; margin: -.4rem 0 .8rem; }
+.lib-count[hidden], .lib-unsure[hidden] { display: none; }
+.lib-unsure { margin: .9rem 0 0; }
 /* The library itself: bigger */
 .lib-shelf { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.4rem .8rem; padding: 1.3rem 1.2rem; }
 .lib-shelf .shelf-name { font-size: .95rem; -webkit-line-clamp: 3; }
@@ -1543,9 +1551,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 @media (max-width: 560px) {
   .shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lib-shelf { gap: 1.1rem .6rem; padding: 1rem .8rem 1.1rem; }
-  .lib-tools { flex-wrap: nowrap; gap: .6rem; } /* the games soon after */
+  .lib-tools { gap: .5rem .6rem; margin-bottom: 1rem; } /* the games soon after */
   .lib-tools input[type="search"] { flex: 1 1 0; min-width: 0; }
-  .lib-tools select { flex: none; max-width: 10rem; }
+  #lib-sort { flex: none; max-width: 10rem; }
+  .lib-filters { order: 1; flex: 1 0 100%; flex-wrap: wrap; gap: .35rem; }
+  .lib-filters select { padding: .2rem 1.35rem .2rem .6rem; background-position: right .5rem center; }
   .pf-library .shelf-game:nth-child(n + 7) { display: none; }
   .pf-library-head h2 { font-size: 1.2rem; }
   .shelf-name, .lib-shelf .shelf-name { font-size: .8rem; }

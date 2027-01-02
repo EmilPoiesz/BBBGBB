@@ -71,6 +71,90 @@ test('the list: a box for each game or family, the names in a row level; what’
   assert.deepEqual(page.errors, []);
 });
 
+test('the list, narrowed down: for so many players, that fit in the time, of a kind; and in order of any of those, which each box then says', async () => {
+  const say = async (id, name, min, max, time, more = {}) => {
+    await add(id, name, more);
+    await db.query('update public.games set min_players = $2, max_players = $3, play_time = $4, coop = $5, team_size = $6 where id = $1', [id, min, max, time, more.coop ?? false, more.size ?? null]);
+  };
+  await say('g-tt', 'Ticket to Ride', 2, 5, 60, { family: 'Ticket to Ride' });
+  await say('g-tl', 'Ticket to Ride: London', 2, 4, 15, { family: 'Ticket to Ride' });
+  await say('g-cr', 'The Crew', 2, 5, 20, { coop: true });
+  await say('g-co', 'Codenames', 4, 8, 15, { size: 2 });
+  await say('g-ca', 'Catan', null, null, null);
+  await say('g-rr', 'Ring', 2, 4, 180, { boxes: RING, expansions: ['Lords'] }); // Lords: up to 6
+  const page = await open('?db=test#mylibrary');
+  await page.selectOption('#lib-sort', 'name');
+  const list = () => page.locator('.shelf-game').evaluateAll((els) => els.map((el) => [el.querySelector('.shelf-name'), ...el.querySelectorAll('.shelf-fact')].map((x) => x.textContent).join(' · ')));
+  const names = () => page.locator('.shelf-name').allTextContents();
+  const pick = (what, label) => page.selectOption(what === 'sort' ? '#lib-sort' : `[data-filter="${what}"]`, label && { label });
+  const line = (id) => page.locator(id).textContent();
+
+  assert.equal(await page.locator('#lib-count, #lib-unsure').evaluateAll((els) => els.filter((el) => el.offsetParent).length), 0, 'nothing about it until you pick something');
+  assert.deepEqual(await page.locator('.lib-filters option').evaluateAll((els) => els.filter((el) => el.value).map((el) => el.textContent)).then((all) => all.slice(0, 8)), ['Solo', ...[2, 3, 4, 5, 6, 7, 8].map((n) => `${n} players`)]);
+  await pick('players', '6 players');
+  assert.deepEqual(await list(), ['Codenames · 4–8 players · ~15 min', 'Ring · 2–6 players · 1 expansion'], 'with the expansion you have');
+  await pick('players', '5 players');
+  assert.ok((await list()).includes('Ticket to Ride · 2–5 players · ~60 min'), 'the one of its family that’s left is called after it');
+  assert.equal(await line('#lib-count'), '5 of 8 games Clear');
+  assert.equal(await line('#lib-unsure'), 'Left out: Catan doesn’t say how many can play.');
+  await pick('players', '4 players');
+  await pick('time', 'Up to 30 min');
+  assert.deepEqual(await list(), ['Codenames · 4–8 players · ~15 min', 'The Crew · 2–5 players · ~20 min', 'Ticket to Ride · Ticket to Ride: London · ~15 min'], 'or it says which');
+  assert.match(await page.locator('.shelf-game', { hasText: 'London' }).getAttribute('href'), /g-tl$/, 'and leads there');
+  assert.equal(await line('#lib-unsure'), 'Left out: Catan doesn’t say how many can play or how long it takes.');
+  await pick('kind', 'Cooperative');
+  assert.deepEqual(await names(), ['The Crew']);
+  // Kept on the way to a game and back; gone with Clear, and in another library.
+  await page.click('.shelf-game');
+  await page.waitForSelector('.lib-page');
+  await toList(page);
+  assert.deepEqual(await names(), ['The Crew']);
+  await page.fill('#lib-search', 'ticket');
+  assert.equal(await page.locator('#lib-grid').textContent(), 'No games match “ticket” with those filters.');
+  await page.click('[data-action="library-clear"]');
+  assert.deepEqual(await names(), ['Ticket to Ride'], 'what you’re looking for stays');
+  assert.deepEqual(await page.locator('.lib-filters select').evaluateAll((els) => els.map((el) => el.value)), ['', '', '']);
+  await pick('kind', 'In teams');
+  await go(page, '#home');
+  await page.click('.pf-library-all');
+  await page.waitForSelector('#lib-grid .shelf-game');
+  assert.equal((await names()).length, 7, 'from your page: all of it');
+
+  // In order, and what each box says then.
+  const sorted = async (label) => {
+    await pick('sort', label);
+    return list();
+  };
+  const last = (all) => all.at(-1);
+  let all = await sorted('Shortest first');
+  assert.deepEqual([all[0], last(all)], ['Codenames · 4–8 players · ~15 min', 'Catan · No play time yet']);
+  assert.ok(all.includes('Ticket to Ride · 2 games · ~15–60 min'));
+  all = await sorted('Longest first');
+  assert.deepEqual([all[0], last(all)], ['Ring · 2–6 players · ~180 min', 'Catan · No play time yet'], 'the time, also with expansions');
+  all = await sorted('Most players');
+  assert.deepEqual([...all.slice(0, 2), last(all)], ['Codenames · 4–8 players · ~15 min', 'Ring · 2–6 players · 1 expansion', 'Catan']);
+  all = await sorted('Fewest players');
+  assert.deepEqual([all[0], last(all)], ['Azul · 2–4 players · ~40 min', 'Catan']);
+  const played = (all) => all.map((x) => Number(/Played (\d+)×$/.exec(x)?.[1] ?? 0));
+  all = played(await sorted('Most played'));
+  assert.ok(all[0] > 0 && !last(all), 'the ones you play, then the ones you never did');
+  assert.deepEqual(all, [...all].sort((a, b) => b - a));
+  assert.match((await sorted('Least played'))[0], /Not played yet$/);
+  assert.deepEqual(played(await list()), [...all].reverse());
+
+  // On a phone the filters are on a line of their own, also with two picked.
+  await page.setViewportSize({ width: 345, height: 700 });
+  await pick('players', '5 players');
+  await pick('time', 'Up to an hour');
+  const boxes = await page.locator('.lib-filters select').evaluateAll((els) => els.map((el) => [Math.round(el.getBoundingClientRect().top), el.scrollWidth > el.clientWidth]));
+  assert.deepEqual([new Set(boxes.map(([top]) => top)).size, boxes.some(([, cut]) => cut), await overflow(page)], [1, false, 0]);
+
+  // Someone else's library: theirs, all of it.
+  await go(page, '#library/p-ben');
+  assert.equal(await page.locator('#lib-count').isVisible(), false);
+  assert.deepEqual(page.errors, []);
+});
+
 test('its page: an address of its own, and back to where you were in the list', async () => {
   for (let i = 0; i < 14; i++) await add(`g-x${i}`, `Game ${String.fromCharCode(65 + i)}`);
   await add('g-bb', 'Brass: Birmingham', { family: 'Brass' });

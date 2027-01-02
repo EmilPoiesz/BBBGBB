@@ -23,6 +23,8 @@ const state = {
   board: null,       // id of the tournament on top of the Leaderboard and shown in History (null: the newest running one)
   libQuery: '',
   libSort: 'name',
+  libFilter: {},        // what the library is narrowed down to (see libraryFilters): { players: 3, time: 60, kind: 'coop' }
+  libWhose: null,       // whose library that and the search are for: another one starts afresh
   editingGameId: null,
   editingPlayerId: null,
   editingRecord: null, // a game from History open in the record form: { id, tournaments, players } as it was
@@ -231,8 +233,9 @@ const joinNames = (names) => (names.length <= 2 ? names.join(' & ') : `${names.s
 /** At most `max` names: "Azul, Root & Catan", or "Azul, Root, Catan and 4 more". */
 const shortList = (names, max = 3) => (names.length <= max ? joinNames(names) : `${names.slice(0, max).join(', ')} and ${names.length - max} more`);
 
-function todayISO() {
-  const d = new Date();
+const todayISO = () => isoDay(new Date());
+/** A moment's day, here: "2027-01-02". */
+function isoDay(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function fmtDate(iso, style = 'medium') {
@@ -240,6 +243,7 @@ function fmtDate(iso, style = 'medium') {
     short: { day: 'numeric', month: 'short' },
     medium: { day: 'numeric', month: 'short', year: 'numeric' },
     long: { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' },
+    month: { month: 'short', year: 'numeric' },
   }[style];
   return new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', opts);
 }
@@ -454,6 +458,11 @@ function playedBoxes(record, table = []) {
 /** For how many players a game is at most, with these expansions (names). */
 const mostPlayers = (game, names) =>
   game?.maxPlayers ? Math.max(game.maxPlayers, ...boxesOf(game).filter((b) => b.players && boxNamed(names, b)).map((b) => b.players)) : undefined;
+/** Can this many play it, with these expansions (names)? What a game doesn't say counts as yes. */
+const playableBy = (game, n, names) => {
+  const most = mostPlayers(game, names);
+  return (!game.minPlayers || n >= game.minPlayers) && (!most || n <= most);
+};
 /** Your own picture of something ({ image, credit }), which only you see; without one its initials, on its colour. */
 const pictureHTML = (picture, name) =>
   picture?.image
@@ -4915,7 +4924,9 @@ function renderLibrary(root, { owner = null } = {}) {
     document.title = `${libraryTitle()} · BBBGBB`;
   }
   const mine = own && own === myPerson();
+  if (state.libWhose !== (own ?? 'everyone')) Object.assign(state, { libWhose: own ?? 'everyone', libQuery: '', libFilter: {} });
   const sort = own ? state.mySort : state.libSort;
+  const filters = libraryFilters(gamesIn());
   // Back to the page the library belongs to: yours, or the friend's (which needs you signed in).
   const back = mine
     ? '<a class="back-link" href="#home">‹ Your page</a>'
@@ -4938,20 +4949,26 @@ function renderLibrary(root, { owner = null } = {}) {
     </div>
     <div class="toolbar lib-tools">
       <input type="search" id="lib-search" placeholder="${own ? `Search ${plural(gamesIn().length, 'game')}…` : 'Search games or owners…'}" value="${esc(state.libQuery)}" aria-label="Search the library">
+      ${
+        filters.length
+          ? `<div class="lib-filters">${filters
+              .map(
+                (f) => `<select data-filter="${f.key}" aria-label="Only games for: ${f.label.toLowerCase()}"><option value="">${f.label}</option>${f.options
+                  .map(([v, label]) => `<option value="${v}" ${f.value === v ? 'selected' : ''}>${label}</option>`)
+                  .join('')}</select>`
+              )
+              .join('')}</div>`
+          : ''
+      }
       <select id="lib-sort" aria-label="Sort library">
-        ${[
-          ...(myPerson() ? [['favorites', 'Favorites first']] : []),
-          ['name', 'A–Z'],
-          ['plays', 'Most played'],
-          ['recent', 'Recently played'],
-          ['added', 'Recently added'],
-          ['time', 'Shortest first'],
-        ]
+        ${LIBRARY_SORTS.filter(([v]) => v !== 'favorites' || myPerson())
           .map(([v, label]) => `<option value="${v}" ${sort === v ? 'selected' : ''}>${label}</option>`)
           .join('')}
       </select>
     </div>
+    <p id="lib-count" class="lib-count" hidden></p>
     <div id="lib-grid"></div>
+    <p id="lib-unsure" class="lib-unsure muted small" hidden></p>
 `;
 
   keepPanelsOpen(root);
@@ -4964,6 +4981,60 @@ function renderLibrary(root, { owner = null } = {}) {
     if (state.libOwner) state.mySort = e.target.value;
     else state.libSort = e.target.value;
     renderLibraryGrid();
+  });
+  for (const select of root.querySelectorAll('[data-filter]')) {
+    select.addEventListener('change', () => {
+      state.libFilter[select.dataset.filter] = select.value;
+      renderLibraryGrid();
+    });
+  }
+}
+
+const LIBRARY_SORTS = [
+  ['favorites', 'Favorites first'],
+  ['name', 'A–Z'],
+  ['added', 'Recently added'],
+  ['plays', 'Most played'],
+  ['least', 'Least played'],
+  ['recent', 'Recently played'],
+  ['time', 'Shortest first'],
+  ['long', 'Longest first'],
+  ['few', 'Fewest players'],
+  ['many', 'Most players'],
+];
+const LIBRARY_KINDS = [
+  ['all', 'Everyone for themselves', (g) => !isCoopGame(g) && !inTeams(g)],
+  ['teams', 'In teams', (g) => !isCoopGame(g) && inTeams(g)],
+  ['coop', 'Cooperative', isCoopGame],
+  ['cards', 'Card games', isCardGame],
+];
+/** What a library can be narrowed down by, with the choices that leave you some of these games; one that couldn't leave any out isn't there.
+ * knows: does the game say it? lacks: what it doesn't say, then. value: what's picked. */
+function libraryFilters(games) {
+  const most = Math.max(0, ...games.map((g) => mostPlayers(g, expansionsOf(g)) ?? g.minPlayers ?? 0));
+  return [
+    {
+      key: 'players',
+      label: 'Players',
+      options: Array.from({ length: Math.min(most, 10) }, (_, i) => [i + 1, i ? `${i + 1} players` : 'Solo']),
+      knows: (g) => Boolean(g.minPlayers || g.maxPlayers),
+      fits: (g, n) => playableBy(g, n, expansionsOf(g)),
+      lacks: () => 'how many can play',
+    },
+    {
+      key: 'time',
+      label: 'Time',
+      options: TONIGHT_TIMES.slice(1),
+      knows: (g) => Boolean(g.playTime),
+      fits: (g, max) => g.playTime <= max,
+      lacks: (n) => `how long ${n === 1 ? 'it takes' : 'they take'}`,
+    },
+    { key: 'kind', label: 'Kind', options: LIBRARY_KINDS, knows: () => true, fits: (g, kind) => LIBRARY_KINDS.find(([v]) => v === kind)[2](g) },
+  ].flatMap((f) => {
+    const known = games.filter(f.knows);
+    const options = f.options.filter(([v]) => known.some((g) => f.fits(g, v)));
+    if (!options.some(([v]) => !known.every((g) => f.fits(g, v)))) return [];
+    return [{ ...f, options, value: options.find(([v]) => String(v) === String(state.libFilter[f.key]))?.[0] }];
   });
 }
 
@@ -5397,25 +5468,32 @@ function cardGamesOf(person) {
 function renderLibraryGrid() {
   const grid = $('#lib-grid');
   const stats = libraryStats();
+  const own = state.libOwner;
+  const all = gamesIn();
   const q = state.libQuery.trim().toLowerCase();
-  const sorters = {
-    favorites: favoritesFirst(new Map([...stats].map(([id, s]) => [id, s.plays])), state.libOwner ?? myPerson()), // whose library it is
-    name: byName,
-    plays: (a, b) => stats.get(b.id).plays - stats.get(a.id).plays || byName(a, b),
-    recent: (a, b) => (stats.get(b.id).last ?? '').localeCompare(stats.get(a.id).last ?? '') || byName(a, b),
-    added: (a, b) => addedAt(b) - addedAt(a) || byName(a, b),
-    time: (a, b) => (a.playTime ?? Infinity) - (b.playTime ?? Infinity) || byName(a, b),
-  };
-  const matches = (g) =>
+  const filters = libraryFilters(all);
+  const on = filters.filter((f) => f.value);
+  for (const select of document.querySelectorAll('.lib-filters select')) select.classList.toggle('on', on.some((f) => f.key === select.dataset.filter));
+
+  const named = (g) =>
     !q ||
     g.name.toLowerCase().includes(q) ||
     familyOf(g).toLowerCase().includes(q) ||
     ownersOf(g).some((id) => playerName(id).toLowerCase().includes(q)) ||
     expansionsOf(g).some((e) => e.toLowerCase().includes(q));
-  const own = state.libOwner;
-  const all = gamesIn();
-  const sort = own ? state.mySort : state.libSort;
-  const games = all.filter(matches).sort(sorters[sort] ?? byName);
+  const searched = all.filter(named);
+  const shown = new Set(searched.filter((g) => on.every((f) => f.knows(g) && f.fits(g, f.value))));
+  // How many are left; and those that could be too, but don't say: where to fill it in.
+  const clear = '<button type="button" class="link-btn" data-action="library-clear">Clear</button>';
+  $('#lib-count').hidden = !on.length;
+  $('#lib-count').innerHTML = !on.length ? '' : `<span><strong>${shown.size}</strong> of ${plural(all.length, 'game')}</span> ${clear}`;
+  const unsure = on.length ? searched.filter((g) => !shown.has(g) && on.every((f) => !f.knows(g) || f.fits(g, f.value))).sort(byName) : [];
+  const links = unsure.slice(0, 3).map((g) => `<a href="${libraryHash(own, g.id)}">${esc(g.name)}</a>`);
+  $('#lib-unsure').hidden = !unsure.length;
+  $('#lib-unsure').innerHTML = !unsure.length ? '' : `Left out: ${unsure.length > 3 ? `${links.join(', ')} and ${unsure.length - 3} more` : joinNames(links)} ${unsure.length === 1 ? 'doesn’t' : 'don’t'} say ${on
+    .filter((f) => unsure.some((g) => !f.knows(g)))
+    .map((f) => f.lacks(unsure.length))
+    .join(' or ')}.`;
 
   if (!all.length) {
     grid.className = '';
@@ -5426,22 +5504,67 @@ function renderLibraryGrid() {
         : emptyState(`${playerName(own)} has no games yet`, canManagePerson(own) ? 'Add their games with + Add game.' : 'Once they add some, they’ll show up here.');
     return;
   }
-  grid.className = games.length ? 'card shelf lib-shelf' : '';
-  if (!games.length) {
-    grid.innerHTML = `<p class="muted">No games match “${esc(state.libQuery)}”.</p>`;
+  grid.className = shown.size ? 'card shelf lib-shelf' : '';
+  if (!shown.size) {
+    grid.innerHTML = `<p class="muted">No games match${q ? ` “${esc(state.libQuery.trim())}”` : ''}${on.length ? `${q ? ' with' : ''} ${on.length === 1 ? 'that filter' : 'those filters'}` : ''}.</p>`;
     return;
   }
 
-  // Each card where its first game would be (A–Z: under its own name). Looking for something that isn't the name on it: it says what.
-  const shown = new Set(games);
-  const entries = libraryEntries(all).filter((e) => e.games.some((g) => shown.has(g)));
-  const at = new Map(entries.map((e) => [e, Math.min(...e.games.map((g) => games.indexOf(g)).filter((i) => i >= 0))]));
-  entries.sort(sort === 'name' ? byName : (a, b) => at.get(a) - at.get(b));
-  const found = (e) =>
-    q && !e.name.toLowerCase().includes(q)
-      ? [...new Set(e.games.flatMap((g) => [...(e.games.length > 1 ? [g.name] : []), ...expansionsOf(g)]).filter((x) => x.toLowerCase().includes(q)))]
-      : [];
-  grid.innerHTML = entries.map((e) => entryHTML(e, found(e))).join('');
+  // A family's card is about its games that are left: where it comes, and what it says.
+  const sort = own ? state.mySort : state.libSort;
+  const entries = libraryEntries(all).flatMap((e) => {
+    const games = e.games.filter((g) => shown.has(g));
+    // Of a family only the game it's called after: as if it were alone.
+    return games.length ? [{ ...e, games: games.length === 1 && games[0].name === e.name ? games : e.games, about: libraryFacts(games, stats) }] : [];
+  });
+  const first = new Map([...shown].sort(favoritesFirst(new Map([...stats].map(([id, x]) => [id, x.plays])), own ?? myPerson())).map((g, i) => [g, i])); // whose library it is
+  const sorters = {
+    favorites: (a, b) => Math.min(...a.games.map((g) => first.get(g) ?? Infinity)) - Math.min(...b.games.map((g) => first.get(g) ?? Infinity)),
+    added: (a, b) => b.about.added - a.about.added,
+    plays: (a, b) => b.about.plays - a.about.plays,
+    least: (a, b) => a.about.plays - b.about.plays || a.about.last.localeCompare(b.about.last),
+    recent: (a, b) => b.about.last.localeCompare(a.about.last),
+    time: (a, b) => a.about.time[0] - b.about.time[0],
+    long: (a, b) => b.about.time[1] - a.about.time[1],
+    few: (a, b) => a.about.players[0] - b.about.players[0],
+    many: (a, b) => b.about.players[1] - a.about.players[1],
+  };
+  entries.sort((a, b) => sorters[sort]?.(a, b) || byName(a, b));
+  // Looking for something that isn't the name on the card, or only some of a family's games are left: it says what.
+  const found = (e) => {
+    const games = e.games.filter((g) => shown.has(g));
+    const said =
+      q && !e.name.toLowerCase().includes(q)
+        ? [...new Set(games.flatMap((g) => [...(e.games.length > 1 ? [g.name] : []), ...expansionsOf(g)]).filter((x) => x.toLowerCase().includes(q)))]
+        : [];
+    return said.length || !on.length || games.length === e.games.length ? said : games.map((g) => g.name);
+  };
+  const by = NOTED_BY[sort] ?? (on.some((f) => f.key === 'time') ? 'time' : '');
+  grid.innerHTML = entries.map((e) => entryHTML(e, { found: found(e), note: by && libraryNote(e, by) })).join('');
+}
+/** What games are sorted by, for one game or those of a family. Unknown times and numbers of players come last. */
+function libraryFacts(games, stats) {
+  const of = games.map((g) => stats.get(g.id));
+  const range = (numbers) => [Math.min(...numbers), Math.max(...numbers)]; // none: [Infinity, -Infinity]
+  return {
+    plays: of.reduce((n, x) => n + x.plays, 0),
+    last: of.reduce((last, x) => ((x.last ?? '') > last ? x.last : last), ''),
+    added: Math.max(...games.map(addedAt)),
+    time: range(games.map((g) => g.playTime).filter(Boolean)),
+    least: Math.min(...games.map((g) => g.minPlayers).filter(Boolean)),
+    players: range(games.map((g) => mostPlayers(g, expansionsOf(g))).filter(Boolean)),
+  };
+}
+/** What a card says with each order, so you see why it's there. */
+const NOTED_BY = { plays: 'plays', least: 'plays', recent: 'last', added: 'added', time: 'time', long: 'time', few: 'players', many: 'players' };
+function libraryNote({ about, games }, by) {
+  const day = (iso) => fmtDate(iso, iso > isoDay(new Date(Date.now() - 330 * 864e5)) ? 'short' : 'month'); // "20 Dec", and longer ago "Jul 2025"
+  const [from, to] = by === 'players' ? [Math.min(about.least, about.players[0]), about.players[1]] : about.time;
+  if (by === 'plays') return about.plays ? `Played ${about.plays}×` : 'Not played yet';
+  if (by === 'last') return about.last ? `Played ${day(about.last)}` : 'Not played yet';
+  if (by === 'added') return dbRows() && about.added ? `Added ${day(isoDay(new Date(about.added)))}` : '';
+  if (by === 'players') return games.length > 1 && to > 0 ? `${from === to ? to : `${from}–${to}`} players` : ''; // (a game says it anyway)
+  return to > 0 ? `~${from === to ? to : `${from}–${to}`} min` : 'No play time yet';
 }
 
 /* ---------- The library's cards ----------
@@ -5484,19 +5607,19 @@ const tileHTML = (e, owner, { facts = [], loved = false, to = e.games[0] } = {})
       .map((fact) => `<span class="shelf-fact">${esc(fact)}</span>`)
       .join('')}</span>
   </a>`;
-/** One in the list: with what it's for. found: what you were looking for, when it's in there. */
-function entryHTML(e, found = []) {
+/** One in the list: with what it's for. found: what you were looking for, when it's in there. note: about the order they're in. */
+function entryHTML(e, { found = [], note = '' } = {}) {
   const [one, more] = [e.games[0], e.games.length > 1];
   const boxes = e.games.flatMap((x) => expansionsOf(x));
   const had = e.games.filter(hadHere).length;
   const facts = found.length
-    ? [shortList(found, 2)]
+    ? [shortList(found, 2), note].filter(Boolean)
     : !had
       ? [`Only ${boxes.length === 1 ? boxes[0] : plural(boxes.length, 'expansion')}`]
       : [
           more ? plural(had, 'game') : playerRange(one, boxes),
-          boxes.length ? plural(boxes.length, 'expansion') : !more && one.playTime ? `~${one.playTime} min` : '',
-          !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
+          note || (boxes.length ? plural(boxes.length, 'expansion') : !more && one.playTime ? `~${one.playTime} min` : ''),
+          !note && !more && isCardGame(one) ? plural(one.decks ?? 1, 'deck') : '',
         ].filter(Boolean);
   return tileHTML(e, state.libOwner, { facts, to: e.games.find((x) => found.includes(x.name)), loved: e.games.some((x) => isFavorite(x.id, state.libOwner ?? myPerson())) });
 }
@@ -9498,8 +9621,7 @@ function tonightGames(coming, { time, cards }) {
       const who = joinNames(theirs[0].map(playerName));
       apart.set(who, [...(apart.get(who) ?? []), name]);
     }
-    const most = mostPlayers(g, boxes);
-    const fits = (!g.minPlayers || n >= g.minPlayers) && (!most || n <= most);
+    const fits = playableBy(g, n, boxes);
     const tooLong = time && g.playTime > time;
     return {
       g,
@@ -10382,8 +10504,13 @@ document.addEventListener('click', async (e) => {
       toggleFavorite(id);
       break;
     case 'my-library':
-      state.libQuery = '';
+      Object.assign(state, { libQuery: '', libFilter: {} });
       location.hash = '#mylibrary';
+      break;
+    case 'library-clear':
+      state.libFilter = {};
+      for (const select of document.querySelectorAll('.lib-filters select')) select.value = '';
+      renderLibraryGrid();
       break;
     case 'show-player':
       location.hash = id === myPerson() ? '#home' : `#player/${encodeURIComponent(id)}`;

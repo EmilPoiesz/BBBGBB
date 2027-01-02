@@ -56,8 +56,7 @@ test('My games library: the board games you own, most played first, and the card
 
   // A friend's games library: Dev played Amerikaner with Ada, Cleo has played no card games with her.
   await go(page, '#library/p-dev');
-  assert.equal((await listed()).includes('Amerikaner'), false, 'still looking for “pres”');
-  await page.fill('#lib-search', '');
+  assert.equal(await page.locator('#lib-search').inputValue(), '', 'all of it: no longer looking for “pres”');
   assert.equal((await listed()).includes('Amerikaner'), true);
   await go(page, '#library/p-cleo');
   assert.equal((await listed()).includes('Amerikaner'), false);
