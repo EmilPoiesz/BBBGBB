@@ -298,6 +298,7 @@ test('how many are in a team, by name and by how many play: what one doesn’t s
     assert.equal(await problem(), 'Free Peoples with 5 doesn’t fit with 2–4 players.');
     await size(0).fill('1');
     assert.deepEqual(await sizes(), ['1', '(1–3)']);
+    assert.equal(await r.locator('.size-more:visible').count(), 2, 'it’s for all teams, so it’s on each card: they stay alike');
     await teamCard(page, 0).locator('[data-action="sizes-by-count"]').click();
     assert.deepEqual([await sizes(), await page.evaluate(() => document.activeElement.ariaLabel)], [['1 (1) (1)', '(1) (2) (3)'], 'Players in Free Peoples with 3']);
     await page.keyboard.press('Enter'); // on to the next
@@ -421,7 +422,7 @@ test('a team’s card: its roles, ways to win, points and restrictions, saved as
   /** What's on each card, and on the lists for every team: { Shadow: 'Corruption | Sauron, Isengard' }. */
   const lists = () =>
     page.evaluate(() => {
-      const names = (el) => [...el.querySelectorAll(':scope > li[data-row] > .row-line > input')].map((x) => x.value).join(', ');
+      const names = (el) => [...el.querySelectorAll(':scope > li[data-row]:not([hidden]) > .row-line > input')].map((x) => x.value).join(', ');
       const two = (...lists) => lists.map(names).filter(Boolean).join(' | ');
       const cards = [...document.querySelectorAll('.team-card')].map((li) => [li.querySelector('.team-name').value || li.querySelector('.team-name').placeholder, two(...li.querySelectorAll('.team-part > .exp-list'))]);
       return Object.fromEntries([...cards, ['any', two(document.querySelector('#way-list'), document.querySelector('#role-list'))]]);
@@ -450,13 +451,13 @@ test('a team’s card: its roles, ways to win, points and restrictions, saved as
     await teamCard(page, 0).locator('.role-called').fill('Nations');
     await add(0, 'way-list', 'Ring victory');
     await page.keyboard.press('Enter');
-    await teamCard(page, 0).locator('[data-action="team-goal"]').click(); // then it's won on points
+    await teamCard(page, 0).locator('[data-action="team-goal"]').click(); // one of its ways to win: nobody has the most
     await page.keyboard.type('4');
     await add(1, 'role-list', 'Sauron', 'Isengard');
     assert.equal(await teamCard(page, 1).locator('.role-called').inputValue(), 'Nations');
     await page.keyboard.press('Enter');
     await add(1, 'way-list', 'Corruption'); // (“Add” needn’t be tapped for the last)
-    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Shadow: 'Sauron, Isengard', any: 'Most points' });
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Shadow: 'Sauron, Isengard', any: '' });
     assert.equal(await overflow(page), 0);
   });
   const ring = entry('needs', ['Ring victory', 'Free Peoples'], ['Ring victory', 'Teams']);
@@ -466,11 +467,11 @@ test('a team’s card: its roles, ways to win, points and restrictions, saved as
   const nations = { 'Free Peoples': [only('Gondor', 'Free Peoples'), only('Rohan', 'Free Peoples')], Shadow: [only('Sauron', 'Shadow'), only('Isengard', 'Shadow')] };
   const first = await wing();
   assert.deepEqual({ ...first, setup: new Set(first.setup.map((c) => JSON.stringify(c, Object.keys(c).sort()))) }, {
-    role_label: 'Nations', roles: ['Gondor', 'Rohan', 'Sauron', 'Isengard'], sides: ['Free Peoples', 'Shadow'], scores_points: true,
+    role_label: 'Nations', roles: ['Gondor', 'Rohan', 'Sauron', 'Isengard'], sides: ['Free Peoples', 'Shadow'], scores_points: null, // it’s just that one’s
     setup: new Set([way('Ring victory'), way('Corruption'), ...nations['Free Peoples'], ring, ...nations.Shadow, corruption, goal].map((c) => JSON.stringify(c, Object.keys(c).sort()))),
   });
   await edit(async () => {
-    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Shadow: 'Corruption | Sauron, Isengard', any: 'Most points' });
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Shadow: 'Corruption | Sauron, Isengard', any: '' });
     assert.equal(await form.locator('.team-card .row-has').count(), 0, 'the card says it');
   });
   assert.deepEqual(await wing(), first, 'looked at: the same');
@@ -504,16 +505,16 @@ test('a team’s card: its roles, ways to win, points and restrictions, saved as
     assert.deepEqual(await restrictions(teamCard(page, 2)), ['from 5 players']);
     await restrict(form, 'Ents', 'requires', 'Ringbearers (team)');
     await settled(page);
-    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', 'The Shadow': 'Corruption | Sauron, Isengard', Ringbearers: '', any: 'Most points | Ents' });
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', 'The Shadow': 'Corruption | Sauron, Isengard', Ringbearers: '', any: 'Ents' });
     assert.equal(await lineOf(form, 'Ents').locator('.restriction').count(), 2);
     await page.locator('#team-list [aria-label="Remove The Shadow"]').click();
     await settled(page);
-    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Ringbearers: 'Ents', any: 'Most points, Corruption | Sauron, Isengard' }, '(two again, so the Ents are on the one that was said last)');
+    assert.deepEqual(await lists(), { 'Free Peoples': 'Ring victory | Gondor, Rohan', Ringbearers: 'Ents', any: 'Corruption | Sauron, Isengard' }, '(two again, so the Ents are on the one that was said last)');
   });
   assert.deepEqual((await wing()).setup.filter((c) => c.from || c.options[0] === 'Ents'), [from('Sauron', 3), entry('from', ['Ringbearers'], ['Teams'], 5), only('Ents', 'Ringbearers')]);
   await edit(async () => {
     await answer(page, 'Everyone for themselves');
-    assert.equal((await lists()).any, 'Most points, Ring victory, Corruption | Gondor, Rohan, Sauron, Isengard, Ents');
+    assert.equal((await lists()).any, 'Ring victory, Corruption | Gondor, Rohan, Sauron, Isengard, Ents');
     await settled(page);
     assert.deepEqual(await form.locator('.row-has').evaluateAll((all) => all.map((el) => el.title)), ['Sauron: 1 restriction'], 'nothing about teams');
   });

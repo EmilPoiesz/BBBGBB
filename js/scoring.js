@@ -47,8 +47,10 @@ export function resultScore(game, r) {
  * was picked; with nobody else, that says nothing. `along`: who's in it with someone else ({ id: the other }), and shares their place, whatever it is.
  * `goals`: how many points it takes to win ({ id: points }). Whoever has those comes before who hasn't; and while nobody has, and nobody is
  * picked as 1st either, the points don't say who won, so there are no places but the picked ones.
+ * `apart`: everyone's goal is their own (4 points for one team, 10 for the other, a third has none), so points aren't compared: the one that has
+ * theirs is 1st, and only the last one without a place follows from that. Are there more that have theirs, then it's picked who was first.
  */
-export function placesFromPoints(ids, points, picked = {}, low = false, { last = [], along = {}, goals = {} } = {}) {
+export function placesFromPoints(ids, points, picked = {}, low = false, { last = [], along = {}, goals = {}, apart = false } = {}) {
   const places = {};
   const free = ids.map((_, i) => i + 1);
   const by = (id) => picked[id] ?? picked[along[id]];
@@ -60,6 +62,13 @@ export function placesFromPoints(ids, points, picked = {}, low = false, { last =
     const taken = free.findIndex((n) => n >= by(id));
     if (taken >= 0) free.splice(taken, 1);
   }
+  if (apart) {
+    const won = ids.filter((id) => !by(id) && made(id));
+    if (won.length === 1 && free[0] === 1) places[won[0]] = free.shift();
+    const left = ids.filter((id) => !places[id]);
+    if (left.length === 1 && free[0] !== 1) places[left[0]] = free[0];
+    return places;
+  }
   const behind = ids.filter((id) => !by(id) && last.includes(along[id] ?? id));
   const rest = ids.filter((id) => !by(id) && !behind.includes(id) && has(id) != null).sort((a, b) => made(b) - made(a) || (low ? has(a) - has(b) : has(b) - has(a)));
   rest.forEach((id, i) => {
@@ -70,11 +79,12 @@ export function placesFromPoints(ids, points, picked = {}, low = false, { last =
 }
 
 /** The other way round, to edit a recorded game: which of its places the points don't explain, so were picked by hand. */
-export function pickedPlaces(ids, points, places, low = false, { last = [], along = {}, goals = {} } = {}) {
+export function pickedPlaces(ids, points, places, low = false, aside = {}) {
+  const { last = [], along = {} } = aside;
   const inOrder = ids.filter((id) => places[id]).sort((a, b) => places[a] - places[b] || Number(a in along) - Number(b in along));
   const picked = Object.fromEntries(inOrder.filter((id) => points[id] == null && !last.includes(id) && !(id in along)).map((id) => [id, places[id]]));
   for (;;) {
-    const now = placesFromPoints(ids, points, picked, low, { last, along, goals });
+    const now = placesFromPoints(ids, points, picked, low, aside);
     const off = inOrder.find((id) => now[id] !== places[id]);
     if (!off) return picked;
     picked[off] = places[off];

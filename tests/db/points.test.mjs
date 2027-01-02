@@ -75,6 +75,18 @@ test('points needed to win: whoever has them comes first, whatever the others ha
   assert.deepEqual(pickedPlaces(ids, { a: 6, b: 4, c: 8 }, { b: 1, c: 2, a: 3 }, false, each), {});
 });
 
+test('points that are each team’s own: whoever has theirs won, and nobody’s are compared', () => {
+  const own = { goals: { a: 10, b: 4 }, apart: true };
+  const at = (ids, points, picked = {}) => placesFromPoints(ids, points, picked, false, own);
+  const [two, three] = [['a', 'b'], ['a', 'b', 'c']]; // c needs none
+  assert.deepEqual([at(two, { a: 9, b: 4 }), at(two, { b: 4 }), at(two, { a: 9, b: 3 })], [{ a: 2, b: 1 }, { a: 2, b: 1 }, {}]);
+  assert.deepEqual(at(two, { a: 10, b: 4 }), {}, 'both: who was first isn’t in the points');
+  assert.deepEqual(at(two, { a: 10, b: 4 }, { a: 1 }), { a: 1, b: 2 });
+  assert.deepEqual([at(three, { a: 9, b: 4 }), at(three, { a: 9, b: 4 }, { a: 3 })], [{ b: 1 }, { a: 3, b: 1, c: 2 }], 'not who was 2nd either, until one is left');
+  assert.deepEqual([at(three, { a: 9, b: 2 }, { c: 1 }), at(three, {}, { a: 1, c: 1 })], [{ c: 1 }, { a: 1, b: 3, c: 1 }]);
+  assert.deepEqual([pickedPlaces(two, { a: 9, b: 4 }, { a: 2, b: 1 }, false, own), pickedPlaces(two, { a: 9, b: 2 }, { a: 2, b: 1 }, false, own)], [{}, { b: 1 }], 'and back again, to edit it');
+});
+
 test('places picked by hand are found again in a recorded game, as few as explain it', () => {
   const ids = ['a', 'b', 'c'];
   for (const [points, picked] of [
