@@ -56,6 +56,25 @@ test('another way to win: who gave their points up for it and didn’t make it c
   for (const [picked, found] of [[{}, {}], [{ b: 1 }, { b: 1 }], [{ c: 2 }, { c: 2 }]]) assert.deepEqual(pickedPlaces(ids, points, at(picked), false, aside), found);
 });
 
+test('points needed to win: whoever has them comes first, whatever the others have; while nobody does, the points don’t say who won', () => {
+  const ids = ['a', 'b', 'c'];
+  const each = { goals: { a: 10, b: 4, c: 10 } };
+  const at = (points, picked = {}, aside = each) => placesFromPoints(ids, points, picked, false, aside);
+  assert.deepEqual(at({ a: 6, b: 4, c: 8 }), { b: 1, c: 2, a: 3 }, 'b needs fewer');
+  assert.deepEqual(at({ a: 11, b: 4, c: 10 }), { a: 1, c: 2, b: 3 }, 'all of them: the most');
+  assert.deepEqual(at({ a: 4, b: 4, c: 4 }), { b: 1, a: 2, c: 2 }, 'as many points, and only b has enough');
+  assert.deepEqual(at({ a: 6, b: 3, c: 8 }), {});
+  assert.deepEqual(at({ a: 6, b: 3, c: 8 }, { c: 3 }), { c: 3 }, 'who was 3rd doesn’t say who won');
+  assert.deepEqual(at({ a: 6, b: 3, c: 8 }, { a: 1 }), { a: 1, c: 2, b: 3 }, 'then the others go by theirs');
+  assert.deepEqual(at({ c: 10 }), { c: 1 }, 'before everyone’s are in');
+  const aside = { last: ['a'], along: { c: 'a' }, goals: { a: 30, b: 30, c: 30 } };
+  assert.deepEqual([at({ b: 20 }, {}, aside), at({ b: 20 }, { a: 1 }, aside), at({ b: 30 }, {}, aside)], [{}, { a: 1, c: 1, b: 3 }, { b: 1, a: 2, c: 2 }], 'dominance, with a partner');
+  // And back again, to edit it.
+  const points = { a: 6, b: 3, c: 8 };
+  assert.deepEqual(pickedPlaces(ids, points, at(points, { a: 1 }), false, each), { a: 1 });
+  assert.deepEqual(pickedPlaces(ids, { a: 6, b: 4, c: 8 }, { b: 1, c: 2, a: 3 }, false, each), {});
+});
+
 test('places picked by hand are found again in a recorded game, as few as explain it', () => {
   const ids = ['a', 'b', 'c'];
   for (const [points, picked] of [

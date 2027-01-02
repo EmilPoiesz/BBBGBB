@@ -45,32 +45,36 @@ export function resultScore(game, r) {
  * take the places left, in order of their points. Someone without points or a picked place has no place yet.
  * `last`: who can't have points (they went for another way to win), and come after everyone else (sharing that place) unless one
  * was picked; with nobody else, that says nothing. `along`: who's in it with someone else ({ id: the other }), and shares their place, whatever it is.
+ * `goals`: how many points it takes to win ({ id: points }). Whoever has those comes before who hasn't; and while nobody has, and nobody is
+ * picked as 1st either, the points don't say who won, so there are no places but the picked ones.
  */
-export function placesFromPoints(ids, points, picked = {}, low = false, { last = [], along = {} } = {}) {
+export function placesFromPoints(ids, points, picked = {}, low = false, { last = [], along = {}, goals = {} } = {}) {
   const places = {};
   const free = ids.map((_, i) => i + 1);
   const by = (id) => picked[id] ?? picked[along[id]];
   const has = (id) => points[along[id] ?? id];
+  const made = (id) => has(id) != null && has(id) >= (goals[along[id] ?? id] ?? Infinity);
+  if (Object.keys(goals).length && !ids.some((id) => made(id) || by(id) === 1)) return Object.fromEntries(ids.filter(by).map((id) => [id, by(id)]));
   for (const id of ids.filter(by).sort((a, b) => by(a) - by(b))) {
     places[id] = by(id);
     const taken = free.findIndex((n) => n >= by(id));
     if (taken >= 0) free.splice(taken, 1);
   }
   const behind = ids.filter((id) => !by(id) && last.includes(along[id] ?? id));
-  const rest = ids.filter((id) => !by(id) && !behind.includes(id) && has(id) != null).sort((a, b) => (low ? has(a) - has(b) : has(b) - has(a)));
+  const rest = ids.filter((id) => !by(id) && !behind.includes(id) && has(id) != null).sort((a, b) => made(b) - made(a) || (low ? has(a) - has(b) : has(b) - has(a)));
   rest.forEach((id, i) => {
-    places[id] = i && has(id) === has(rest[i - 1]) ? places[rest[i - 1]] : free[i];
+    places[id] = i && has(id) === has(rest[i - 1]) && made(id) === made(rest[i - 1]) ? places[rest[i - 1]] : free[i];
   });
   if (behind.length < ids.length) for (const id of behind) places[id] = free[free.length - behind.length];
   return places;
 }
 
 /** The other way round, to edit a recorded game: which of its places the points don't explain, so were picked by hand. */
-export function pickedPlaces(ids, points, places, low = false, { last = [], along = {} } = {}) {
+export function pickedPlaces(ids, points, places, low = false, { last = [], along = {}, goals = {} } = {}) {
   const inOrder = ids.filter((id) => places[id]).sort((a, b) => places[a] - places[b] || Number(a in along) - Number(b in along));
   const picked = Object.fromEntries(inOrder.filter((id) => points[id] == null && !last.includes(id) && !(id in along)).map((id) => [id, places[id]]));
   for (;;) {
-    const now = placesFromPoints(ids, points, picked, low, { last, along });
+    const now = placesFromPoints(ids, points, picked, low, { last, along, goals });
     const off = inOrder.find((id) => now[id] !== places[id]);
     if (!off) return picked;
     picked[off] = places[off];

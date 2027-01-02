@@ -386,6 +386,8 @@ legend { padding: 0 .4rem; }
 .place-row > .place-line { grid-area: options; }
 .place-line { display: flex; align-items: center; gap: .45rem; }
 .points-in { width: 5.2rem; min-height: 2.6rem; padding: .3rem .5rem; font-weight: 700; }
+.points-goal { font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--muted); }
+.points-in[hidden] + .points-goal { display: none; }
 .points-note { display: grid; gap: .5rem; margin-top: .8rem; }
 .points-note:empty { display: none; }
 .points-note p { margin: 0; }
@@ -985,6 +987,11 @@ fieldset.plain legend { padding: 0; margin-bottom: .4rem; }
 .row-panel .choice-pick { max-width: 26rem; }
 .row-panel :is(.setup-options, .by-box, .own-label) { padding-left: 0; }
 .panel-head b { display: none; } /* it's right above */
+/* How many points it takes to win: one number, or one for each team */
+.row-panel > .exp-label { margin: 0; }
+.goals { display: grid; grid-template-columns: fit-content(60%) 5rem; align-items: center; gap: .35rem .7rem; font-size: .9rem; font-weight: 600; }
+.goals label { display: contents; }
+.goals input { width: 5rem; min-height: 2.1rem; padding: .2rem .5rem; font-weight: 700; }
 .panel-lines { container-type: inline-size; display: grid; gap: .35rem; }
 .panel-lines:empty { display: none; }
 @container (min-width: 34rem) { .panel-head b { display: inline; } }
